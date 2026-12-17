@@ -3,17 +3,21 @@
 
 Run from anywhere: python3 tools/build_art.py
 """
+import colorsys
 import functools
 import json
 import math
 import random
 import struct
 import zlib
+
+import hd
+import landmarks
+import props
 from pathlib import Path
 
 W, H = 80, 88
 GROUND, ROAD_TOP, ROAD_BOTTOM = 64, 70, 81
-B = 68
 INK = "#2b1a10"
 BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
 
@@ -42,12 +46,26 @@ def grade(c):
     return "#" + "".join(f"{max(0, min(255, round(v))):02x}" for v in out)
 
 
+@functools.lru_cache(maxsize=None)
+def _tone(c, t):
+    """A colour made darker (t < 0) or lighter (t > 0) the way paint in sunlight goes: shadows drift toward
+    blue-violet and grow richer, lit parts drift toward yellow and wash out."""
+    h, s, v = colorsys.rgb_to_hsv(*(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)))
+    k = abs(t)
+    turn = (((250 if t < 0 else 48) - h * 360 + 180) % 360 - 180) * (0.17 if t < 0 else 0.24) * k
+    if t < 0:
+        s, v = min(1.0, s * (1 + 0.12 * k) + 0.03 * k), v + (0.12 - v) * k
+    else:
+        s, v = s * (1 - 0.6 * k), v + (1.0 - v) * 0.92 * k
+    return "#" + "".join(f"{round(x * 255):02x}" for x in colorsys.hsv_to_rgb(((h * 360 + turn) % 360) / 360, s, v))
+
+
 def dark(c, t=0.22):
-    return mix(c, "#2a1608", t)
+    return _tone(c, -round(t, 2))
 
 
 def light(c, t=0.3):
-    return mix(c, "#fff6df", t)
+    return _tone(c, round(t, 2))
 
 
 def poly_pixels(pts):
@@ -66,7 +84,6 @@ class Canvas:
     def __init__(self, w, h):
         self.w, self.h = w, h
         self.p: list[list[str | None]] = [[None] * w for _ in range(h)]
-        self.lights, self.glows, self.dark = [], [], False
 
     def set(self, x, y, c):
         x, y = math.floor(x), math.floor(y)
@@ -107,9 +124,11 @@ class Canvas:
         for y in range(self.h):
             for x in range(self.w):
                 if self.p[y][x] is None:
-                    touch = next((self.get(x + dx, y + dy) for dx, dy in near if self.get(x + dx, y + dy) not in (None, c)), None)
+                    k, touch = next(((k, self.get(x + dx, y + dy)) for k, (dx, dy) in enumerate(near)
+                                     if self.get(x + dx, y + dy) not in (None, c)), (0, None))
                     if touch:
-                        add.append((x, y, mix(touch, INK, 0.8) if soft else c))
+                        # The first two neighbours lie below and to the right, so this pixel is on a lit edge.
+                        add.append((x, y, dark(touch, 0.6 if k < 2 else 0.8) if soft else c))
         for x, y, col in add:
             self.p[y][x] = col
         return self
@@ -145,22 +164,6 @@ class Canvas:
 
 
 # ---------- props ----------
-
-def palm(c, x, base, h):
-    xt = x
-    for i in range(h):
-        xt = x + round(math.sin(i / h * 1.3) * 2)
-        c.rect(xt, base - i - 1, 2, 1, "#8a6238" if i % 2 else "#6e4a28")
-    cy = base - h
-    for a in (-165, -135, -105, -75, -45, -15):
-        r = math.radians(a)
-        for k in range(1, 8):
-            fx = xt + 1 + math.cos(r) * k
-            fy = cy + math.sin(r) * k * 0.7 + 0.08 * k * k
-            c.rect(fx, fy, 1, 2, "#4f7f34" if k < 6 else "#3f6a2a")
-    c.rect(xt, cy + 1, 3, 2, "#a8562a")
-
-
 
 # ---------- the world: a 3/4 isometric map the road snakes across ----------
 
@@ -220,11 +223,11 @@ DUNE = ("#9c7040", "#bb9258", "#d6b074", "#e8c88c", "#f4dca6", "#fdf0cc")
 PEAK = ("#8590ac", "#aab4c8", "#d0d7e2", "#eef1f4", "#ffffff")
 SHADOW = "#15183a"
 # Cities are more than their monument: houses stand beside it, built the local way.
-TOWNS = [("changan", "china", -68), ("kashgar", "mud", 64), ("samarkand", "persian", 66), ("bukhara", "persian", -62),
+TOWNS = [("changan", "china", -68), ("kashgar", "mud", 68), ("samarkand", "persian", 66), ("bukhara", "persian", -62),
          ("ctesiphon", "mud", 66), ("lanzhou", "china", -60)]
 OASES = [(664, 228, 12, 5), (688, 438, 11, 5), (250, 196, 10, 4)]
 # The Great Wall climbs east from Jiayuguan's north tower and leaves the map over the Qilian range.
-WALL = [(586, 66), (592, 56), (606, 43), (622, 38), (638, 46), (654, 40), (668, 26), (676, 10), (680, -6)]
+WALL = [(607, 76), (594, 62), (606, 45), (622, 38), (638, 46), (654, 40), (668, 26), (676, 10), (680, -6)]
 WALL_TOWERS = (2, 5)
 # Waystations between the landmarks: the stop, and how its houses are built.
 VILLAGES = [("Tianshui", "china"), ("Wuwei", "china"), ("Zhangye", "china"), ("Hami", "mud"), ("Kucha", "mud"),
@@ -266,15 +269,6 @@ def catmull(points, steps=14):
     return out, at
 
 
-def grain(c, x, y, k=0.07):
-    g = hash2(x, y, 11)
-    return dark(c, k) if g < 0.14 else light(c, k) if g > 0.88 else c
-
-
-def shade5(col):
-    return (dark(col, 0.42), dark(col, 0.2), col, light(col, 0.2), light(col, 0.42))
-
-
 def pick(pal, v, x, y):
     """A shade from a dark-to-light palette, dithered between neighbours so tones blend like paint."""
     f = max(0.0, min(0.999, v)) * (len(pal) - 1)
@@ -282,221 +276,6 @@ def pick(pal, v, x, y):
     if i + 1 < len(pal) and dither(x, y, f - i):
         i += 1
     return pal[i]
-
-
-class Iso:
-    """2:1 dimetric drawing on a canvas: u runs right-down, v left-down, z up, from an anchor on the ground."""
-
-    def __init__(self, c, ax, ay):
-        self.c, self.ax, self.ay = c, ax, ay
-
-    def p(self, u, v, z=0):
-        return (self.ax + u - v, self.ay + (u + v) / 2 - z)
-
-    def poly(self, pts, col):
-        self.c.poly([self.p(*q) for q in pts], col)
-
-    @staticmethod
-    def surface(col, local, h, mat):
-        """A wall's paint: its material, darker where it meets the ground, lit along the top, with grain."""
-        def paint(x, y):
-            s, t = local(x + 0.5, y + 0.5)
-            c = col
-            if mat == "brick":
-                row = math.floor(t / 3)
-                if t % 3 < 0.9 or (math.floor(s) + row * 3) % 6 == 0:
-                    c = dark(col, 0.16)
-            elif mat == "stone":
-                row = math.floor(t / 4)
-                if t % 4 < 0.9 or (math.floor(s) + row * 5) % 8 == 0:
-                    c = dark(col, 0.2)
-                elif hash2(math.floor((s + row * 5) / 8), row, 3) < 0.35:
-                    c = light(col, 0.07)
-            elif mat == "wood":
-                if math.floor(s) % 3 == 0:
-                    c = dark(col, 0.15)
-            elif mat == "rock":
-                n = noise(s, t * 2.5, 5, 21)
-                c = dark(col, 0.18) if n < 0.3 else light(col, 0.08) if n > 0.72 else col
-            if t < 3:
-                c = dark(c, 0.06 + 0.06 * (3 - t))
-            elif t > h - 1.2:
-                c = light(c, 0.16)
-            return grain(c, x, y)
-        return paint
-
-    def box(self, u0, v0, w, d, h, col, z0=0, top=None, mat=None):
-        u1, v1, z1 = u0 + w, v0 + d, z0 + h
-        ax, ay = self.ax, self.ay
-
-        def left(x, y):
-            u = x - ax + v1
-            return u - u0, ay + (u + v1) / 2 - y - z0
-
-        def right(x, y):
-            v = ax + u1 - x
-            return v - v0, ay + (u1 + v) / 2 - y - z0
-
-        tc = top or light(col, 0.22)
-        self.poly([(u0, v1, z0), (u1, v1, z0), (u1, v1, z1), (u0, v1, z1)], self.surface(col, left, h, mat))
-        self.poly([(u1, v0, z0), (u1, v1, z0), (u1, v1, z1), (u1, v0, z1)], self.surface(dark(col, 0.42), right, h, mat))
-        self.poly([(u0, v0, z1), (u1, v0, z1), (u1, v1, z1), (u0, v1, z1)], lambda x, y: grain(tc, x, y))
-        if h >= 5 and min(w, d) >= 5:
-            # Sunlit edges: along the top of the lit wall, and down the corner that faces the light.
-            a, b, e = self.p(u0, v1, z1), self.p(u1, v1, z1), self.p(u1, v1, z0)
-            self.c.line(a[0], a[1], b[0] - 1, b[1], light(tc, 0.35))
-            for y in range(math.ceil(b[1]) + 1, math.floor(e[1]) - 1):
-                self.c.set(b[0] - 1, y, light(col, 0.22))
-
-    def cbox(self, w, d, h, col, z0=0, top=None, cu=0, cv=0, mat=None):
-        self.box(cu - w / 2, cv - d / 2, w, d, h, col, z0, top, mat)
-
-    def face(self, side, u0, v0, w, d, z0, pts, col, lit=False):
-        """A polygon in (along, up) on a box face: "L" is the front-left face, "R" the front-right one.
-        A lit one is a door or window: lamplight shows in it after dark."""
-        m = (lambda s, t: (u0 + s, v0 + d, z0 + t)) if side == "L" else (lambda s, t: (u0 + w, v0 + s, z0 + t))
-        cc = col if side == "L" else dark(col, 0.2)
-        self.poly([m(s, t) for s, t in pts], lambda x, y: grain(cc, x, y, 0.05))
-        if lit:
-            self.c.lights.append([self.p(*m(s, t)) for s, t in pts])
-
-    def arch(self, side, u0, v0, w, d, z0, s, aw, ah, col):
-        self.face(side, u0, v0, w, d, z0, [(s - 0.8, 0), (s + aw + 0.8, 0), (s + aw + 0.8, ah * 0.65 + 0.6),
-                                           (s + aw / 2, ah + 1.2), (s - 0.8, ah * 0.65 + 0.6)], light(col, 0.55))
-        self.face(side, u0, v0, w, d, z0, [(s, 0), (s + aw, 0), (s + aw, ah * 0.65), (s + aw / 2, ah), (s, ah * 0.65)], col, lit=True)
-
-    def roof(self, u0, v0, w, d, z, rh, col, o=2, ridge=True, flare=False):
-        a0, b0, a1, b1 = u0 - o, v0 - o, u0 + w + o, v0 + d + o
-        cv, cu = (b0 + b1) / 2, (a0 + a1) / 2
-        half = (b1 - b0) / 2
-        long = ridge and a1 - a0 > 2 * half
-        r0 = (a0 + half, cv, z + rh) if long else (cu, cv, z + rh)
-        r1 = (a1 - half, cv, z + rh) if long else (cu, cv, z + rh)
-
-        def tiles(c, slope):
-            def paint(x, y):
-                k = (y - slope * x) % 2.6
-                row = math.floor((y - slope * x) / 2.6)
-                cc = dark(c, 0.22) if k < 0.8 else c
-                if k >= 0.8 and (x + row * 2) % 5 == 0:
-                    cc = dark(c, 0.1)
-                if k > 2.0:
-                    cc = light(cc, 0.1)
-                return grain(cc, x, y, 0.05)
-            return paint
-
-        self.poly([(a0, b0, z), (a1, b0, z), r1, r0], tiles(dark(col, 0.15), 0.5))
-        self.poly([(a0, b0, z), (a0, b1, z), r0], tiles(light(col, 0.05), -0.5))
-        self.poly([(a0, b1, z), (a1, b1, z), r1, r0], tiles(col, 0.5))
-        self.poly([(a1, b0, z), (a1, b1, z), r1], tiles(dark(col, 0.32), -0.5))
-        if flare:
-            for q in ((a0, b1, z), (a1, b1, z), (a1, b0, z), (a0, b0, z)):
-                x, y = self.p(*q)
-                self.c.rect(x - 1, y - 2, 2, 2, dark(col, 0.2))
-
-    def dome(self, cu, cv, z, r, h, col, ribs=False):
-        pal = shade5(col)
-        x0, y0 = self.p(cu, cv, z)
-        rx, ry = r * 1.41, r * 0.71
-        for y in range(math.floor(y0 - h) - 1, math.ceil(y0 + ry) + 1):
-            for x in range(math.floor(x0 - rx) - 1, math.ceil(x0 + rx) + 1):
-                upper = y + 0.5 <= y0
-                dx = (x + 0.5 - x0) / rx
-                dy = (y + 0.5 - y0) / (h if upper else ry)
-                if dx * dx + dy * dy > 1:
-                    continue
-                nz = math.sqrt(max(0.0, 1 - dx * dx - (dy * dy if upper else 0)))
-                lum = -0.5 * dx - 0.5 * (dy if upper else 0.4) + 0.6 * nz
-                c = pick(pal, (lum + 0.55) / 1.55, x, y)
-                if ribs and abs(math.sin(dx * 6)) < 0.16:
-                    c = dark(c, 0.14)
-                if lum > 1.0:
-                    c = light(col, 0.6)
-                self.c.set(x, y, c)
-
-    def cyl(self, cu, cv, z0, h, r, col, top=None):
-        pal = shade5(col)
-        x0, yb = self.p(cu, cv, z0)
-        yt, rx, ry = yb - h, r * 1.41, r * 0.71
-        for y in range(math.floor(yt - ry) - 1, math.ceil(yb + ry) + 1):
-            for x in range(math.floor(x0 - rx) - 1, math.ceil(x0 + rx) + 1):
-                dx = (x + 0.5 - x0) / rx
-                if abs(dx) > 1:
-                    continue
-                yc = y + 0.5
-                body = yt <= yc <= yb or (yc > yb and ((yc - yb) / ry) ** 2 + dx * dx <= 1)
-                cap = ((yc - yt) / ry) ** 2 + dx * dx <= 1
-                if cap:
-                    self.c.set(x, y, grain(top or light(col, 0.25), x, y))
-                elif body:
-                    v = 0.62 - 0.4 * dx - 0.15 * dx * dx - (0.15 if yb - yc < 2 else 0)
-                    self.c.set(x, y, grain(pick(pal, v, x, y), x, y, 0.04))
-
-    def cone(self, cu, cv, z0, h, r, col):
-        pal = shade5(col)
-        x0, yb = self.p(cu, cv, z0)
-        ya, rx, ry = yb - h, r * 1.41, r * 0.71
-        for y in range(math.floor(ya), math.ceil(yb + ry) + 1):
-            yc = y + 0.5
-            for x in range(math.floor(x0 - rx) - 1, math.ceil(x0 + rx) + 1):
-                hw = rx * min(1.0, (yc - ya) / h) if yc <= yb else rx * math.sqrt(max(0.0, 1 - ((yc - yb) / ry) ** 2))
-                dx = (x + 0.5 - x0) / max(hw, 0.01)
-                if abs(dx) <= 1:
-                    v = 0.62 - 0.4 * dx - 0.12 * (yc - ya) / h
-                    self.c.set(x, y, grain(pick(pal, v, x, y), x, y, 0.05))
-
-
-def sprite(w, h, ax, ay, draw, soft=True):
-    c = Canvas(w, h)
-    draw(Iso(c, ax, ay), c)
-    if soft:
-        c.outline(soft=True)
-    c.ax, c.ay = ax, ay
-    return c
-
-
-# ---------- landmarks, drawn on an object canvas around a ground anchor ----------
-
-def changan(iso, c):
-    iso.cbox(40, 40, 4, "#a89878", mat="stone")
-    z = 4
-    for size, h in zip([26, 23, 20, 18, 16, 14, 12], [13, 9, 8, 8, 7, 7, 6]):
-        iso.cbox(size, size, h, "#c9a26c", z0=z, mat="brick")
-        iso.arch("L", -size / 2, -size / 2, size, size, z + 1, size / 2 - 2, 4, h - 3, "#3a2617")
-        iso.arch("R", -size / 2, -size / 2, size, size, z + 1, size / 2 - 2, 4, h - 3, "#3a2617")
-        iso.roof(-size / 2, -size / 2, size, size, z + h, 3, "#4f4a46", o=3, ridge=False, flare=True)
-        z += h + 3
-    iso.cyl(0, 0, z, 10, 1.2, "#c9a24a")
-
-
-def lanzhou(iso, c):
-    iso.cbox(24, 18, 13, "#cdb68e", cu=-14, cv=8, mat="wood")
-    iso.roof(-26, -1, 24, 18, 13, 7, "#4a4c58", flare=True)
-    iso.arch("L", -26, -1, 24, 18, 0, 9, 5, 9, "#3a2617")
-    # The wheel itself turns on the map, so only its frame is painted here.
-    x, y = iso.p(22, -6, 18)
-    c.poly([(x - 1, y), (x + 1, y), (x - 7, y + 24), (x - 10, y + 24)], "#5e3a1e")
-    c.poly([(x - 1, y), (x + 1, y), (x + 10, y + 24), (x + 7, y + 24)], "#5e3a1e")
-
-
-def jiayuguan(iso, c):
-    wall = "#cdae7e"
-    iso.box(-46, -26, 6, 52, 14, wall, mat="stone")
-    for k in range(0, 52, 5):
-        iso.box(-41.5, -26 + k, 1.5, 2.5, 3, wall, z0=14)
-    iso.cbox(12, 12, 22, wall, cu=-43, cv=-28)
-    iso.roof(-49, -34, 12, 12, 22, 6, "#4a4c58", ridge=False, flare=True)
-    iso.cbox(34, 26, 24, wall, mat="stone")
-    iso.arch("L", -17, -13, 34, 26, 0, 12, 10, 16, "#3a2617")
-    iso.cbox(24, 18, 9, "#b8483a", z0=24)
-    for s in range(2, 24, 5):
-        iso.face("L", -12, -9, 24, 18, 24, [(s, 0), (s + 1, 0), (s + 1, 9), (s, 9)], "#7a2a1e")
-    iso.roof(-12, -9, 24, 18, 33, 8, "#4a4c58", o=4, flare=True)
-    iso.cbox(14, 10, 6, "#b8483a", z0=41)
-    iso.roof(-7, -5, 14, 10, 47, 6, "#4a4c58", o=3, flare=True)
-    iso.box(17, -6, 30, 12, 14, wall, mat="stone")
-    for k in range(0, 30, 5):
-        iso.box(17 + k, 4.5, 2.5, 1.5, 3, wall, z0=14)
 
 
 def mound(c, x, y, w, h, lit, shade, crest=0.0):
@@ -510,243 +289,6 @@ def mound(c, x, y, w, h, lit, shade, crest=0.0):
             c.set(xx, yy, shade if dx > edge else lit)
 
 
-def dunhuang(iso, c):
-    x, y = iso.p(-20, 22)
-    c.ellipse(x, y, 22, 7, "#4f98b4")
-    c.ellipse(x - 4, y - 2, 12, 3, "#6fb2cc")
-    iso.cbox(18, 18, 12, "#b8483a", cu=14, cv=8)
-    iso.arch("L", 5, -1, 18, 18, 0, 7, 5, 9, "#3a2617")
-    iso.roof(5, -1, 18, 18, 12, 6, "#4a4c58", o=3, ridge=False, flare=True)
-    iso.cbox(10, 10, 7, "#b8483a", z0=18, cu=14, cv=8)
-    iso.roof(9, 3, 10, 10, 25, 6, "#4a4c58", o=2, ridge=False, flare=True)
-
-
-def turpan(iso, c):
-    for k in range(4):
-        iso.box(-36 + k * 9, 8, 4, 30, 4, "#5f8f3a", top="#7aa84a")
-    iso.cbox(22, 18, 16, "#c9a070", cu=22, cv=-6)
-    for s in range(3, 21, 4):
-        for t in range(4, 14, 4):
-            iso.face("L", 11, -15, 22, 18, 0, [(s, t), (s + 2, t), (s + 2, t + 2), (s, t + 2)], "#5a3a1e", lit=True)
-            iso.face("R", 11, -15, 22, 18, 0, [(s - 2, t), (s, t), (s, t + 2), (s - 2, t + 2)], "#5a3a1e", lit=True)
-
-
-def kashgar(iso, c):
-    facade = "#e6c27a"
-    iso.dome(0, -4, 22, 10, 12, "#4f9a5a")
-    iso.cbox(56, 20, 16, facade)
-    for s in range(4, 52, 8):
-        if not 20 < s < 34:
-            iso.arch("L", -28, -10, 56, 20, 2, s, 4, 9, "#7a5a32")
-    iso.cbox(20, 6, 30, facade, cv=12)
-    iso.arch("L", -10, 9, 20, 6, 0, 3, 14, 26, "#f4e6c4")
-    iso.arch("L", -10, 9, 20, 6, 0, 5, 10, 22, "#3f6b4a")
-    for cu in (-14, 14):
-        iso.cyl(cu, 13, 0, 40, 2.6, facade)
-        iso.dome(cu, 13, 40, 2.6, 4, "#4f9a5a")
-
-
-def karakoram(iso, c):
-    for cu, cv in ((-8, -10), (16, 10)):
-        iso.cyl(cu, cv, 0, 7, 8, "#efe6d4")
-        iso.cone(cu, cv, 7, 8, 9, "#e2d6bc")
-        x, y = iso.p(cu, cv, 4)
-        c.rect(x - 11, y, 22, 1, "#b8322a")
-        c.rect(x - 2, y + 2, 4, 5, "#8a2a1e")
-        c.lights.append([(x - 2, y + 2), (x + 2, y + 2), (x + 2, y + 7), (x - 2, y + 7)])
-    x, y = iso.p(-20, 24)
-    c.ellipse(x, y - 6, 9, 5, "#3a3028")
-    c.ellipse(x - 9, y - 8, 4, 3.5, "#3a3028")
-    for lx in (-5, -1, 4, 7):
-        c.rect(x + lx, y - 3, 2, 4, "#3a3028")
-    c.rect(x - 12, y - 13, 1, 3, "#efe6d4")
-    c.rect(x - 7, y - 13, 1, 3, "#efe6d4")
-
-
-def taxila(iso, c):
-    stone, white = "#cdb68c", "#ece2c8"
-    iso.cbox(40, 40, 6, stone, mat="stone")
-    iso.cbox(32, 32, 6, light(stone, 0.1), z0=6, mat="stone")
-    iso.dome(0, 0, 12, 14, 20, white)
-    iso.cbox(7, 7, 5, stone, z0=31)
-    iso.cyl(0, 0, 36, 12, 0.8, "#8a6a3a")
-    for z, r in ((40, 6), (44, 4.5), (47, 3)):
-        x, y = iso.p(0, 0, z)
-        c.ellipse(x, y, r * 1.41, r * 0.6, "#c9a24a")
-    for cv in (16, 30):
-        iso.box(-44, cv, 3, 3, 22, stone)
-    for z in (14, 18, 22):
-        iso.box(-46, 14, 3, 21, 2, stone, z0=z)
-    g = "#8e8a92"
-    x, y = iso.p(30, 22)
-    c.ellipse(x, y - 9, 9, 6, g)
-    c.ellipse(x - 9, y - 11, 5, 4.5, g)
-    c.poly([(x - 14, y - 11), (x - 11, y - 11), (x - 12, y - 1), (x - 15, y - 2)], g)
-    for lx in (-6, -2, 4, 7):
-        c.rect(x + lx, y - 5, 3, 5, g)
-    c.rect(x - 2, y - 16, 8, 4, "#b8322a")
-    c.rect(x - 2, y - 13, 8, 1, "#d9a336")
-
-
-def khyber(iso, c):
-    wall = "#c4a678"
-    iso.cbox(30, 24, 16, wall, mat="stone")
-    for k in range(0, 30, 6):
-        iso.box(-15 + k, 10, 3, 2, 3, wall, z0=16)
-    iso.cbox(10, 10, 26, wall, cu=10, cv=-4)
-    iso.arch("L", -15, -12, 30, 24, 0, 6, 6, 10, "#3a2617")
-
-
-def bamiyan(iso, c):
-    cliff = "#c9a27a"
-    iso.box(-40, -6, 80, 12, 58, cliff, mat="rock")
-    for z in range(8, 58, 9):
-        iso.face("L", -40, -6, 80, 12, z, [(0, 0), (80, 0), (80, 1), (0, 1)], dark(cliff, 0.1))
-    iso.arch("L", -40, -6, 80, 12, 2, 30, 20, 48, "#5a3e28")
-    c.lights.pop()
-    c.glows.append((iso.ax - 4, iso.ay + 2, 26, 0.7))
-    robe = "#a87a52"
-    iso.face("L", -40, -6, 80, 12, 4, [(34, 0), (46, 0), (45, 34), (35, 34)], robe)
-    iso.face("L", -40, -6, 80, 12, 38, [(37, 0), (43, 0), (43, 6), (37, 6)], robe)
-    for s, t in ((8, 30), (14, 16), (60, 36), (66, 18), (72, 30), (20, 42)):
-        iso.face("L", -40, -6, 80, 12, t, [(s, 0), (s + 3, 0), (s + 3, 3), (s, 3)], "#5a3e28")
-
-
-def samarkand(iso, c):
-    sand, tile, deep, turq = "#dab47c", "#2b6fa8", "#1d3f73", "#36a7b8"
-    for cu in (-18, 18):
-        iso.cyl(cu, -8, 20, 5, 8, tile)
-        iso.dome(cu, -8, 25, 8, 11, turq, ribs=True)
-    iso.cbox(60, 18, 20, sand, mat="brick")
-    for s in (4, 12, 44, 52):
-        iso.arch("L", -30, -9, 60, 18, 3, s, 4, 9, deep)
-    iso.cbox(24, 6, 36, sand, cv=11, mat="brick")
-    iso.face("L", -12, 8, 24, 6, 0, [(2, 0), (22, 0), (22, 34), (2, 34)], tile)
-    iso.arch("L", -12, 8, 24, 6, 0, 5, 14, 29, deep)
-    for cu in (-30, 30):
-        iso.cyl(cu, 10, 0, 40, 2.8, sand)
-        for z in (12, 24, 36):
-            x, y = iso.p(cu, 10, z)
-            c.rect(x - 4, y, 8, 2, turq)
-
-
-def bukhara(iso, c):
-    brick = "#c99a62"
-    iso.cbox(32, 26, 14, "#d8b07a", cu=18, cv=-6, mat="brick")
-    iso.dome(18, -6, 14, 10, 12, "#2f9fb3")
-    for k in range(10):
-        iso.cyl(-14, 6, k * 7, 7, 5.2 - k * 0.15, brick if k % 2 else "#e0b47c")
-    iso.cyl(-14, 6, 70, 7, 6, "#e0b47c")
-    x, y = iso.p(-14, 6, 73)
-    for dx in (-5, -2, 1, 4):
-        c.rect(x + dx, y - 1, 1, 4, "#5a3a1e")
-    iso.cone(-14, 6, 77, 6, 4, brick)
-
-
-def merv(iso, c):
-    body = "#c8a272"
-    for k in range(5):
-        h = 12 + (4 if k % 2 else 0)
-        iso.box(-44 + k * 5, 10, 4, 16, h - (5 if k == 2 else 0), "#bf9a6a")
-    iso.cbox(30, 30, 22, body, mat="brick")
-    iso.arch("L", -15, -15, 30, 30, 0, 10, 10, 16, "#5a3e24")
-    iso.arch("R", -15, -15, 30, 30, 0, 10, 10, 16, "#5a3e24")
-    iso.cyl(0, 0, 22, 6, 12, light(body, 0.1))
-    iso.dome(0, 0, 28, 12, 13, "#6aa6a6")
-
-
-def persia(iso, c):
-    wall = "#d0af80"
-    iso.box(-30, -30, 60, 6, 14, wall, mat="brick")
-    iso.box(-30, -30, 6, 60, 14, wall, mat="brick")
-    for cu, cv in ((-8, -26), (14, -26)):
-        iso.cbox(6, 6, 30, light(wall, 0.08), cu=cu, cv=cv)
-        x, y = iso.p(cu, cv, 26)
-        c.rect(x - 3, y, 6, 3, "#5a3a1e")
-    iso.box(24, -24, 6, 54, 14, wall, mat="brick")
-    iso.box(-24, 24, 54, 6, 14, wall, mat="brick")
-    iso.cbox(20, 8, 26, light(wall, 0.12), cv=27)
-    iso.arch("L", -10, 23, 20, 8, 0, 4, 12, 20, "#3e2a1a")
-    for cu, cv in ((-30, 30), (30, 30), (30, -30)):
-        iso.cyl(cu, cv, 0, 18, 4, light(wall, 0.05))
-
-
-def ctesiphon(iso, c):
-    brick = "#c49a6a"
-    iso.box(-56, -4, 34, 10, 36, brick, mat="brick")
-    for row in (4, 14, 24):
-        for s in range(3, 32, 6):
-            iso.arch("L", -56, -4, 34, 10, row, s, 3, 7, "#6e4a2a")
-    def vault(v, col):
-        out = []
-        for k in range(41):
-            t = k / 40
-            s = -22 + 44 * t
-            out.append((s, 52 * (1 - ((s / 22) ** 2))))
-        inner = [(s * 0.62, z * 0.78) for s, z in reversed(out)]
-        iso.poly([(su, v, z) for su, z in out + inner],
-                 lambda x, y: grain(dark(col, 0.16) if y % 3 == 0 or (x + (y // 3) * 3) % 6 == 0 else col, x, y))
-    for v in range(-14, 7, 2):
-        vault(v, dark(brick, 0.3) if v < 6 else brick)
-    vault(6, brick)
-
-
-def palmyra(iso, c):
-    stone = "#dcb08a"
-    c.dark = True
-    c.glows.append((iso.ax + 30, iso.ay + 14, 22, 0.8))
-    iso.cbox(28, 8, 34, stone, cv=-4, mat="stone")
-    iso.arch("L", -14, -8, 28, 8, 0, 9, 10, 22, "#7a5a40")
-    iso.arch("L", -14, -8, 28, 8, 0, 2, 5, 13, "#7a5a40")
-    iso.arch("L", -14, -8, 28, 8, 0, 21, 5, 13, "#7a5a40")
-    for k, cu in enumerate(range(-60, 61, 10)):
-        if -18 < cu < 18:
-            continue
-        h = 14 if k in (2, 9) else 28
-        iso.cyl(cu, 12, 0, h, 2.4, stone)
-        if h == 28 and k not in (1, 10):
-            iso.box(cu - 5, 9, 10, 6, 3, stone, z0=28)
-
-
-def cappadocia(iso, c):
-    tufa, cap = "#e2c69c", "#6a5a50"
-    for cu, cv, h, r in ((-30, -14, 40, 9), (2, -22, 52, 10), (28, -6, 38, 8), (-6, 12, 30, 8), (40, 18, 24, 6)):
-        iso.cone(cu, cv, 0, h, r, tufa)
-        iso.dome(cu, cv, h - 3, r * 0.45, 4, cap)
-        x, y = iso.p(cu, cv, h * 0.45)
-        c.rect(x - 2, y, 2, 3, "#5a3e28")
-        c.lights.append([(x - 2, y), (x, y), (x, y + 3), (x - 2, y + 3)])
-
-
-def constantinople(iso, c):
-    wall, lead, white = "#d9a088", "#8f96a6", "#ece4d6"
-    for cu, cv in ((-32, -32), (32, -32)):
-        iso.cyl(cu, cv, 0, 54, 2.2, white)
-        iso.cone(cu, cv, 54, 9, 2.6, lead)
-    iso.cbox(46, 42, 22, wall, mat="brick")
-    for s in range(4, 44, 6):
-        iso.arch("L", -23, -21, 46, 42, 4, s, 3, 8, "#5a3a3a")
-        iso.arch("R", -23, -21, 46, 42, 4, s - 2, 3, 8, "#5a3a3a")
-    iso.dome(-14, 6, 22, 9, 7, lead)
-    iso.dome(14, -6, 22, 9, 7, lead)
-    iso.cyl(0, 0, 22, 5, 14, light(wall, 0.12))
-    x, y = iso.p(0, 0, 25)
-    for dx in range(-16, 17, 4):
-        c.rect(x + dx, y, 1, 2, "#4a3a3a")
-    iso.dome(0, 0, 27, 14, 13, lead)
-    for cu, cv in ((-32, 32), (32, 32)):
-        iso.cyl(cu, cv, 0, 54, 2.2, white)
-        iso.cone(cu, cv, 54, 9, 2.6, lead)
-
-
-LANDMARK_ART = {
-    "changan": changan, "lanzhou": lanzhou, "jiayuguan": jiayuguan, "dunhuang": dunhuang, "turpan": turpan,
-    "kashgar": kashgar, "karakoram": karakoram, "taxila": taxila, "khyber": khyber, "bamiyan": bamiyan,
-    "samarkand": samarkand, "bukhara": bukhara, "merv": merv, "persia": persia, "ctesiphon": ctesiphon,
-    "palmyra": palmyra, "cappadocia": cappadocia, "constantinople": constantinople,
-}
-
-
 # ---------- small things: trees, rocks, mountains, stalls ----------
 
 TREE_PALETTES = {
@@ -756,8 +298,6 @@ TREE_PALETTES = {
     "pine": ("#16301e", "#1f4227", "#2b5631", "#3a6c3b", "#558a4c"),
     "dry": ("#4a4a26", "#62622e", "#7a7838", "#949046", "#aea858"),
 }
-ROCK = ("#433b32", "#594f43", "#71665a", "#8b7f70", "#a89b89")
-SNOW = ("#8f9ab0", "#b4bccd", "#d6dce6", "#eef1f4", "#ffffff")
 
 
 def canopy(c, cx, cy, r, pal, seed, squash=0.88):
@@ -772,161 +312,6 @@ def canopy(c, cx, cy, r, pal, seed, squash=0.88):
             c.set(x, y, pick(pal, v, x, y))
 
 
-def round_tree(pal, size, seed):
-    w, h = int(size * 3.2) + 6, int(size * 3) + 6
-
-    def draw(iso, c):
-        x, y = iso.ax, iso.ay
-        c.rect(x - 1, y - size, 3, size, "#5a3a1e")
-        c.rect(x - 1, y - size, 1, size, "#7a5230")
-        for dx, dy, rr in ((-size * 0.55, -size * 1.3, size * 0.72), (size * 0.6, -size * 1.25, size * 0.7), (0, -size * 1.9, size * 0.82)):
-            canopy(c, x + dx, y + dy, rr, pal, seed * 7 + int(dx * 3))
-    return sprite(w, h, w // 2, h - 2, draw)
-
-
-def conifer(pal, size, seed, snow=False):
-    w, h = int(size * 2) + 6, int(size * 4.2) + 8
-
-    def draw(iso, c):
-        x, y = iso.ax, iso.ay
-        c.rect(x - 1, y - 4, 2, 4, "#4a2e16")
-        for k in range(4):
-            base = y - 3 - k * size * 0.75
-            wid = size * (1 - k * 0.2)
-            top = base - size * 1.1
-            for yy in range(math.floor(top), math.ceil(base) + 1):
-                t = (yy - top) / (base - top)
-                hw = wid * t + (noise(x, yy, 1.5, seed + k) - 0.5) * 1.5
-                for xx in range(math.floor(x - hw), math.ceil(x + hw) + 1):
-                    dx = (xx + 0.5 - x) / max(hw, 0.5)
-                    v = 0.62 - 0.38 * dx - 0.35 * t + (noise(xx, yy, 1.2, seed) - 0.5) * 0.35
-                    col = pick(pal, v, xx, yy)
-                    if snow and t < 0.35 and dx < 0.3:
-                        col = pick(SNOW, 0.6 - dx * 0.3, xx, yy)
-                    c.set(xx, yy, col)
-    return sprite(w, h, w // 2, h - 2, draw)
-
-
-def palm_tree(seed):
-    def draw(iso, c):
-        x0, y0 = iso.ax, iso.ay
-        h = 15 + seed % 5
-        lean = (hash2(seed, 2) - 0.5) * 6
-        for i in range(h):
-            xx = x0 + lean * (i / h) ** 2
-            c.rect(xx - 1, y0 - i - 1, 2, 1, "#8a6238" if i % 3 else "#5e3e20")
-            c.set(xx - 1, y0 - i - 1, "#a07a48" if i % 3 else "#6e4a28")
-        cx, cy = x0 + lean, y0 - h
-        for a in range(8):
-            ang = math.radians(-185 + a * 27 + hash2(seed, a) * 10)
-            for k in range(1, 10):
-                fx = cx + math.cos(ang) * k
-                fy = cy + math.sin(ang) * k * 0.55 + 0.07 * k * k
-                col = pick(TREE_PALETTES["green"], 0.9 - k * 0.05 - (0.3 if math.cos(ang) > 0.2 else 0), int(fx), int(fy))
-                c.set(fx, fy, col)
-                if k < 8:
-                    c.set(fx, fy + 1, dark(col, 0.25))
-        c.rect(cx - 1, cy, 3, 2, "#8a4a20")
-    return sprite(28, 32, 14, 30, draw)
-
-
-def poplar_tree(pal, seed):
-    def draw(iso, c):
-        c.rect(iso.ax - 1, iso.ay - 3, 2, 3, "#5a3a1e")
-        canopy(c, iso.ax, iso.ay - 13, 4, pal, seed, squash=2.6)
-    return sprite(14, 30, 7, 28, draw)
-
-
-def bush(pal, seed):
-    def draw(iso, c):
-        canopy(c, iso.ax, iso.ay - 3, 4.5, pal, seed + 40, squash=0.7)
-    return sprite(16, 11, 8, 10, draw)
-
-
-def rock(seed):
-    def draw(iso, c):
-        x, y = iso.ax, iso.ay
-        r = 4 + seed % 3
-        for yy in range(math.floor(y - r * 1.1), y + 1):
-            for xx in range(x - r - 1, x + r + 2):
-                dx, dy = (xx + 0.5 - x) / r, (y - yy - 0.5) / (r * 1.1)
-                if dx * dx + dy * dy + (noise(xx, yy, 1.5, seed) - 0.5) * 0.4 <= 1 and dy >= 0:
-                    c.set(xx, yy, pick(ROCK, 0.7 - 0.4 * dx + 0.2 * dy, xx, yy))
-    return sprite(18, 12, 9, 11, draw)
-
-
-def stall(cloth):
-    def draw(iso, c):
-        iso.cbox(12, 8, 6, "#8a5a30")
-        for k in range(4):
-            col = cloth if k % 2 == 0 else "#f2ead8"
-            iso.poly([(-7 + k * 3.5, -5, 9), (-3.5 + k * 3.5, -5, 9), (-3.5 + k * 3.5, 5, 7), (-7 + k * 3.5, 5, 7)], col)
-        for k, col in enumerate(("#d9a336", "#b03a3a", "#6a9a3a")):
-            x, y = iso.p(-4 + k * 4, 5, 6)
-            c.ellipse(x, y, 1.6, 1.2, col)
-        c.glows.append((iso.ax - 2, iso.ay + 2, 15, 0.75))
-    return sprite(30, 24, 15, 18, draw)
-
-
-def balloon():
-    def draw(iso, c):
-        x, y = iso.ax, iso.ay - 12
-        c.ellipse(x, y - 8, 7, 8, "#c0392b")
-        c.ellipse(x - 3, y - 11, 2, 3, "#e05a48")
-        c.rect(x - 7, y - 8, 14, 1, "#e0b040")
-        c.rect(x - 2, y + 2, 4, 3, "#8a5a30")
-    return sprite(18, 30, 9, 28, draw)
-
-
-def tent():
-    def draw(iso, c):
-        iso.roof(-7, -6, 14, 12, 0, 12, "#e8dcc0", o=0)
-        x, y = iso.p(0, 6, 0)
-        c.poly([(x - 2, y), (x + 2, y), (x, y - 7)], "#6e4426")
-        c.lights.append([(x - 2, y), (x + 2, y), (x, y - 7)])
-    return sprite(30, 22, 15, 16, draw)
-
-
-def fields(col_a, col_b):
-    def draw(iso, c):
-        for k in range(6):
-            iso.box(-18 + k * 6, -12, 4, 24, 2, col_a if k % 2 else col_b)
-    return sprite(56, 34, 28, 16, draw)
-
-
-def village(style, seed):
-    """Three or four small houses of a waystation, built the way that country builds."""
-    rng = random.Random(seed)
-
-    def draw(iso, c):
-        spots = sorted([(-12, -6), (8, -10), (-2, 9), (14, 6)][:3 + seed % 2], key=lambda q: q[0] + q[1])
-        for k, (cu, cv) in enumerate(spots):
-            w, d, h = rng.choice((9, 10, 11)), rng.choice((7, 8)), rng.choice((6, 7))
-            u0, v0 = cu - w / 2, cv - d / 2
-            if style == "china":
-                iso.cbox(w, d, h, "#d9c9a8", cu=cu, cv=cv)
-                iso.arch("L", u0, v0, w, d, 0, w / 2 - 1.5, 3, 5, "#4a2a1a")
-                iso.roof(u0, v0, w, d, h, 4, "#4a4c58", o=2, flare=True)
-            elif style == "stone":
-                iso.cbox(w, d, h, "#a89a86", cu=cu, cv=cv, mat="stone")
-                iso.arch("L", u0, v0, w, d, 0, w / 2 - 1.5, 3, 5, "#3a2617")
-                iso.roof(u0, v0, w, d, h, 3, "#7a5230", o=1)
-            elif style == "anatolia":
-                iso.cbox(w, d, h, "#efe4cc", cu=cu, cv=cv)
-                iso.arch("L", u0, v0, w, d, 0, w / 2 - 1.5, 3, 5, "#5a3a2a")
-                iso.roof(u0, v0, w, d, h, 4, "#b8553a", o=1)
-            else:
-                wall = "#d2ac7c" if style == "mud" else "#d8b88a"
-                iso.cbox(w, d, h, wall, cu=cu, cv=cv, mat="brick" if style == "persian" else None)
-                iso.arch("L", u0, v0, w, d, 0, w / 2 - 1.5, 3, 5, "#3e2a1a")
-                iso.face("R", u0, v0, w, d, 0, [(2, 3), (4, 3), (4, 5), (2, 5)], "#4a3220", lit=True)
-                if style == "persian" and k == len(spots) - 1:
-                    iso.dome(cu, cv, h, 3.6, 4, "#5aa6a8")
-                elif k == 0:
-                    iso.box(u0 + 1, v0 + 1, 3, 3, 3, light(wall, 0.1), z0=h)
-    return sprite(80, 64, 40, 42, draw)
-
-
 def dune(seed):
     """A small crescent dune: sunlit on the windward side, shaded in its slip face."""
     w, h = 12 + seed % 3 * 4, 6 + seed % 2 * 3
@@ -938,44 +323,6 @@ def dune(seed):
             c.p[top][x] = "#fbeec8"
     c.ax, c.ay = w + 2, h + 2
     return c
-
-
-def wall_parts():
-    """The Great Wall in short lengths, so trees and hills can stand in front of it or behind."""
-    stone, parts = "#cdb284", []
-    dense = [WALL[0]]
-    for a, b in zip(WALL, WALL[1:]):
-        n = max(1, int(math.hypot(b[0] - a[0], b[1] - a[1])))
-        dense += [(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) for k in range(1, n + 1)]
-    for i in range(0, len(dense), 6):
-        run = dense[i:i + 7]
-        x0, y0 = min(q[0] for q in run) - 3, min(q[1] for q in run) - 11
-        c = Canvas(int(max(q[0] for q in run) - x0) + 8, int(max(q[1] for q in run) - y0) + 5)
-        for j, (x, y) in enumerate(run):
-            lx, ly = round(x - x0), round(y - y0)
-            for k in range(4):
-                for t in range(7):
-                    col = dark(stone, 0.28) if k == 3 else stone
-                    if t % 3 == 2 or (lx + k + (t // 3) * 2) % 5 == 0:
-                        col = dark(col, 0.14)
-                    c.set(lx + k, ly - t, col)
-                c.set(lx + k, ly - 7, light(stone, 0.3))
-            if (i + j) % 4 < 2:
-                c.rect(lx, ly - 9, 2, 2, light(stone, 0.18))
-        c.outline(soft=True)
-        parts.append((x0, y0, max(q[1] for q in run), c))
-    towers = []
-    for k in WALL_TOWERS:
-        def draw(iso, c):
-            iso.cbox(9, 9, 15, stone, mat="stone")
-            iso.arch("L", -4.5, -4.5, 9, 9, 6, 3, 3, 5, "#3a2617")
-            for cu, cv in ((-3.5, 3.5), (3.5, 3.5), (3.5, -3.5), (0, 3.5), (3.5, 0)):
-                iso.cbox(2, 2, 3, light(stone, 0.1), z0=15, cu=cu, cv=cv)
-            x, y = iso.p(0, 0, 15)
-            c.rect(x, y - 12, 1, 12, "#4a2e16")
-            c.rect(x + 1, y - 12, 5, 3, "#c0392b")
-        towers.append((WALL[k], sprite(36, 46, 18, 34, draw)))
-    return parts, towers
 
 
 def sea(x, y):
@@ -1265,13 +612,32 @@ def world(d_of, stop_d):
 
     objects = []
 
-    def place(x, y, spr, ax, ay, shadow=None, depth=0):
-        """Stands a sprite on the ground at (x, y), lifted to the height of the land there."""
+    def place(x, y, spr, ax, ay):
+        """Lays a drawn dune on the ground at (x, y), lifted to the height of the land there."""
         gy = min(WH - 1, max(0, int(y)))
         lift = round(Hm[gy][min(WW - 1, max(0, int(x)))])
-        objects.append((y + depth, x - ax, y - ay - lift, spr, gy, ay if shadow else None))
+        objects.append((y, x - ax, y - ay - lift, spr, gy))
 
-    sites = {}
+    # Modelled things are twice as fine as the ground, so they are kept apart and painted once the map is doubled.
+    stood, pics = [], {}
+
+    def pic(key, make, grow=1.0):
+        """A model's picture, rendered once: its solid pixels, where its origin falls, its lit pixels and its shadow."""
+        if key not in pics:
+            img, anchor, lit, shade = hd.render(*make(), scale=grow)
+            pics[key] = ([(x, y, c) for y, line in enumerate(img) for x, c in enumerate(line) if c], anchor, lit, shade)
+        return pics[key]
+
+    def stand(x, y, key, make, depth=0, lift=True):
+        """Stands a model on the ground at (x, y), lifted to the height of the land there."""
+        dots, (ax, ay), lit, shade = pic(key, make)
+        gy = min(WH - 1, max(0, int(y)))
+        up = round(Hm[gy][min(WW - 1, max(0, int(x)))]) if lift else 0
+        lamp = 0 if not lift else 1 if hash2(len(stood), 3, 77) < 0.8 else 2
+        stood.append((y + depth, round(x * 2) - ax, round((y - up) * 2) - ay, dots, gy, shade, lit, lamp))
+        return dots, ay
+
+    sites, tops, marks, wheel = {}, {}, {}, None
     for i, k in enumerate(keys):
         if not k:
             continue
@@ -1279,11 +645,31 @@ def world(d_of, stop_d):
         dx, dy = SITE.get(k, (0, -30))
         sx, sy = rx + dx, ry + dy
         sites[k] = (sx, sy)
-        art = sprite(200, 200, 100, 160, LANDMARK_ART[k])
-        place(sx, sy, art, 100, 160, (48, 15))
+        model, grow = landmarks.MODELS[k](), landmarks.SCALE.get(k, 1.0)
+        dots, (_, ay), _, _ = pic(k, lambda: model[:2], grow)
+        # A model drawn large is set back, so that its front still stops short of the road.
+        back, mx = max(0, max(q[1] for q in dots) - ay - 50) / 2, sx + landmarks.NUDGE.get(k, 0)
+        stand(mx, sy - back, k, None, lift=False)
+        tops[k] = (round(sx), round(sy - back - (ay - min(q[1] for q in dots)) / 2))
+        # A mark is a point on a model that the map animates: where it falls on the map, and what was noted with it.
+        for name, spots in (model[2] if len(model) > 2 else {}).items():
+            marks.setdefault(name, []).extend((mx + grow * (x - y) / 2, sy - back + grow * ((x + y) / 2 - z) / 2, *more) for x, y, z, *more in spots)
+        if k == "lanzhou":
+            wheel = stood[-1]
     keep_out = [(x, y, 62) for x, y in sites.values()]
 
     # Waystations stand a little off the road, on whichever side has room.
+    def hamlet(x, y, style, seed):
+        """Three or four houses of a waystation, the tallest at the back, and a well or a haystack among them."""
+        rng = random.Random(seed)
+        spots = [(-6, -9), (18, -1), (-11, 4), (8, 10)][:3 + seed % 2]
+        for (dx, dy), k in zip(spots, [3] + rng.sample(range(3), len(spots) - 1)):
+            stand(x + dx, y + dy, ("house", style, k), props.HOUSES[style][k])
+        if seed % 3:
+            stand(x + 3, y + 1, "well", props.well)
+        if style in ("china", "stone", "anatolia"):
+            stand(x + (22 if seed % 2 else -20), y + 9, "hay", props.haystack)
+
     villages = []
     for vi, (name, style) in enumerate(VILLAGES):
         i = min(range(len(road)), key=lambda j: abs(road_d[j] - stop_d[name]))
@@ -1311,21 +697,39 @@ def world(d_of, stop_d):
             break
         if best:
             villages.append((name, best[0], best[1]))
-            place(best[0], best[1], village(style, vi + 3), 40, 42, (20, 6))
+            hamlet(best[0], best[1], style, vi + 3)
     keep_out += [(x, y - 4, 24) for _, x, y in villages]
 
-    parts, towers = wall_parts()
-    for x0, y0, base, c in parts:
-        place(x0, base, c, 0, base - y0, depth=3)
-    for (tx, ty), spr in towers:
-        place(tx + 2, ty + 2, spr, 18, 34, True, depth=5)
+    # The Great Wall is one model that follows the ground. It is cut into upright strips, so that trees and hills
+    # can stand in front of one stretch and behind another.
+    line, turns = [WALL[0]], [0]
+    for a, b in zip(WALL, WALL[1:]):
+        n = max(1, round(math.hypot(b[0] - a[0], b[1] - a[1]) / 3))
+        line += [(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) for k in range(1, n + 1)]
+        turns.append(len(line) - 1)
+    high = [Hm[min(WH - 1, max(0, int(y)))][min(WW - 1, max(0, int(x)))] for x, y in line]
+    high = [sum(high[max(0, i - 2):i + 3]) / len(high[max(0, i - 2):i + 3]) for i in range(len(high))]
+    (wx, wy) = WALL[0]
+    vol, mats, thrown = props.great_wall([((y - wy) * 2 + (x - wx), (y - wy) * 2 - (x - wx), h * 2) for (x, y), h in zip(line, high)],
+                                         [turns[k] for k in WALL_TOWERS])
+    img, (ax, ay), lit, _ = hd.render(vol, mats, ground=False)
+    wx0, wy0 = round(wx * 2) - ax, round(wy * 2) - ay
+    for c0 in range(0, len(img[0]), 8):
+        dots = [(x - c0, y, line_[x]) for y, line_ in enumerate(img) for x in range(c0, min(c0 + 8, len(line_))) if line_[x]]
+        if dots:
+            mx = (wx0 + c0 + 4) / 2
+            j = max(1, min(len(line) - 1, next((j for j, q in enumerate(line) if q[0] >= mx), len(line) - 1)))
+            (xa, ya), (xb, yb) = line[j - 1], line[j]
+            my = ya + (yb - ya) * max(0.0, min(1.0, (mx - xa) / ((xb - xa) or 1)))
+            stood.append((my + 3, wx0 + c0, wy0, dots, min(WH - 1, max(0, int(my))), [(ax + u, ay + v) for u, v in thrown] if c0 == 0 else (),
+                          [(x - c0, y, m) for x, y, m in lit if c0 <= x < c0 + 8], 1))
     keep_out += [(x, y, 13) for x, y in WALL]
 
     for key, style, dx in TOWNS:
         tx, ty = sites[key][0] + dx, sites[key][1] + 2
         if (20 < tx < WW - 20 and not water[int(ty)][int(tx)] and Hm[int(ty)][int(tx)] < 1.2
                 and all((tx - vx) ** 2 + (ty - vy) ** 2 > 38 ** 2 for _, vx, vy in villages)):
-            place(tx, ty, village(style, len(keep_out)), 40, 42, True)
+            hamlet(tx, ty, style, len(keep_out))
             keep_out.append((tx, ty - 4, 24))
 
     def free(x, y, room):
@@ -1336,22 +740,23 @@ def world(d_of, stop_d):
             return False
         return Hm[min(WH - 1, int(y))][min(WW - 1, int(x))] < 1.2
 
+    def kinds(name, makes):
+        return [((name, i), make) for i, make in enumerate(makes)]
+
     pools = {
-        "round": [round_tree(TREE_PALETTES["green"], s, k) for s in (5, 6, 7) for k in range(2)],
-        "olive": [round_tree(TREE_PALETTES["olive"], s, k + 5) for s in (5, 6) for k in range(2)],
-        "autumn": [round_tree(TREE_PALETTES["autumn"], s, k + 9) for s in (5, 6) for k in range(2)],
-        "pine": [conifer(TREE_PALETTES["pine"], s, k) for s in (4, 5) for k in range(2)],
-        "snowpine": [conifer(TREE_PALETTES["pine"], s, s + 3, snow=True) for s in (4, 5)],
-        "palm": [palm_tree(k) for k in range(4)],
-        "bush": [bush(TREE_PALETTES["green"], k) for k in range(3)],
-        "drybush": [bush(TREE_PALETTES["dry"], k) for k in range(3)],
-        "poplar": [poplar_tree(TREE_PALETTES["olive"], k) for k in range(2)],
-        "rock": [rock(k) for k in range(3)],
-        "dune": [dune(k) for k in range(6)],
-        "fields": [fields("#a8b45a", "#7f9a48"), fields("#c9b45a", "#6aa748")],
+        "round": kinds("round", [lambda s=s, k=k: props.broadleaf("green", s, k) for s in (10, 12, 14) for k in range(2)]),
+        "olive": kinds("olive", [lambda s=s, k=k: props.broadleaf("olive", s, k + 5) for s in (10, 12) for k in range(2)]),
+        "autumn": kinds("autumn", [lambda s=s, k=k: props.broadleaf("autumn", s, k + 9) for s in (10, 12) for k in range(2)]),
+        "pine": kinds("pine", [lambda s=s, k=k: props.conifer(s, k) for s in (8, 10) for k in range(2)]),
+        "snowpine": kinds("snowpine", [lambda s=s: props.conifer(s, s + 3, snow=True) for s in (8, 10)]),
+        "palm": kinds("palm", [lambda k=k: props.palm(k) for k in range(4)]),
+        "bush": kinds("bush", [lambda k=k: props.bush("green", k) for k in range(3)]),
+        "drybush": kinds("drybush", [lambda k=k: props.bush("dry", k) for k in range(3)]),
+        "poplar": kinds("poplar", [lambda k=k: props.poplar(k) for k in range(2)]),
+        "rock": kinds("rock", [lambda k=k: props.rock(k) for k in range(3)]),
     }
-    for f in pools["fields"]:
-        f.ax, f.ay = 28, 16
+    pools["fields"] = kinds("fields", [lambda: props.fields("#a8b45a", "#7f9a48", 1), lambda: props.fields("#c9b45a", "#6aa748", 2)])
+    dunes = [dune(k) for k in range(6)]
     trees = {
         "loess": [("round", 0.35), ("olive", 0.15), ("autumn", 0.06), ("fields", 0.04)],
         "grass": [("round", 0.5), ("autumn", 0.05), ("bush", 0.2), ("fields", 0.03)],
@@ -1368,47 +773,37 @@ def world(d_of, stop_d):
             b = biome[min(gh - 1, round(y / cells))][min(gw - 1, round(x / cells))]
             hh = Hm[min(WH - 1, int(y))][min(WW - 1, int(x))]
             if 2.5 < hh < 22 and kind[int(y)][int(x)] == "rock" and b in ("grass", "rock", "loess") and rng.random() < 0.5:
-                spr = rng.choice(pools["snowpine" if hh > 14 else "pine"])
-                place(x, y, spr, spr.ax, spr.ay, True)
+                stand(x, y, *rng.choice(pools["snowpine" if hh > 14 else "pine"]))
                 continue
             for name, chance in trees.get(b, []):
                 if rng.random() < chance and free(x, y, 16):
-                    spr = rng.choice(pools[name])
-                    place(x, y, spr, spr.ax, spr.ay, None if name == "dune" else True)
+                    if name == "dune":
+                        spr = rng.choice(dunes)
+                        place(x, y, spr, spr.ax, spr.ay)
+                    else:
+                        stand(x, y, *rng.choice(pools[name]))
                     break
     for ox, oy, rx, _ in OASES:
         for k in range(5):
             a = k * 1.3 + ox
-            spr = pools["palm"][k % 4]
-            place(ox + math.cos(a) * (rx + 7), oy + math.sin(a) * 7 + 3, spr, spr.ax, spr.ay, (8, 3))
-        place(ox + rx + 16, oy + 8, tent(), 15, 16, (10, 3))
+            stand(ox + math.cos(a) * (rx + 7), oy + math.sin(a) * 7 + 3, *pools["palm"][k % 4])
+        stand(ox + rx + 16, oy + 8, "tent", lambda: props.tent(1.15, "#e8dcc0", "#2f6fa8"))
 
     for k, cloth in (("samarkand", "#b03a3a"), ("kashgar", "#2f6fa8"), ("constantinople", "#b03a3a"), ("bukhara", "#2f8a6a")):
         sx, sy = sites[k]
         for j, (dx, dy) in enumerate(((-58, 30), (52, 26))):
-            place(sx + dx, sy + dy, stall(cloth if j == 0 else "#2f6fa8"), 15, 18, (10, 3))
+            cloth = cloth if j == 0 else "#2f6fa8"
+            stand(sx + dx, sy + dy, ("stall", cloth), lambda: props.stall(cloth))
     bx, by = sites["cappadocia"]
-    place(bx - 50, by - 70, balloon(), 9, 28)
+    stand(bx - 46, by - 30, "balloon", props.balloon, depth=40)
     cx, cy = road[0]
     for dx, dy in ((-30, -26), (-6, -30)):
-        place(cx + dx, cy + dy, tent(), 15, 16, (10, 3))
+        stand(cx + dx, cy + dy, "camp", lambda: props.tent(1.15, "#e8dcc0"))
 
-    # Everything that stands throws its shadow away from the sun, down and to the right.
-    dim = set()
-    for _, ox, oy, spr, _, ay in objects:
-        if ay is None:
-            continue
-        for yy in range(min(ay, spr.h)):
-            up = ay - yy
-            for xx, col in enumerate(spr.p[yy]):
-                if col is not None:
-                    dim.add((round(ox) + xx + int(up * 0.46), round(oy) + ay + int(up * 0.2)))
-    for x, y in dim:
-        if 0 <= x < WW and 0 <= y < WH and not water[y][x]:
-            rows[y][x] = mix(rows[y][x], SHADOW, 0.3)
+    # The dunes are drawn at the ground's own fineness, and go on first.
     ordered = sorted(objects, key=lambda o: o[0])
     owner = [[-1] * WW for _ in range(WH)]
-    for idx, (_, ox, oy, spr, gy, _) in enumerate(ordered):
+    for idx, (_, ox, oy, spr, gy) in enumerate(ordered):
         for yy, row in enumerate(spr.p):
             for xx, col in enumerate(row):
                 if col is not None:
@@ -1419,27 +814,14 @@ def world(d_of, stop_d):
                         owner[Y][X] = idx
 
     # After dark: most doors and windows are lit, and each throws a pool of light on the ground.
-    lamps, glows = {}, []
-    for idx, (_, ox, oy, spr, _, _) in enumerate(ordered):
-        ox, oy = round(ox), round(oy)
-        for gx, gy, r, k in spr.glows:
-            glows.append((gx + ox, gy + oy, r, k))
-        if spr.dark:
-            continue
-        for li, poly in enumerate(spr.lights):
-            if hash2(idx, li, 77) > 0.78:
-                continue
-            own = [(x + ox, y + oy) for x, y in poly_pixels(poly)]
-            own = [(x, y) for x, y in own if 0 <= x < WW and 0 <= y < WH and owner[y][x] == idx]
-            if not own:
-                continue
-            for q in own:
-                lamps[q] = hash2(q[0], q[1], 78)
-            mx, my = sum(q[0] for q in own) / len(own), sum(q[1] for q in own) / len(own)
-            glows.append((mx - 2, my + 3, min(30, 9 + 2.4 * math.sqrt(len(own))), 0.55 + 0.03 * min(15, len(own))))
+    glows = []
     cx0, cy0 = road[0]
     ex, ey = road[-1]
     glows += [(cx0 - 21, cy0 - 18, 30, 1.0), (cx0 - 8, cy0 + 22, 26, 0.7), (ex + 34, ey + 24, 24, 0.6)]
+    for _, x0, y0, _, _, _, lit, lamp in stood:
+        if lamp < 2 and lit:
+            mx, my, n = sum(q[0] for q in lit) / len(lit), sum(q[1] for q in lit) / len(lit), len(lit) / 4
+            glows.append(((x0 + mx) / 2 - 1, (y0 + my) / 2 + 2, min(30 if lamp else 44, 9 + 2.4 * math.sqrt(n)), min(0.9, 0.55 + 0.03 * min(15, n))))
     L = [[0.0] * WW for _ in range(WH)]
     for gx, gy, r, k in glows:
         for y in range(max(0, int(gy - r * 0.8)), min(WH, int(gy + r * 0.8) + 1)):
@@ -1460,36 +842,82 @@ def world(d_of, stop_d):
             if water[y][x]:
                 a *= 0.82 if hash2(x, y, 79) > 0.06 else 0.4
             vrow.append((9, 15, 44, round(a * 255)))
-            if (x, y) in lamps:
-                h = lamps[(x, y)]
-                lrow.append((255, round(206 + h * 34), round(118 + h * 50), 245))
-            else:
-                lrow.append((255, 170, 78, round(lq * 0.36 * 255)))
+            lrow.append((255, 170, 78, round(lq * 0.36 * 255)))
         veil.append(vrow)
         lights.append(lrow)
 
-    # Warm light from the rising sun in the east, and the edges falling into shade.
+    graded = {}
+
+    def finish(col, x, y):
+        """Warm light from the rising sun in the east, and the edges falling into shade."""
+        warm = 0.12 * max(0.0, 1 - math.hypot(x - WW, y) / (WW * 0.9))
+        vig = 0.24 * max(0.0, 1 - min(x, WW - 1 - x, y, WH - 1 - y) / 70) ** 2
+        if col not in graded:
+            graded[col] = grade(col)
+        col = graded[col]
+        if warm > 0.01:
+            col = mix(col, "#ffe2a0", warm)
+        return dark(col, vig) if vig > 0.01 else col
+
     for y in range(WH):
         for x in range(WW):
-            warm = 0.12 * max(0.0, 1 - math.hypot(x - WW, y) / (WW * 0.9))
-            vig = 0.24 * max(0.0, 1 - min(x, WW - 1 - x, y, WH - 1 - y) / 70) ** 2
-            col = grade(rows[y][x])
-            if warm > 0.01:
-                col = mix(col, "#ffe2a0", warm)
-            if vig > 0.01:
-                col = dark(col, vig)
-            rows[y][x] = col
+            rows[y][x] = finish(rows[y][x], x, y)
 
-    tops = {}
-    for k, (sx, sy) in sites.items():
-        art = sprite(200, 200, 100, 160, LANDMARK_ART[k])
-        top = next((y for y in range(200) if any(art.p[y])), 160)
-        tops[k] = (round(sx), round(sy - 160 + top))
+    # From here every map pixel is four, and the modelled things go on in order from the back.
+    rows = [[col for col in row for _ in (0, 1)] for row in rows for _ in (0, 1)]
+    lights = [[px for px in row for _ in (0, 1)] for row in lights for _ in (0, 1)]
+    stood.sort(key=lambda o: o[0])
+
+    def clear(fx, fy, key, gy):
+        """Whether a fine pixel is on the map, with no drawn thing nearer the viewer on it and no ridge in front."""
+        x, y = fx >> 1, fy >> 1
+        if fx < 0 or fy < 0 or x >= WW or y >= WH or (owner[y][x] >= 0 and ordered[owner[y][x]][0] > key):
+            return False
+        return depth[y][x] - y < 2 or depth[y][x] <= gy + 4
+
+    dim = set()
+    for key, x0, y0, _, gy, shade, _, _ in stood:
+        for x, y in shade:
+            if clear(x0 + x, y0 + y, key, gy) and owner[(y0 + y) >> 1][(x0 + x) >> 1] < 0 and not water[(y0 + y) >> 1][(x0 + x) >> 1]:
+                dim.add((x0 + x, y0 + y))
+    for x, y in dim:
+        rows[y][x] = mix(rows[y][x], SHADOW, 0.3)
+    # The waterwheels turn: a second picture of Lanzhou with them moved on, and the pixels where the two differ.
+    first = {(x, y): c for x, y, c in wheel[3]}
+    moved = hd.render(*landmarks.lanzhou(0.5)[:2], ground=False, scale=landmarks.SCALE.get("lanzhou", 1.0))[0]
+    second = {(x, y): c for y, line in enumerate(moved) for x, c in enumerate(line) if c}
+    turning = {q for q in first.keys() | second.keys() if first.get(q) != second.get(q)}
+    held, under = {}, {}
+    for idx, (key, x0, y0, dots, gy, _, _, _) in enumerate(stood):
+        for x, y, col in dots:
+            if clear(x0 + x, y0 + y, key, gy):
+                if dots is wheel[3] and (x, y) in turning:
+                    under[(x, y)] = rows[y0 + y][x0 + x]
+                rows[y0 + y][x0 + x] = finish(col, (x0 + x) >> 1, (y0 + y) >> 1)
+                held[(x0 + x, y0 + y)] = idx
+    at, (_, ox0, oy0, _, gy, _, _, _) = stood.index(wheel), wheel
+    spin = {}
+    for x, y in turning:
+        fx, fy, front = ox0 + x, oy0 + y, held.get((ox0 + x, oy0 + y), -1)
+        if front > at or not clear(fx, fy, wheel[0], gy) or ((x, y) in first and front != at):
+            continue
+        spin[(x, y)] = (rows[fy][fx], finish(second[(x, y)], fx >> 1, fy >> 1) if (x, y) in second else under.get((x, y), rows[fy][fx]))
+    bx, by = min(q[0] for q in spin), min(q[1] for q in spin)
+    bw, bh = max(q[0] for q in spin) - bx + 1, max(q[1] for q in spin) - by + 1
+    turns = [[[(0, 0, 0, 0)] * bw for _ in range(bh)] for _ in (0, 1)]
+    for (x, y), pair in spin.items():
+        for k in (0, 1):
+            turns[k][y - by][x - bx] = (int(pair[k][1:3], 16), int(pair[k][3:5], 16), int(pair[k][5:7], 16), 255)
+    for idx, (_, x0, y0, _, _, _, lit, lamp) in enumerate(stood):
+        for x, y, _ in lit if lamp < 2 else ():
+            if held.get((x0 + x, y0 + y)) == idx:
+                h = hash2(x, y, 78)
+                lights[y0 + y][x0 + x] = (255, round(206 + h * 34), round(118 + h * 50), 245)
     rng = random.Random(3)
     wet = [(x, y) for y in range(0, WH, 3) for x in range(0, WW, 3) if water[y][x]]
     sparkles = rng.sample(wet, min(18, len(wet)))
-    camp, yurts, house = road[0], sites["karakoram"], sites["lanzhou"]
-    smoke = [(camp[0] - 20, camp[1] - 22), (yurts[0] - 8, yurts[1] - 22), (yurts[0] + 16, yurts[1] - 12), (house[0] - 20, house[1] - 22)]
+    camp = road[0]
+    smoke = [(camp[0] - 20, camp[1] - 22)] + [(x - 4, y - 7) for x, y in marks["smoke"]]
     banks = []
     while len(banks) < 22:
         x, y = rng.choice(wet)
@@ -1499,7 +927,8 @@ def world(d_of, stop_d):
     px = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(road, road[1:]))
     extras = {"sparkles": sparkles, "smoke": [(round(x), round(y)) for x, y in smoke],
               "sites": {k: (round(x), round(y)) for k, (x, y) in sites.items()},
-              "wheel": (round(house[0] + 28), round(house[1] - 10)),
+              "wheel": [(ox0 + bx) / 2, (oy0 + by) / 2, bw / 2, bh / 2], "turns": turns,
+              "flags": [(round(x, 1), round(y, 1), colour) for x, y, colour in marks["flags"]],
               "villages": [{"name": n, "x": round(x), "y": round(y), "d": round(stop_d[n], 4)} for n, x, y in villages],
               "fireflies": banks, "road_px": round(px), "veil": veil, "lights": lights}
     return rows, [(round(x, 1), round(y, 1), round(d, 4)) for (x, y), d in zip(road, road_d)], tops, extras
@@ -1543,98 +972,31 @@ def write_rgba(path, rows, scale):
 
 # ---------- travellers ----------
 
-def camel(frame, rider=True, hero=False):
-    c, t, o = Canvas(30, 30), Canvas(30, 30), 2
-    robe, fold, hat = ("#6a3aa0", "#4a2574", "#e9c25a") if hero else ("#a8322a", "#7a2018", "#efe6d0")
-    body, shade = "#c08a4e", "#9a6a36"
-    legs = {"a": [(10, 7), (11, 14), (21, 18), (22, 25)], "b": [(10, 13), (11, 8), (21, 24), (22, 19)],
-            "still": [(9, 9), (12, 12), (20, 20), (23, 23)]}[frame]
-    for i, (xt, xb) in enumerate(legs):
-        c.poly([(xt, 17 + o), (xt + 2.5, 17 + o), (xb + 2, 28), (xb, 28)], shade if i % 2 == 0 else body)
-    c.ellipse(16.5, 13 + o, 9, 4.5, body)
-    c.ellipse(12, 9 + o, 3.6, 3.5, body)
-    c.ellipse(21, 9 + o, 3.6, 3.5, body)
-    c.poly([(9, 11 + o), (7, 6 + o), (4, 4.5 + o), (3, 7 + o), (5.5, 8 + o), (7, 14 + o)], body)
-    c.ellipse(3.5, 5 + o, 3, 2, body)
-    c.line(25, 11 + o, 26, 16 + o, shade)
-    c.rect(11, 11 + o, 12, 3, "#2f5f9a")
-    if rider:
-        c.rect(15, 6, 4, 6, robe)
-        c.rect(18, 6, 1, 6, fold)
-        c.rect(16, 3, 3, 3, "#e0b088")
-        c.rect(15, 1, 5, 2, hat)
-    else:
-        for x, y, col in ((10, 7, "#b03a3a"), (17, 7, "#d9a336"), (13, 3, "#3f7a5a")):
-            c.rect(x, y, 6, 5, col)
-            c.rect(x, y, 2, 5, light(col, 0.3))
-            c.rect(x + 2, y + 2, 4, 1, dark(col, 0.2))
-    c.outline()
-    t.rect(11, 13 + o, 12, 1, "#e0b040")
-    t.set(2, 4 + o, INK)
-    for i, (xt, xb) in enumerate(legs):
-        t.rect(xb, 28, 2, 1, "#5a3a1e")
-    c.paste(t)
-    return c
+def frames(models):
+    """Modelled sprites that share one canvas, cut close round them all. Returns each as rows of RGBA,
+    and a way to make one more layer on the same canvas from each model's lit pixels."""
+    shots = [hd.render(*m[:2], ground=False) for m in models]
+    spots = [(x - ax, y - ay) for img, (ax, ay), _, _ in shots for y, line in enumerate(img) for x, c in enumerate(line) if c]
+    x0, y0 = min(q[0] for q in spots), min(q[1] for q in spots)
+    w, h = max(q[0] for q in spots) - x0 + 1, max(q[1] for q in spots) - y0 + 1
+    out = []
+    for img, (ax, ay), _, _ in shots:
+        rows = [[(0, 0, 0, 0)] * w for _ in range(h)]
+        for y, line in enumerate(img):
+            for x, c in enumerate(line):
+                if c:
+                    rows[y - ay - y0][x - ax - x0] = (int(c[1:3], 16), int(c[3:5], 16), int(c[5:7], 16), 255)
+        out.append(rows)
 
+    def lit(k, colour):
+        rows = [[(0, 0, 0, 0)] * w for _ in range(h)]
+        (ax, ay), glow = shots[k][1], shots[k][2]
+        for x, y, mat in glow:
+            if colour(mat):
+                rows[y - ay - y0][x - ax - x0] = colour(mat)
+        return rows
 
-def horse(frame, rider=True, hero=False):
-    c, t = Canvas(28, 30), Canvas(28, 30)
-    robe, fold, hat = ("#6a3aa0", "#4a2574", "#e9c25a") if hero else ("#4f7a3a", "#3d6230", "#b03a2a")
-    coat, shade, mane = "#7a4a2a", "#5e3820", "#2e1c10"
-    legs = {"a": [(8, 5), (10, 13), (18, 15), (20, 23)], "b": [(8, 11), (10, 7), (18, 21), (20, 17)],
-            "still": [(7, 7), (10, 10), (18, 18), (21, 21)]}[frame]
-    for i, (xt, xb) in enumerate(legs):
-        c.poly([(xt, 19), (xt + 2, 19), (xb + 1.5, 28), (xb - 0.5, 28)], shade if i % 2 == 0 else coat)
-    c.ellipse(15, 16, 8, 4, coat)
-    c.poly([(9, 15), (6, 9), (9, 8), (12, 14)], coat)
-    c.poly([(6, 9), (2, 11), (2, 13), (4, 13), (8, 11), (9, 8)], coat)
-    c.poly([(22, 14), (25, 15), (26, 23), (24, 23)], mane)
-    c.rect(12, 12, 6, 3, "#b03a2a")
-    if rider:
-        c.rect(13, 6, 5, 7, robe)
-        c.rect(14, 12, 3, 6, fold)
-        c.ellipse(15.5, 4.5, 2, 2, "#e0b088")
-        c.poly([(13.5, 3.5), (17.5, 3.5), (16, -0.5)], hat)
-    else:
-        for x, y, col in ((11, 8, "#2f5f9a"), (16, 8, "#d9a336")):
-            c.rect(x, y, 5, 5, col)
-            c.rect(x, y, 2, 5, light(col, 0.3))
-            c.rect(x + 2, y + 2, 3, 1, dark(col, 0.2))
-    c.outline()
-    t.line(9, 8, 7, 12, mane)
-    t.set(4, 10, INK)
-    if rider:
-        t.rect(14, 18, 3, 1, "#3a2416")
-    for xt, xb in legs:
-        t.rect(xb - 0.5, 28, 2, 1, "#2e1c10")
-    c.paste(t)
-    return c
-
-
-def monk(frame):
-    c, t = Canvas(18, 30), Canvas(18, 30)
-    robe = "#d98a2b"
-    legs = {"a": [(6, 3), (9, 11)], "b": [(6, 9), (9, 5)], "still": [(5, 5), (9, 9)]}[frame]
-    c.rect(11, 9, 5, 14, "#8a5a30")
-    c.rect(10, 7, 7, 2, "#6e4426")
-    for xt, xb in legs:
-        c.poly([(xt, 23), (xt + 2, 23), (xb + 2, 28), (xb, 28)], "#c9a070")
-    c.poly([(5, 12), (11, 12), (12, 24), (4, 24)], robe)
-    c.poly([(9, 12), (11, 12), (12, 24), (10, 24)], dark(robe, 0.15))
-    c.ellipse(8, 9, 2.6, 2.6, "#e0b088")
-    c.ellipse(8, 6.2, 4.8, 1.4, "#d8c088")
-    c.ellipse(8, 5.2, 2, 1.6, "#d8c088")
-    c.rect(3, 15, 3, 2, "#e0b088")
-    c.outline()
-    for y in (12, 16, 20):
-        t.rect(12, y, 3, 1, "#5a3a1e")
-    t.set(6, 9, INK)
-    t.line(3, 6, 3, 28, "#6e4426")
-    t.rect(2, 5, 3, 1, "#c9a24a")
-    for xt, xb in legs:
-        t.rect(xb, 28, 3, 1, "#4a2c16")
-    c.paste(t)
-    return c
+    return out, lit
 
 
 def fire():
@@ -1644,19 +1006,6 @@ def fire():
     c.outline()
     t.poly([(2, 8), (3, 4), (5, 1), (6, 4), (8, 8)], "#f08a24")
     t.poly([(4, 8), (4.5, 5), (5, 3), (6, 8)], "#f8d048")
-    c.paste(t)
-    return c
-
-
-def camp_tent():
-    c, t = Canvas(25, 20), Canvas(25, 20)
-    c.poly([(1, 18), (10, 5), (15, 18)], "#ead9ac")
-    c.poly([(15, 18), (10, 5), (23, 15)], "#b3955f")
-    c.line(10, 1, 10, 5, "#6e4426")
-    c.rect(11, 1, 3, 2, "#b03a3a")
-    c.outline()
-    t.poly([(6, 18), (9, 10), (11, 18)], "#3a2616")
-    t.line(12, 9, 15, 18, "#cdb785")
     c.paste(t)
     return c
 
@@ -1762,43 +1111,6 @@ def fog_tiles(art, w, h, road, sights):
             runs += [(0, d) for d, ax, ay, bx, by in sights if ax < x0 + FOG_CELL and bx > x0 and ay < y0 + FOG_CELL and by > y0]
             near.append([[d, round(r)] for r, d in runs])
     return {"cell": FOG_CELL, "pad": FOG_PAD, "cols": cols, "rows": nrows, "near": near}
-
-
-def inn(lit=None):
-    """A caravanserai: walls round a yard, one gate, a dome over it. With lit set, only the light in that many windows."""
-    c, t = Canvas(36, 28), Canvas(36, 28)
-    wall, side, roof = "#d9b98a", "#a9875a", "#ecd6aa"
-    c.poly([(3, 12), (9, 8), (33, 8), (27, 12)], roof)
-    c.rect(3, 12, 24, 13, wall)
-    c.poly([(27, 12), (33, 8), (33, 21), (27, 25)], side)
-    for x in (3, 9, 15, 21):
-        c.rect(x, 10, 3, 2, wall)
-    c.rect(11, 6, 8, 6, wall)
-    c.ellipse(15, 6.5, 4.5, 4, "#6fb0bd", top=True)
-    c.outline()
-    windows = ((5, 15, 3, 4), (21, 15, 3, 4), (29, 13, 2, 4))
-    t.rect(12, 17, 6, 8, "#3a2616")
-    t.ellipse(15, 17.5, 3, 3, "#3a2616", top=True)
-    for x, y, w, h in windows:
-        t.rect(x, y, w, h, "#4a3320")
-    t.line(3, 13, 26, 13, "#c4a474")
-    if lit is None:
-        c.paste(t)
-        return c
-    glow = Canvas(36, 28)
-    for x, y, w, h in windows[:lit]:
-        glow.rect(x, y, w, h, "#ffd76a")
-    glow.rect(13, 20, 4, 5, "#f0a040")
-    return glow
-
-
-def bales():
-    c = Canvas(14, 11)
-    for x, y, col in ((1, 6, "#b03a3a"), (7, 6, "#2f5f9a"), (4, 2, "#d9a336")):
-        c.rect(x, y, 6, 4, col)
-        c.rect(x, y, 2, 4, light(col, 0.3))
-        c.rect(x + 2, y + 1, 4, 1, light(col, 0.15))
-    return c.outline()
 
 
 def bubble():
@@ -1925,20 +1237,6 @@ def effects(art):
         spark.set(x, y, col)
     (art / "sparkle.svg").write_text(spark.svg())
 
-    for name, turn in (("wheel-a", 0), ("wheel-b", math.pi / 8)):
-        w = Canvas(28, 44)
-        for yy in range(44):
-            for xx in range(28):
-                q = ((xx + 0.5 - 14) / 12) ** 2 + ((yy + 0.5 - 22) / 21) ** 2
-                if 0.74 <= q <= 1:
-                    w.set(xx, yy, "#7a4e2a" if q < 0.87 else "#4e3018")
-        for k in range(8):
-            a = turn + k * math.pi / 4
-            w.line(14, 22, 14 + math.cos(a) * 10, 22 + math.sin(a) * 18, "#6e4426")
-            w.rect(14 + math.cos(a) * 12 - 1, 22 + math.sin(a) * 21 - 1, 3, 3, "#a0703e")
-        w.rect(12, 20, 4, 4, "#3a2412")
-        (art / f"{name}.svg").write_text(w.svg())
-
     boat = Canvas(24, 20)
     boat.poly([(1, 13), (23, 13), (19, 18), (5, 18)], "#6e4426")
     boat.rect(3, 13, 19, 1, "#9a6a3a")
@@ -1957,29 +1255,6 @@ def effects(art):
             for i, dy in enumerate(wave):
                 f.rect(2 + i, 1 + dy * 0.5, 1, 4, cloth if i % 2 == 0 else dark(cloth, 0.15))
             (art / f"flag-{color}-{frame}.svg").write_text(f.svg())
-
-    for k, (robe, hat) in enumerate((("#2f6fa8", "#efe6d0"), ("#a8322a", "#3a2a1a"), ("#5f8a3a", "#d9a336"))):
-        for frame, legs in (("a", ((3, 2), (5, 7))), ("b", ((3, 5), (5, 4)))):
-            f = Canvas(10, 16)
-            for xt, xb in legs:
-                f.poly([(xt, 11), (xt + 1.6, 11), (xb + 1.6, 15), (xb, 15)], "#5a3a1e")
-            f.poly([(3, 6), (7, 6), (8, 12), (2, 12)], robe)
-            f.poly([(6, 6), (7, 6), (8, 12), (6.5, 12)], dark(robe, 0.2))
-            f.ellipse(5, 4, 1.8, 1.9, "#e0b088")
-            f.rect(3, 1, 4, 2, hat)
-            f.outline(soft=True)
-            (art / f"folk-{k}-{frame}.svg").write_text(f.svg())
-            (art / f"folk-{k}-{frame}-r.svg").write_text(f.mirror().svg())
-
-    for name, wool, head in (("sheep", "#eeeae0", "#3a3028"), ("yak", "#3a3028", "#2a221c")):
-        a = Canvas(10, 7)
-        for lx in (3, 7):
-            a.rect(lx, 4, 1, 3, "#2a221c")
-        a.ellipse(5.5, 3, 4, 2.4, wool)
-        a.ellipse(4.5, 2.2, 2, 1, light(wool, 0.2))
-        a.ellipse(1.6, 2.6, 1.4, 1.3, head)
-        a.outline(soft=True)
-        (art / f"{name}.svg").write_text(a.svg())
 
     # The sea laps the shore: two frames of foam, one further up the sand than the other.
     sx, sy, sw, sh = SEA_BOX
@@ -2187,26 +1462,43 @@ def main():
         return (d[stop[0]] + d[stop[1]]) / 2 if isinstance(stop, tuple) else d[stop]
 
     rows, road, tops, extras = world({k: where(s) for k, _, _, s in LANDMARKS}, d)
-    write_png(art / "world.png", rows, SCALE)
-    write_png(art / "world-4x.png", rows, 4)
+    write_png(art / "world.png", rows, 1)
+    write_png(art / "world-4x.png", rows, 2)
     write_rgba(art / "night.png", extras.pop("veil"), SCALE)
-    write_rgba(art / "lights.png", extras.pop("lights"), SCALE)
+    write_rgba(art / "lights.png", extras.pop("lights"), 1)
+    for name, turn in zip(("wheel-a", "wheel-b"), extras.pop("turns")):
+        write_rgba(art / f"{name}.png", turn, 2)
     effects(art)
     elev = profile(d)
     profile_art(art / "profile.png", elev, d)
 
     sprites = {}
-    for name, fn in (("camel", camel), ("horse", horse), ("monk", monk), ("packcamel", lambda f: camel(f, False)),
-                     ("packhorse", lambda f: horse(f, False)), ("hero-camel", lambda f: camel(f, True, True)),
-                     ("hero-horse", lambda f: horse(f, True, True))):
-        for frame in ("a", "b", "still"):
-            img = fn(frame)
-            (art / f"{name}-{frame}.svg").write_text(img.svg())
-            (art / f"{name}-{frame}-r.svg").write_text(img.mirror().svg())
-        sprites[name] = {"w": img.w, "h": img.h}
-    for name, img in (("fire", fire()), ("tent", camp_tent()), ("bales", bales()), ("bubble", bubble()), ("bonfire", bonfire()),
-                      ("brokenwheel", broken_wheel()), ("vulture-a", vulture("a")), ("vulture-b", vulture("b")), ("inn", inn()),
-                      ("inn-lit-1", inn(1)), ("inn-lit-2", inn(2)), ("inn-lit-3", inn(3))):
+
+    def save(name, rows, size, key=None):
+        """Writes a modelled sprite. Its size on the map is in map pixels for each pixel of the picture."""
+        write_rgba(art / f"{name}.png", rows, 2)
+        if key:
+            sprites[key] = {"w": round(len(rows[0]) * size, 1), "h": round(len(rows) * size, 1)}
+
+    walkers = {"camel": props.camel, "horse": props.horse, "monk": props.monk,
+               "packcamel": lambda f: props.camel(f, "pack"), "packhorse": lambda f: props.horse(f, "pack"),
+               "hero-camel": lambda f: props.camel(f, "rider", True), "hero-horse": lambda f: props.horse(f, "rider", True)}
+    walkers.update({f"folk-{k}": (lambda f, k=k: props.folk(k, f)) for k in range(3)})
+    for name, make in walkers.items():
+        steps = ("a", "b") if name.startswith("folk") else ("a", "b", "still")
+        for face, way in (("", lambda m: m), ("-r", lambda m: hd.turn(*m))):
+            shots, _ = frames([way(make(f)) for f in steps])
+            for f, rows in zip(steps, shots):
+                save(f"{name}-{f}{face}", rows, 0.65, name)
+    for name, model, size in (("sheep", props.sheep(), 0.5), ("yak", props.yak(), 0.5), ("tent", props.tent(), 0.58), ("bales", props.bales(), 0.4)):
+        save(name, frames([model])[0][0], size, name)
+    vol, mats, (gate, *rooms) = props.caravanserai()
+    shots, lit = frames([(vol, mats)])
+    save("inn", shots[0], 0.5, "inn")
+    for k in (1, 2, 3):
+        save(f"inn-lit-{k}", lit(0, lambda m: (240, 160, 64, 255) if m == gate else (255, 215, 106, 255) if m in rooms[:k] else None), 0.5)
+    for name, img in (("fire", fire()), ("bubble", bubble()), ("bonfire", bonfire()), ("brokenwheel", broken_wheel()),
+                      ("vulture-a", vulture("a")), ("vulture-b", vulture("b"))):
         (art / f"{name}.svg").write_text(img.svg())
         sprites[name] = {"w": img.w, "h": img.h}
     for name, pal in (("sand", ("#b08a52", "#dcc08a", "#f4e4ba")), ("snow", ("#9aa6bd", "#d6dfec", "#ffffff"))):
@@ -2228,6 +1520,7 @@ def main():
         "SMOKE": extras["smoke"],
         "SITES": extras["sites"],
         "WHEEL": extras["wheel"],
+        "FLAGS": extras["flags"],
         "VILLAGES": extras["villages"],
         "FIREFLIES": extras["fireflies"],
         "ROAD_PX": extras["road_px"],

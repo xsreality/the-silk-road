@@ -124,7 +124,7 @@ export function visitAt(now) {
   if (t >= 1) return null;
   const cycle = Math.floor(slot / FAMOUS.length), who = FAMOUS[order(cycle)[slot % FAMOUS.length]];
   const from = dOf(who.from), to = dOf(who.to);
-  return { slot, who, t, d: from + (to - from) * t, back: to < from, tale: cycle % who.tales.length, left: (1 - t) * RIDE };
+  return { slot, who, t, d: from + (to - from) * t, back: to < from, left: (1 - t) * RIDE };
 }
 
 export const nextVisitIn = (now) => (Math.floor(now / SLOT) + 1) * SLOT - now;
