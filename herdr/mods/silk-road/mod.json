@@ -1,0 +1,6 @@
+{
+  "place": "none",
+  "title": "The Silk Road",
+  "overlay": { "kind": "dialog", "width": 0.94, "height": 0.92 },
+  "palette": [{ "title": "The Silk Road", "command": "mod.open", "args": { "name": "silk-road" }, "words": "agents silk road caravans travellers board" }]
+}

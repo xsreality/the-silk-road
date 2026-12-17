@@ -1,0 +1,87 @@
+# The Silk Road
+
+Your agents travel the Silk Road, from Chang'an to Constantinople. Each agent is a caravan on a pixel-art map. It moves west while the agent works, makes camp when it is done, and halts with a broken wheel when it needs you. The map stays dark until your caravans travel through it. Every 40 minutes a traveller from history, such as Marco Polo or Xuanzang, rides part of the road and tells their story. Open it with `cmd-shift-a` or "The Silk Road" in the command palette. Put it in a layout block and it becomes a small road in the status bar.
+
+![The Silk Road](preview.png)
+
+## What you see
+
+The map opens as a dialog that fills 94% × 92% of the window. The background is `#120f0d` and the padding is 12px. All text is Palatino. Panels have a 2px bronze border (`#8a6a32`), a navy body (`#1c2132`), and a header (`#252b40`) with a gold `◆` and a gold small-caps title (`#e2bf6a`, 15px bold).
+
+1. **Top bar** (50px). From left to right:
+   - a camel and "THE SILK ROAD" (gold, 19px), with "Chang'an to Constantinople" in italics below;
+   - a count for each status, each with a colored dot: on the road `#e0b050`, need you `#e8603f`, made camp `#86c35e`, resting `#9aa3c0`;
+   - "11,260 km of road" and "N% of the map charted";
+   - news of the famous traveller: either "★ Marco Polo is passing Peshawar · hear the tale" on a gold plate, or "Next famous traveller in N min";
+   - the sky: a sun, or the moon in its real phase, with "Dusk" / "first quarter" or "sun sets 16:31";
+   - the clock;
+   - "Close esc".
+2. **Left column** (300px), three panels:
+   - **Caravans.** One block per space, with a roman numeral, the space's banner color and a count. Under it are chips such as "2 on the road · 1 resting". Then one row per agent: a status dot, the name, a thin progress bar (how far along the road), "12m" in red when blocked, "×3" when it has helpers, and a small sprite of its animal.
+   - **Chronicle.** The last 5 events: "caravanmap breaks camp and rides on · 17:10 · Jiayuguan". Each older line is fainter.
+   - **Selected traveller.** A 72×80 portrait, the name, the kind ("Camel merchant", "Horse rider", "Pilgrim monk"), the program, and the status. Then one line of story ("Through the last gate of the Great Wall · near Jiayuguan", "1,650 km from Chang'an · 8m on the road"), a progress bar, heading / height / next stop, and buttons **Go**, **Follow**, **Journal**, **Next ›**.
+3. **Map** (the rest of the width, 960 × 540 map pixels scaled to fit, in a 3px `#3b2a14` frame). It is an isometric pixel-art land with:
+   - 18 landmark buildings, each labelled on a navy plate, and 12 waystations in italics;
+   - region names in spaced capitals with an outline (TAKLAMAKAN, HINDU KUSH);
+   - rivers, the Sea of Marmara with surf and sparkles, boats, clouds whose shadows move apart from them as the pointer moves, flocks of birds, snow over the high mountains, desert gusts, chimney smoke, flags on towers, a waterwheel at Lanzhou, sheep and yaks, people walking near cities, and 8 non-agent caravans walking parts of the road;
+   - zoom buttons (+ − ◇) at the top right, a compass at the bottom right, and a fog toggle at the bottom left ("17% charted · press M to show the whole map").
+4. **Road profile** under the map. This is the whole road as a mountain cross-section, as wide as the map. It shows the 2,000 m and 4,000 m lines, each landmark with a tick and a name (labels alternate above and below), "Khunjerab Pass, 4,660 m", a gold line for how far the selected caravan has travelled on this crossing, a pin for each agent at its height, and a ★ for the famous traveller.
+
+**In the status bar** (when the mod sits in a layout block): on the right is a 340 × 16 road profile with a dot for each agent. On the left of it is one line of text. It shows the famous traveller when one is riding ("★ Marco Polo · near Peshawar"). Otherwise it shows the agent that has been blocked the longest ("api has waited 14m"). Otherwise it says "Next famous traveller in 12m".
+
+## How it behaves
+
+- **The road.** Position comes only from working time. One crossing is 60 minutes of work. At Constantinople the caravan turns for home, and at Chang'an it sets out again. A caravan that stops makes camp where it stands, and later rides on from there. A new agent waits at the gates of Chang'an until its first work.
+- **Statuses:**
+  - **working:** walks in two frames with a small bob and kicks up dust.
+  - **done:** a tent, a fire, bales of goods and a sparkle.
+  - **idle:** a tent and a fire.
+  - **blocked:** a broken wheel, a red pulsing halo and a speech bubble. After 10 minutes, three vultures circle. After 30 minutes, a sandstorm or snowstorm (snow above 2,800 m) closes over the caravan, its name plate turns red, and a warning toast says "api has waited 31m. A sandstorm is closing in near Merv. It still needs your word." Clicking the toast focuses the agent's pane.
+- **Who looks like what.** The animal (camel, horse or monk) comes from a hash of the agent's address. Every space gets its own banner color, from 8 colors, and keeps it. Each live helper terminal of an agent walks behind it as a pack animal, up to 4.
+- **Camps.** A caravan that stops within 0.7% of the road from a town lodges at its caravanserai. At night one window is lit for each guest, up to 3. Stopped caravans of one space that are close together sit in a ring around one bonfire.
+- **Fog.** The map is a grid of 20 × 12 squares. A square is clear only where a caravan has passed in the last 20 hours, and it fades back to dark by 60 hours. The land around Chang'an is always clear. A town in the dark shows only a faint pulsing dot. Its card says "Travellers speak of a great city here…". `m` or the toggle shows the whole map.
+- **Day and night.** The light follows the real sun at 40° north on today's date: dawn and dusk tints, a night veil that moonlight thins, lamps in windows, a glow around camps, and fireflies along the rivers. Clicking the sky or pressing `t` previews dawn, noon, dusk and night, then goes back to live.
+- **Famous travellers.** There are 14 travellers from history. A new one sets out every 40 minutes and rides for 26 minutes along the stretch they really travelled, in a new order each round. Each has 3 short true tales. The first time one appears, the chronicle notes it and, if the map is closed, a toast says "Marco Polo is on the Silk Road". When the map opens, the traveller's card opens once. The card has **Next tale ›** and **Ride along**.
+- **Cards.** Hovering a landmark shows its card: what it is today, its trade goods, its height, and the travellers near it. Clicking a landmark, waystation or region name pins its card. Clicking the map puts the card away.
+- **Mouse.** Click a caravan or a row to select it. Double-click to follow it with the camera. Scroll or pinch to zoom (4 levels: 1, 1.5, 2.2, 3.2). Drag to pan when zoomed in. **Go** closes the map and focuses the agent's pane.
+- **Keys** (the map takes focus when it opens): `esc` closes, `↑ ↓ ← →` change the selection, `enter` goes to the agent, `f` follows it, `j` opens its journal, `m` switches the fog, `t` cycles the sky, `+ − 0` zoom.
+- **Journal.** A parchment sheet over the map. It shows distance travelled, crossings, time on the road, and time spent waiting for you. Under that is a log grouped by day: "Passed Dunhuang", "Crossed the Khunjerab Pass at 4,660 m", "Took a room at the caravanserai in Merv, the work done".
+- **Ordering.** Agents are sorted blocked, then working, then done, then idle, and then by how far west they are. The mod also sets Herdr's own agent order to match.
+- Everything that moves glides between 4-second ticks. Nothing is redrawn while the window is hidden.
+
+## Built from
+
+- `mods/silk-road/`:
+  - `mod.json`: `place: "none"`, an overlay `{ kind: "dialog", width: 0.94, height: 0.92 }`, and a palette entry for `mod.open {name: "silk-road"}`.
+  - `keys.json`: `"cmd-shift-a": "mod.open:silk-road"`.
+- `main.js`: the view (`SilkRoad`). If `props().overlay` is set, it is the map. If not, it is the status bar. A bar that is given more than 120px of height turns into the map.
+- `bar.js`: the status-bar road and its toasts. Toasts come only from the bar, because the bar is always there.
+- `journey.js`: the shared bookkeeping (trips, chronicle, fog, waiting time, which famous visit was announced). It keeps one module-level record for all copies of the mod and saves it to `localStorage` under `"road"`. At start, the newest saved record wins.
+- `famous.js`: the travellers of history, their tales and the 40-minute schedule.
+- `scene.js`: generated data. It holds landmark and waystation positions, the road as a polyline with its distance, sprite sizes, the elevation profile and the fog grid.
+- `art/`: 357 files of generated pixel art. Most are SVG with `shape-rendering="crispEdges"`. The PNGs are `world.png`, `world-4x.png` (shown above 1.2× zoom), `profile.png`, `night.png`, `lights.png` and `fog-0…239.png`. `tools/build_art.py` (Python 3, standard library only) draws all of it and writes `scene.js`: `python3 tools/build_art.py`.
+- `herdr` functions it uses: `agents()`, `terminals()` (a live terminal with a `parent` counts as a helper), `run("pane.focus")`, `run("mod.open")`, `notify()`, `closeOverlay()`, `setAgentOrder()`, `settings().zoom`, `theme()`, `window().visible`, `checking()`, `localStorage`. It uses no network, runs no programs, and reads no files outside its folder.
+
+## Watch out
+
+- Image paths are relative to the Herdr home: `mods/silk-road/art/...`. If you rename the folder, change `ART` in `main.js` and `bar.js`, and the `mod.open` names in `bar.js` and `mod.json`.
+- Copies of a mod do not share `localStorage`, but they do share module state. That is why `journey.js` keeps one record in the module and lets the newest saved copy win when it loads. Without this, the map and the status bar disagree about where everyone is.
+- Before the first `on_size_change`, positions are for a guessed size. Moving things are held back until the size is known. If they are not, everything glides across the map on the first resize.
+- Divide pointer positions by `settings().zoom`, or zooming and dragging drift at any app zoom other than 1.
+- Element ids include the zoom level and a "cut" counter. A zoom or a jump then makes new elements instead of gliding the old ones across the map.
+- `setAgentOrder` changes the order Herdr uses for `cmd-]` / `cmd-[` while the map is open.
+- The fog clears only where agents have worked. A new install starts dark except around Chang'an.
+- The map needs about 1000 × 700 px to read well. The layout has a 300px minimum for the map width and 260px for the height.
+
+## Done when
+
+- `herdr-app check mods/silk-road` passes.
+- `cmd-shift-a` opens the map. `esc` and "Close esc" close it.
+- A working agent walks west and its progress bar grows. After an hour of work it reaches Constantinople, and the chronicle says it turned for home.
+- A blocked agent shows a broken wheel at once, vultures after 10 minutes, and a storm and a warning toast after 30 minutes.
+- An agent that finishes near a town lodges at the caravanserai. Two stopped agents of one space next to each other share a bonfire.
+- `m` switches the fog. Only land along the road the agents have travelled is clear.
+- `t` cycles dawn, noon, dusk and night.
+- A famous traveller appears within 40 minutes, and its card shows 3 tales.
+- Double-clicking a caravan zooms in and follows it. **Go** focuses that agent's pane.
+- Put in a status-bar block 600px wide and 28px high, it shows the road strip with one dot per agent. Clicking it opens the map.

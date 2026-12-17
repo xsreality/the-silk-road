@@ -1,0 +1,1318 @@
+import { View, div, image } from "gpui-kit";
+import { v_flex, h_flex } from "gpui-base";
+import { agents, terminals, run, props, closeOverlay, setAgentOrder, settings, window, checking } from "herdr";
+import { WORLD, TOTAL_KM, LANDMARKS, SPRITES, ROAD, SPARKLES, SMOKE, SITES, WHEEL, VILLAGES, FIREFLIES, ROAD_PX, SEA, PROFILE,
+  FOG } from "./scene.js";
+import { advance, thousands, km, clock, metres, camped, fresh, duration, nameOf, stopAt, riseOf, groundY, PEAK, troubleOf, stormAt,
+  charted, chartedShare, mapDraws, lodging } from "./journey.js";
+import { visitAt, nextVisitIn, herald } from "./famous.js";
+import { initBar, renderBar } from "./bar.js";
+
+const ART = "mods/silk-road/art";
+const SERIF = "Palatino";
+const BACK = "#120f0d", PANEL = "#1c2132", HEAD = "#252b40", GOLD = "#e2bf6a", BRONZE = "#8a6a32", EDGE = "#3b2a14";
+const TEXT = "#ece0c4", DIM = "#9d97ab", PARCH = "#ead7a8", INK = "#2b1a10";
+const TICK = 4000;
+const LEFT_W = 300;
+const TYPES = ["camel", "horse", "monk"];
+const KIND = { camel: "Camel merchant", horse: "Horse rider", monk: "Pilgrim monk" };
+const PACK = { camel: ["packcamel", "pack camel"], horse: ["packhorse", "pack horse"], monk: ["monk", "fellow pilgrim"] };
+const STATE = {
+  working: { label: "On the road", color: "#e0b050" },
+  blocked: { label: "Needs you", color: "#e8603f" },
+  done: { label: "Made camp", color: "#86c35e" },
+  idle: { label: "Resting", color: "#9aa3c0" },
+};
+const STATE_ORDER = { blocked: 0, working: 1, done: 2, idle: 3 };
+const ZOOMS = [1, 1.5, 2.2, 3.2];
+// The road runs near 40° north, so that is the latitude its daylight follows.
+const LAT = 40;
+const MODES = [null, "dawn", "noon", "dusk", "night"];
+const MOONS = ["new moon", "waxing crescent", "first quarter", "waxing gibbous", "full moon", "waning gibbous", "last quarter", "waning crescent"];
+// Clouds blow east across the map: y, which cloud, ms per crossing, start offset.
+const CLOUDS = [[18, 0, 330000, 0.05], [196, 1, 410000, 0.4], [34, 2, 370000, 0.72], [372, 2, 390000, 0.22],
+  [392, 0, 350000, 0.58], [150, 1, 440000, 0.9]];
+// Where snow falls and where the desert wind blows, in map pixels: x, y, width, height.
+const SNOW = [[0, 86, 178, 276], [150, 0, 470, 62]];
+const GUSTS = [[380, 164, 0.1], [470, 186, 0.55], [240, 158, 0.3], [600, 404, 0.8], [610, 510, 0.4]];
+// Names written across the land, as on a chart: text, x, y, size, whether it is water.
+const REGIONS = [
+  ["TIAN SHAN", 330, 8, 13], ["QILIAN RANGE", 548, 14, 12], ["LOESS PLATEAU", 884, 168, 12], ["HEXI CORRIDOR", 596, 152, 11],
+  ["GOBI", 548, 178, 15], ["TAKLAMAKAN", 336, 172, 15], ["PAMIR", 44, 196, 13], ["KARAKORAM", 62, 316, 12],
+  ["HINDU KUSH", 356, 270, 12], ["GANDHARA", 200, 336, 11], ["SOGDIANA", 640, 340, 12], ["KARAKUM", 806, 334, 13],
+  ["KHORASAN", 928, 292, 11], ["ZAGROS", 938, 404, 11], ["MESOPOTAMIA", 800, 520, 12], ["SYRIAN DESERT", 690, 404, 11],
+  ["ANATOLIA", 430, 526, 13], ["BITHYNIA", 112, 388, 11], ["SEA OF MARMARA", 62, 498, 10.5, true],
+  ["Yellow River", 926, 246, 10.5, true], ["Oxus", 550, 372, 10.5, true], ["Tigris", 852, 438, 10.5, true],
+];
+// What the card says about each waystation.
+const WAYS = {
+  Tianshui: { today: "Gansu, China", goods: "Grain, lacquerware",
+    text: "The first big town west of Chang'an. Nearby, the Maijishan Grottoes hold Buddhist shrines cut into a red cliff from the late 300s onward." },
+  Wuwei: { today: "Gansu, China", goods: "Horses, grape wine",
+    text: "Ancient Liangzhou, a garrison town of the Hexi Corridor. The bronze Flying Horse of Gansu was found in a Han tomb here in 1969." },
+  Zhangye: { today: "Gansu, China", goods: "Grain, medicinal herbs",
+    text: "Ancient Ganzhou. Its Great Buddha Temple, begun in 1098, holds a reclining Buddha about 35 m long. Marco Polo wrote that he stayed here a year." },
+  Hami: { today: "Xinjiang, China", goods: "Melons, dried fruit",
+    text: "Also called Kumul: the first oasis after the long crossing of the Gobi, famous across China for its sweet melons." },
+  Kucha: { today: "Xinjiang, China", goods: "Iron, copper, felt",
+    text: "A Buddhist kingdom on the northern road. The Kizil Caves are nearby, the translator Kumarajiva was born here in 344, and its music was the fashion of the Tang court." },
+  Gilgit: { today: "Gilgit-Baltistan, Pakistan", goods: "Salt, gold dust, apricots",
+    text: "A valley town deep in the Karakoram. Buddhist manuscripts found here in 1931 are among the oldest books to survive in South Asia." },
+  Peshawar: { today: "Khyber Pakhtunkhwa, Pakistan", goods: "Spices, cloth, tea",
+    text: "Ancient Purushapura, a capital of the Kushan emperor Kanishka, whose great stupa amazed Chinese pilgrims. Its Qissa Khwani bazaar is the 'market of storytellers'." },
+  Kabul: { today: "Afghanistan", goods: "Dried fruit, horses, lapis lazuli",
+    text: "A crossroads about 1,800 m up, between India and Central Asia. Babur, founder of the Mughal empire, loved the city and is buried in his garden here." },
+  Balkh: { today: "Afghanistan", goods: "Camels, grain, lapis lazuli",
+    text: "Ancient Bactra, which the Arabs called the 'Mother of Cities'. The poet Rumi was born in its region in 1207. Genghis Khan destroyed the city in 1220." },
+  Hamadan: { today: "Iran", goods: "Leather, carpets, ceramics",
+    text: "Ancient Ecbatana, capital of the Medes and summer seat of the Persian kings. The physician Avicenna died here in 1037 and is buried in the city." },
+  "Dura-Europos": { today: "Syria", goods: "Grain, wine, textiles",
+    text: "A fortress town on the Euphrates, founded about 300 BC. It fell to the Persians about 256 and was never lived in again, which kept its painted synagogue and an early house church." },
+  Antioch: { today: "Antakya, Türkiye", goods: "Silk for Rome, glass, purple dye",
+    text: "Founded in 300 BC and for centuries one of the largest cities of the Roman world. Here eastern goods reached the Mediterranean." },
+  Konya: { today: "Türkiye", goods: "Carpets, wool, grain",
+    text: "Ancient Iconium and capital of the Seljuk sultans of Rum. Rumi lived and died here in 1273, and his followers became the whirling dervishes." },
+  Nicaea: { today: "İznik, Türkiye", goods: "Tiles, silk, olives",
+    text: "A walled lake town where church councils met in 325 and 787. Later, as İznik, it made the painted tiles of the Ottoman mosques." },
+};
+// What the card says about the lands and waters named on the map.
+const LANDS = {
+  "TIAN SHAN": { name: "Tian Shan", kind: "Mountain range · Central Asia", fact: ["Size", "About 2,500 km long, to 7,439 m"],
+    text: "The 'Heavenly Mountains'. Their meltwater feeds the oases of the northern road, which runs along their foot." },
+  "QILIAN RANGE": { name: "Qilian Range", kind: "Mountain range · Gansu and Qinghai, China", fact: ["Size", "About 800 km long"],
+    text: "The southern wall of the Hexi Corridor. Rivers of its snowmelt make the corridor's line of oases possible." },
+  "LOESS PLATEAU": { name: "Loess Plateau", kind: "Highland · northern China", fact: ["Size", "About 640,000 km²"],
+    text: "Wind-blown silt lies here in a layer up to hundreds of metres deep. It is easy to farm and easy to wash away, and it gives the Yellow River its colour." },
+  "HEXI CORRIDOR": { name: "Hexi Corridor", kind: "Passage · Gansu, China", fact: ["Size", "About 1,000 km long"],
+    text: "A narrow strip between the Qilian mountains and the Gobi: the one easy way from China to the west, and so the neck of the whole road." },
+  GOBI: { name: "Gobi Desert", kind: "Desert · China and Mongolia", fact: ["Size", "About 1.3 million km²"],
+    text: "Mostly bare rock and gravel, not sand. Summers are hot, and winter nights fall below −30 °C." },
+  TAKLAMAKAN: { name: "Taklamakan Desert", kind: "Desert · Xinjiang, China", fact: ["Size", "About 337,000 km²"],
+    text: "A sea of shifting dunes in the Tarim Basin. No caravan crossed it: the road split to pass along its northern and southern edges, from oasis to oasis." },
+  PAMIR: { name: "Pamir", kind: "Mountains · Tajikistan and neighbours", fact: ["Size", "Peaks above 7,000 m"],
+    text: "The 'Roof of the World', a high knot where the Tian Shan, Karakoram and Hindu Kush meet. Caravans crossed it by passes above 4,000 m." },
+  KARAKORAM: { name: "Karakoram", kind: "Mountain range · Pakistan, India, China", fact: ["Size", "K2, 8,611 m"],
+    text: "Home of K2, the second highest mountain on earth, and the most heavily glaciated range outside the polar regions." },
+  "HINDU KUSH": { name: "Hindu Kush", kind: "Mountain range · Afghanistan and Pakistan", fact: ["Size", "About 800 km long, to 7,708 m"],
+    text: "The barrier between Central Asia and India. Traders and pilgrims crossed it by a few high passes, closed by snow for much of the year." },
+  GANDHARA: { name: "Gandhara", kind: "Ancient land · Pakistan and Afghanistan", fact: ["Known for", "Greco-Buddhist art"],
+    text: "The country around Peshawar and Taxila. Its sculptors, working in a Greek manner, made some of the first images of the Buddha in human form." },
+  SOGDIANA: { name: "Sogdiana", kind: "Ancient land · Uzbekistan and Tajikistan", fact: ["Known for", "Its merchants"],
+    text: "The land between the Oxus and the Jaxartes. Sogdian merchants ran so much of the trade that their language was spoken along the whole road." },
+  KARAKUM: { name: "Karakum Desert", kind: "Desert · Turkmenistan", fact: ["Size", "About 350,000 km²"],
+    text: "The 'Black Sand'. It covers about 70% of Turkmenistan, and the road crossed it between the oases of Bukhara and Merv." },
+  KHORASAN: { name: "Khorasan", kind: "Historic land · Iran, Turkmenistan, Afghanistan", fact: ["Chief cities", "Nishapur, Merv, Herat, Balkh"],
+    text: "'The land of the sunrise' in Persian: the great eastern province of Persia, rich in cities, scholars and poets." },
+  ZAGROS: { name: "Zagros Mountains", kind: "Mountain range · Iran and Iraq", fact: ["Size", "About 1,600 km long"],
+    text: "The wall between the Persian plateau and Mesopotamia. The road came down through its gorges, past the rock carvings of Bisotun." },
+  MESOPOTAMIA: { name: "Mesopotamia", kind: "River plain · Iraq", fact: ["Rivers", "Tigris and Euphrates"],
+    text: "'The land between the rivers' in Greek. Cities and writing began here more than 5,000 years ago." },
+  "SYRIAN DESERT": { name: "Syrian Desert", kind: "Desert · Syria, Iraq, Jordan", fact: ["Size", "About 500,000 km²"],
+    text: "Dry steppe and gravel between the Euphrates and the coast. The spring at Palmyra made a straight crossing possible." },
+  ANATOLIA: { name: "Anatolia", kind: "Plateau · Türkiye", fact: ["Known for", "Seljuk caravanserais"],
+    text: "The high plateau of Asia Minor. In the 1200s the Seljuks built fortified inns along its roads, about a day's march apart." },
+  BITHYNIA: { name: "Bithynia", kind: "Ancient land · Türkiye", fact: ["Chief cities", "Nicaea, Nicomedia"],
+    text: "The green country on the Asian shore of the Sea of Marmara, the last stage before the crossing to Constantinople." },
+  "SEA OF MARMARA": { name: "Sea of Marmara", kind: "Sea · Türkiye", fact: ["Size", "About 11,350 km²"],
+    text: "A small sea between the Bosphorus and the Dardanelles, joining the Black Sea to the Aegean. It is named for the marble of Marmara Island." },
+  "Yellow River": { name: "Yellow River", kind: "River · China", fact: ["Length", "5,464 km"],
+    text: "The Huang He, China's second longest river, coloured by loess silt. Caravans crossed it at Lanzhou by ferry and on rafts of inflated sheepskins." },
+  Oxus: { name: "Oxus", kind: "River · today the Amu Darya", fact: ["Length", "About 2,500 km"],
+    text: "It runs from the Pamirs toward the Aral Sea. The lands on its far side were called Transoxiana, 'beyond the Oxus'." },
+  Tigris: { name: "Tigris", kind: "River · Türkiye and Iraq", fact: ["Length", "About 1,900 km"],
+    text: "It flows from the Taurus mountains to the Persian Gulf. Ctesiphon stood on its bank, and later Baghdad a little upstream." },
+};
+// What the place card says about each landmark.
+const PLACES = {
+  changan: { today: "Xi'an, China", goods: "Silk, porcelain, tea, lacquer",
+    text: "Capital of the Tang dynasty and one of the largest cities on earth around 700. The pagoda was built in 652 to keep the scriptures the monk Xuanzang carried home from India." },
+  lanzhou: { today: "Gansu, China", goods: "Grain, horses, wool",
+    text: "Where caravans crossed the Yellow River. Giant wooden waterwheels, first built here in the 1500s, lifted river water into the fields along its banks." },
+  jiayuguan: { today: "Gansu, China", goods: "Travel passes, tolls, supplies",
+    text: "The fort at the western end of the Ming Great Wall, built in 1372. Leaving through its gate meant leaving China for the deserts beyond." },
+  dunhuang: { today: "Gansu, China", goods: "Water, supplies, Buddhist manuscripts",
+    text: "An oasis at the edge of the Gobi. Nearby, the Mogao Caves hold a thousand years of Buddhist murals, and the Diamond Sutra of 868, the oldest dated printed book, was found there." },
+  turpan: { today: "Xinjiang, China", goods: "Grapes, raisins, cotton",
+    text: "An oasis in one of the lowest and hottest places on earth, under the red Flaming Mountains. Underground canals called karez carried snowmelt to its vineyards." },
+  kashgar: { today: "Xinjiang, China", goods: "Jade, carpets, melons",
+    text: "Where the northern and southern roads around the Taklamakan Desert meet again. Its great market drew traders from China, India and Persia." },
+  karakoram: { today: "Xinjiang, China", goods: "Wool, yak hides, salt",
+    text: "A stone fortress town about 3,100 m up on the Pamir plateau, home to Tajik herders. From here caravans climbed the Khunjerab Pass south toward India." },
+  taxila: { today: "Punjab, Pakistan", goods: "Cotton, spices, gems, indigo",
+    text: "A great city of Gandhara in ancient India and one of the oldest seats of learning. Greek, Persian and Indian art met here, and its stupas drew Buddhist pilgrims from China." },
+  khyber: { today: "Pakistan–Afghanistan border", goods: "Horses, dried fruit, lapis lazuli",
+    text: "The narrow pass through the mountains between the plains of India and the valleys of Afghanistan, used by traders, pilgrims and armies for thousands of years." },
+  bamiyan: { today: "Afghanistan", goods: "Lodging and blessings for travellers",
+    text: "A green valley in the Hindu Kush where two giant Buddhas, 55 m and 38 m tall, were carved into the cliff in the 500s. Xuanzang saw them in 630. They were destroyed in 2001." },
+  samarkand: { today: "Uzbekistan", goods: "Paper, textiles, glassware",
+    text: "Home of the Sogdian merchants, the great middlemen of the Silk Road. Paper making spread west from here, and the Registan square is framed by three tiled madrasas." },
+  bukhara: { today: "Uzbekistan", goods: "Carpets, cotton, books",
+    text: "A centre of Islamic learning. The Kalyan Minaret, built in 1127, is so striking that, the story goes, Genghis Khan spared it when he burned the city." },
+  merv: { today: "Turkmenistan", goods: "Cotton, silk, steel",
+    text: "An oasis city on the Murghab river, once among the largest cities in the world. The domed tomb of Sultan Sanjar, from 1157, survived the Mongol sack of 1221." },
+  persia: { today: "Near Tehran, Iran", goods: "Silver, carpets, pistachios",
+    text: "On the Persian plateau, caravanserais stood about a day's ride apart, giving travellers and camels safe walls for the night. Windcatchers cooled the houses." },
+  ctesiphon: { today: "Iraq", goods: "Silver plate, pearls, brocade",
+    text: "Capital of the Sasanian Persian empire on the Tigris. The Taq Kasra, about 37 m high, is among the largest brick vaults ever built." },
+  palmyra: { today: "Syria", goods: "Incense, dyes, silk in transit",
+    text: "A caravan city in the Syrian desert that grew rich taxing the trade between Rome and the East. Queen Zenobia ruled it in the 200s." },
+  cappadocia: { today: "Central Turkey", goods: "Wine, horses, shelter",
+    text: "Volcanic rock carved by wind into fairy chimneys, hollowed into homes, churches and whole underground cities. Seljuk caravanserais lined the roads." },
+  constantinople: { today: "Istanbul, Türkiye", goods: "Silk cloth, gold, glassware",
+    text: "Capital of Byzantium and the western end of the road. Hagia Sophia, finished in 537, had the largest dome in the world for nearly a thousand years." },
+};
+// Caravans that are not agents, travelling part of the road: d range, direction, ms per trip, start offset, animals in the train.
+const NPCS = [
+  { kind: "camel", from: 0.02, to: 0.2, dir: 1, period: 220000, phase: 0.1, train: 3 },
+  { kind: "horse", from: 0.12, to: 0.34, dir: -1, period: 180000, phase: 0.5, train: 1 },
+  { kind: "camel", from: 0.28, to: 0.46, dir: 1, period: 240000, phase: 0.3, train: 2 },
+  { kind: "monk", from: 0.4, to: 0.52, dir: 1, period: 260000, phase: 0.7, train: 1 },
+  { kind: "camel", from: 0.5, to: 0.7, dir: -1, period: 230000, phase: 0.2, train: 3 },
+  { kind: "horse", from: 0.6, to: 0.8, dir: 1, period: 170000, phase: 0.6, train: 2 },
+  { kind: "camel", from: 0.76, to: 0.95, dir: -1, period: 250000, phase: 0.4, train: 2 },
+  { kind: "horse", from: 0.86, to: 0.99, dir: 1, period: 150000, phase: 0.9, train: 1 },
+];
+// Townsfolk strolling near a landmark: place, offset from it, how far they wander, ms per stroll, which clothes.
+const FOLK = [
+  ["samarkand", -42, 30, 14, 36000, 0], ["samarkand", 46, 28, 10, 42000, 1], ["samarkand", -8, 40, 18, 50000, 2],
+  ["kashgar", -46, 34, 12, 38000, 1], ["kashgar", 40, 32, 12, 46000, 0], ["bukhara", -40, 34, 12, 39000, 2],
+  ["constantinople", -44, 38, 12, 40000, 2], ["constantinople", 52, 30, 14, 44000, 1],
+  ["changan", -52, 38, 14, 41000, 0], ["changan", -74, 18, 10, 47000, 1], ["taxila", 40, 30, 12, 43000, 2],
+];
+// Grazing animals: kind, x, y in map pixels.
+const HERDS = [
+  ["sheep", 152, 246], ["sheep", 160, 252], ["sheep", 146, 254], ["yak", 168, 240], ["yak", 112, 178],
+  ["sheep", 660, 244], ["sheep", 668, 250], ["sheep", 652, 252], ["sheep", 520, 236], ["sheep", 528, 242],
+  ["sheep", 300, 500], ["sheep", 308, 506], ["sheep", 870, 520],
+];
+// Boats: from, to, ms per crossing, size.
+const BOATS = [[[34, 492], [108, 520], 60000, 1], [[616, 398], [640, 400], 40000, 0.6]];
+// Flags on towers: place, offset from it, colour.
+const FLAGS = [["jiayuguan", -15, -58, "red"], ["persia", 60, -18, "blue"], ["samarkand", -40, -50, "blue"], ["kashgar", -14, -46, "red"]];
+const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
+// A banner colour for each space, so its caravans can be told apart on the road.
+const BANNERS = ["#c8452e", "#2f6fb5", "#3f8f4f", "#d9a336", "#8a4fb0", "#d9712b", "#2f9c98", "#c04f86"];
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+function typeOf(a) {
+  let h = 0;
+  for (const ch of a.address) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return TYPES[h % TYPES.length];
+}
+
+const hm = (h) => `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.floor((h % 1) * 60)).padStart(2, "0")}`;
+const spaced = (s) => s.split("").join(" ");
+
+function story(a, trip, now) {
+  const { leg, near } = stopAt(trip.d), from = `${km(trip.d)} from Chang'an`;
+  if (camped(a) && fresh(trip)) return { line: "Camped at the gates of Chang'an", sub: "Waiting for its first journey" };
+  const inn = lodging(a, trip)?.name;
+  if (a.status === "idle") return { line: inn ? `Resting at the caravanserai in ${inn}` : `Resting in camp near ${near}`, sub: `${from} · rides on when work begins` };
+  if (a.status === "done") {
+    return { line: inn ? `Lodging at the caravanserai in ${inn}` : `Made camp near ${near}`, sub: `${from} · its work is done, look when you can` };
+  }
+  if (a.status === "blocked") {
+    const storm = stormAt(trip.d) === "snow" ? "snowstorm" : "sandstorm";
+    const what = ["", "a wheel has broken", "vultures are gathering", `a ${storm} is closing in`][troubleOf(a, now)];
+    return { line: `Halted near ${near}: ${what}`, sub: `${from} · waiting ${duration(now - (a.since ?? now))} for your word`, alarm: true };
+  }
+  return { line: trip.back ? `Homeward · near ${near}` : `${leg} · near ${near}`,
+    sub: `${from} · ${duration(trip.worked + (now - (trip.from ?? now)))} on the road` };
+}
+
+// The light on the road: the sun rises and sets as it does at this latitude on this date, by the local clock.
+function sky(now, mode) {
+  const date = new Date(now);
+  const n = Math.floor((date - new Date(date.getFullYear(), 0, 0)) / 864e5);
+  const decl = (-23.44 * Math.cos((2 * Math.PI * (n + 10)) / 365) * Math.PI) / 180;
+  const half = (Math.acos(-Math.tan((LAT * Math.PI) / 180) * Math.tan(decl)) * 12) / Math.PI;
+  const rise = 12 - half, set = 12 + half;
+  const hour = { dawn: rise - 0.15, noon: 12.5, dusk: set + 0.1, night: 23.5 }[mode] ?? date.getHours() + date.getMinutes() / 60;
+  const ramp = (x, a, b) => Math.max(0, Math.min(1, (x - a) / (b - a)));
+  const night = Math.max(1 - ramp(hour, rise - 0.9, rise + 0.5), ramp(hour, set - 0.5, set + 0.9));
+  const glow = (c) => Math.max(0, 1 - Math.abs(hour - c) / 1.2);
+  const phase = ((((now / 864e5 - 10962.76) / 29.530588853) % 1) + 1) % 1;
+  const name = night > 0.97 ? "Night" : glow(rise) > 0.25 ? "Dawn" : glow(set) > 0.25 ? "Dusk" : night > 0 ? "Twilight"
+    : hour < 11 ? "Morning" : hour < 14 ? "Midday" : "Afternoon";
+  return { hour, rise, set, night, dawn: glow(rise), dusk: glow(set), moon: Math.round(phase * 8) % 8,
+    moonlight: (1 - Math.cos(2 * Math.PI * phase)) / 2, name };
+}
+
+// The point d (0 at Chang'an, 1 at Constantinople) along the road, and which way the road runs there.
+function along(d) {
+  let lo = 0, hi = ROAD.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (ROAD[mid][2] <= d) lo = mid; else hi = mid;
+  }
+  const [x0, y0, d0] = ROAD[lo], [x1, y1, d1] = ROAD[hi];
+  const t = d1 > d0 ? Math.min(1, Math.max(0, (d - d0) / (d1 - d0))) : 0;
+  const len = Math.hypot(x1 - x0, y1 - y0) || 1;
+  return { x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t, east: x1 > x0, nx: -(y1 - y0) / len, ny: (x1 - x0) / len };
+}
+
+// Something that moves one way for ever, in laps. Its target is where it will be a tick from now, so it glides there;
+// it is unseen on the first tick of a lap and fades on the last, so the restart never shows.
+function lapOf(now, period, phase) {
+  const cyc = now / period + phase, lap = Math.floor(cyc), t = cyc - lap, ahead = t + TICK / period;
+  return { lap, t: Math.min(1, ahead), show: t * period < TICK || ahead >= 1 ? 0 : 1 };
+}
+
+const glide = (el) => el.transition("left", { duration: TICK, easing: "linear" }).transition("top", { duration: TICK, easing: "linear" });
+const fade = (el, ms = 2600) => el.transition("opacity", { duration: ms, easing: "ease-in-out" });
+
+function twoFrames(a, b, period, w, h) {
+  return div().relative().w(w).h(h).flex_none()
+    .child(image(`${ART}/${a}.svg`).absolute().top(0).left(0).w(w).h(h).loop("opacity", { from: 7, to: -6, period, easing: "linear" }))
+    .child(image(`${ART}/${b}.svg`).absolute().top(0).left(0).w(w).h(h).loop("opacity", { from: -6, to: 7, period, easing: "linear" }));
+}
+
+const dot = (color, size = 8) => div().w(size).h(size).flex_none().rounded(99).bg(color).border(1).border_color("#00000066");
+
+// A framed panel: bronze edge, navy body, a gold small-caps heading.
+function panel(title, note, body) {
+  return v_flex().relative().rounded(4).border(2).border_color(BRONZE).bg(PANEL).overflow_hidden()
+    .child(h_flex().flex_none().items_center().gap(8).px(12).py(7).bg(HEAD).border_b(1).border_color(BRONZE)
+      .child(div().text_color(GOLD).text_size(9).child("◆"))
+      .child(div().font_family(SERIF).font_weight(700).text_size(15).text_color(GOLD).child(title.toUpperCase()))
+      .child(div().flex_1())
+      .child(div().font_family(SERIF).italic().text_size(11.5).text_color(DIM).child(note ?? "")))
+    .child(body);
+}
+
+function button(id, label, onClick, on = false) {
+  return div().id(id).px(9).py(3).rounded(3).border(1).border_color(on ? GOLD : BRONZE).bg(on ? "#4a3d1c" : HEAD).cursor_pointer()
+    .font_family(SERIF).font_weight(700).text_size(12.5).text_color(GOLD)
+    .hover((el) => el.bg("#323a56")).on_click(onClick).child(label);
+}
+
+export default class SilkRoad extends View {
+  init(_props, cx) {
+    // Laid into a layout this mod is the road in the status bar. Opened as an overlay, or given room, it is the map.
+    this.bar = !props()?.overlay && !checking();
+    this.size = { width: 1300, height: 1000 };
+    this.measured = false;
+    this.look = { x: 0, y: 0 };
+    this.place = null;
+    this.pin = null;
+    this.pinnedAt = 0;
+    this.hover = null;
+    this.selected = null;
+    this.zoom = 1;
+    this.cam = { x: WORLD.w / 2, y: WORLD.h / 2 };
+    this.follow = null;
+    this.cut = 0;
+    this.drag = null;
+    this.wheel = 0;
+    this.mode = null;
+    this.view = null;
+    this.keys = cx.focus_handle();
+    this.trips = {};
+    this.events = [];
+    this.fog = {};
+    this.fogShown = new Set();
+    this.whole = localStorage.getItem("whole") === "1";
+    this.journal = null;
+    this.tale = 0;
+    this.visit = null;
+    try { this.bannerOf = JSON.parse(localStorage.getItem("banners") ?? "{}") ?? {}; } catch { this.bannerOf = {}; }
+    if (checking()) return;
+    if (this.bar) initBar(this, cx);
+    else this.unroll(cx);
+  }
+
+  // Starts the map: its clock, the keyboard, and a famous traveller's card if one is passing ungreeted.
+  unroll(cx) {
+    this.bar = false;
+    const visit = visitAt(Date.now());
+    if (visit && localStorage.getItem("met") !== String(visit.slot)) this.meet(visit);
+    cx.timer.every(TICK, (cx) => { if (window()?.visible) cx.notify(); });
+    cx.timer.after(250, () => this.keys.focus());
+    cx.notify();
+  }
+
+  // Opens a famous traveller's card and remembers that this visit has been greeted.
+  meet(visit) {
+    this.pin = `f:${visit.who.key}`;
+    this.pinnedAt = Date.now();
+    this.tale = 0;
+    localStorage.setItem("met", String(visit.slot));
+  }
+
+  toggleWhole(cx) {
+    this.whole = !this.whole;
+    localStorage.setItem("whole", this.whole ? "1" : "0");
+    cx.notify();
+  }
+
+  rideFamous(cx) {
+    this.follow = this.follow === "famous" ? null : "famous";
+    if (this.follow && this.zoom < ZOOMS[2]) this.zoom = ZOOMS[2];
+    this.cut++;
+    this.pinnedAt = Date.now();
+    cx.notify();
+  }
+
+  // Every space keeps the banner colour it was first given.
+  bannersFor(list) {
+    const kept = this.bannerOf, live = new Set(list.map((a) => a.space));
+    let dirty = false;
+    if (list.length) for (const id of Object.keys(kept)) if (!live.has(id)) { delete kept[id]; dirty = true; }
+    for (const id of live) {
+      if (id in kept) continue;
+      const used = new Set(Object.values(kept));
+      const free = BANNERS.findIndex((_c, i) => !used.has(i));
+      kept[id] = free >= 0 ? free : Object.keys(kept).length % BANNERS.length;
+      dirty = true;
+    }
+    if (dirty) localStorage.setItem("banners", JSON.stringify(kept));
+  }
+
+  banner(a) {
+    return BANNERS[this.bannerOf[a.space] ?? 0];
+  }
+
+  dismiss() {
+    const id = props()?.overlay;
+    if (id) closeOverlay(id);
+  }
+
+  open(a) {
+    this.dismiss();
+    run("pane.focus", { pane: a.pane });
+  }
+
+  setHover(address, on, cx) {
+    this.hover = on ? address : this.hover === address ? null : this.hover;
+    cx.notify();
+  }
+
+  // A click on a name keeps its card open; a second click, or a click on the map, puts it away.
+  togglePin(id, cx) {
+    this.pin = this.pin === id ? null : id;
+    this.pinnedAt = Date.now();
+    cx.notify();
+  }
+
+  // What a card shows for a landmark ("l:"), a waystation ("v:"), a land or water ("g:") or a famous traveller ("f:").
+  describe(id, list) {
+    const key = id.slice(2);
+    const near = (d, reach) => {
+      const who = list.filter((a) => Math.abs((this.trips[a.address]?.d ?? 0) - d) < reach);
+      return ["Travellers", who.length ? who.map(nameOf).join(", ") : "None here right now"];
+    };
+    const rumour = (m, what, x, y, lift) => ({ title: m.name, badge: km(m.d), sub: "Uncharted", x, y, lift, rows: [["To chart it", "Send a caravan past"]],
+      text: `Travellers speak of ${what} here. None of your caravans has passed this way in the last two days, so the map is dark.` });
+    if (id[0] === "l") {
+      const m = LANDMARKS.find((x) => x.key === key), info = PLACES[key] ?? {};
+      if (m && !this.known(...SITES[key])) return rumour(m, "a great city", m.x, m.y, 20);
+      return m && { title: m.name, badge: km(m.d), sub: `${info.today ?? ""} · ${m.what}`, text: info.text ?? "", x: m.x, y: m.y, lift: 20,
+        rows: [["Traded", info.goods ?? "—"], ["Height", `${metres(m.d)} above the sea`], near(m.d, 0.035)] };
+    }
+    if (id[0] === "v") {
+      const m = VILLAGES.find((x) => x.name === key), info = WAYS[key] ?? {};
+      if (m && !this.known(m.x, m.y)) return rumour(m, "a waystation", m.x, m.y + 5, 0);
+      return m && { title: m.name, badge: km(m.d), sub: `${info.today ?? ""} · waystation`, text: info.text ?? "", x: m.x, y: m.y + 5, lift: 0,
+        rows: [["Traded", info.goods ?? "—"], ["Height", `${metres(m.d)} above the sea`], near(m.d, 0.015)] };
+    }
+    if (id[0] === "f") {
+      const v = this.visit;
+      if (!v || v.who.key !== key) return null;
+      const tale = (v.tale + this.tale) % v.who.tales.length;
+      return { title: v.who.name, badge: v.who.years, sub: v.who.role, text: v.who.tales[tale], famous: v, tale,
+        rows: [["Journey", v.who.route], ["Now", `Near ${stopAt(v.d).near}, bound for ${v.who.to}`]] };
+    }
+    const r = REGIONS.find((x) => x[0] === key), info = LANDS[key];
+    return r && info && { title: info.name, badge: "", sub: info.kind, text: info.text, x: r[1], y: r[2], lift: 0, rows: [info.fact] };
+  }
+
+  select(address, cx) {
+    this.selected = address;
+    if (this.follow) this.follow = address;
+    cx.notify();
+  }
+
+  // The camera rides with one traveller until the map is dragged or zoomed by hand.
+  ride(address, cx) {
+    this.selected = address;
+    this.follow = this.follow === address ? null : address;
+    if (this.follow && this.zoom < ZOOMS[2]) this.zoom = ZOOMS[2];
+    this.cut++;
+    cx.notify();
+  }
+
+  // Zooms a step, keeping the spot under the pointer where it is.
+  zoomBy(step, at, cx) {
+    const v = this.view;
+    const to = ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.indexOf(this.zoom) + step))];
+    if (!v || to === this.zoom) return;
+    const mx = at?.x ?? v.mapW / 2, my = at?.y ?? v.mapH / 2;
+    const wx = (v.ox + mx) / v.s, wy = (v.oy + my) / v.s, s2 = (v.mapW / WORLD.w) * to;
+    this.cam = { x: (wx * s2 - mx + v.mapW / 2) / s2, y: (wy * s2 - my + v.mapH / 2) / s2 };
+    this.zoom = to;
+    this.follow = null;
+    this.cut++;
+    cx.notify();
+  }
+
+  key(e, cx, sorted) {
+    const i = sorted.findIndex((a) => a.address === this.selected);
+    const step = (by) => sorted.length && this.select(sorted[(i + by + sorted.length) % sorted.length].address, cx);
+    const k = e.key;
+    if (k === "escape") return this.dismiss();
+    if (k === "=" || k === "+") this.zoomBy(1, null, cx);
+    else if (k === "-") this.zoomBy(-1, null, cx);
+    else if (k === "0") this.zoomBy(-ZOOMS.length, null, cx);
+    else if (k === "f" && sorted[i]) this.ride(sorted[i].address, cx);
+    else if (k === "m") this.toggleWhole(cx);
+    else if (k === "j" && sorted[i]) { this.journal = this.journal === sorted[i].address ? null : sorted[i].address; cx.notify(); }
+    else if (k === "t") { this.mode = MODES[(MODES.indexOf(this.mode) + 1) % MODES.length]; cx.notify(); }
+    else if (k === "down" || k === "right") step(1);
+    else if (k === "up" || k === "left") step(-1);
+    else if (k === "enter" && sorted[i]) this.open(sorted[i]);
+    else return;
+    cx.stop_propagation();
+  }
+
+  // Where each traveller stands on the map, in map pixels, which way it faces, and where its pack animals follow.
+  places(list, helpers) {
+    const at = new Map();
+    at.fires = [];
+    at.inns = [];
+    const [cx, cy] = ROAD[0];
+    const home = (a) => camped(a) && fresh(this.trips[a.address]);
+    list.filter(home).forEach((a, i) =>
+      at.set(a.address, { x: cx - 6 - Math.floor(i / 3) * 22 + (i % 3) * 7, y: cy + 14 + (i % 3) * 9, east: false, train: [] }));
+    const dOf = (a) => this.trips[a.address].d;
+    const road = list.filter((a) => !home(a)).sort((x, y) => dOf(x) - dOf(y));
+    const pack = (a) => Math.min(4, helpers.get(a.address) ?? 0);
+    // A caravan that stops close to a town lodges at its caravanserai: the animals wait outside, the riders are within.
+    const settled = new Set(), guests = new Map();
+    for (const a of road) {
+      const town = lodging(a, this.trips[a.address]);
+      if (town) guests.set(town, [...(guests.get(town) ?? []), a]);
+    }
+    for (const [town, members] of guests) {
+      const p = along(town.d), side = p.ny < 0 ? -1 : 1;
+      const inn = { x: p.x + p.nx * 17 * side, y: p.y + p.ny * 17 * side + 3, name: town.name, guests: members.length };
+      at.inns.push(inn);
+      members.forEach((a, i) => {
+        const out = i % 2 ? 1 : -1, x = typeOf(a) === "monk" ? inn.x : inn.x + out * (27 + Math.floor(i / 2) * 13);
+        at.set(a.address, { x, y: inn.y + 1, east: out < 0, train: [], lodged: true, lift: i * 17 });
+        settled.add(a.address);
+      });
+    }
+    // Camped caravans of one space that stopped close together in open country gather in a ring round one fire.
+    const camps = new Map(), convoys = [];
+    for (const a of road.filter((x) => camped(x) && !settled.has(x.address))) camps.set(a.space, [...(camps.get(a.space) ?? []), a]);
+    for (const members of camps.values()) {
+      let run = [];
+      for (const a of [...members, null]) {
+        if (a && (!run.length || dOf(a) - dOf(run[run.length - 1]) < 0.025)) { run.push(a); continue; }
+        if (run.length > 1) convoys.push(run);
+        run = a ? [a] : [];
+      }
+    }
+    for (const members of convoys) {
+      const n = members.length, p = along(members.reduce((sum, a) => sum + dOf(a), 0) / n), side = p.ny < 0 ? -1 : 1;
+      const fire = { x: p.x + p.nx * 26 * side, y: p.y + p.ny * 26 * side + 3 }, reach = 16 + n * 2;
+      at.fires.push(fire);
+      members.forEach((a, i) => {
+        const turn = (2 * Math.PI * i) / n + (n % 2 ? Math.PI / 2 : 0), out = Math.cos(turn) < 0 ? -1 : 1;
+        const x = fire.x + Math.cos(turn) * reach, y = fire.y + Math.sin(turn) * reach * 0.5 + 4;
+        const train = Array.from({ length: pack(a) }, (_v, j) => ({ x: x + out * (j + 1) * 11, y: y + ((j % 2) * 2 - 1) * 2, east: out < 0 }));
+        at.set(a.address, { x, y, east: out < 0, train, convoy: true, lift: (i % 2) * 17 });
+        settled.add(a.address);
+      });
+    }
+    const placed = [];
+    for (const a of road) {
+      if (settled.has(a.address)) continue;
+      const t = this.trips[a.address], d = t.d, camp = camped(a);
+      const crowd = placed.filter(([q, c]) => c === camp && Math.abs(q - d) < 0.012).length;
+      placed.push([d, camp]);
+      // A camp stands beside the road, on the side nearer the viewer; travellers share the road itself.
+      const shift = camp ? 14 + crowd * 12 : crowd === 0 ? 0 : (crowd % 2 ? -1 : 1) * Math.ceil(crowd / 2) * 9;
+      const spot = (dd) => {
+        const p = along(dd), side = camp && p.ny < 0 ? -1 : 1;
+        return { x: p.x + p.nx * shift * side, y: p.y + p.ny * shift * side + 3, east: p.east !== t.back };
+      };
+      const train = [];
+      for (let j = 1; j <= pack(a); j++) {
+        const dd = d + ((t.back ? 1 : -1) * j * 12) / ROAD_PX;
+        if (dd > 0 && dd < 1) train.push(spot(dd));
+      }
+      at.set(a.address, { ...spot(d), train });
+    }
+    return at;
+  }
+
+  // The animal and its rider, under the night. The name and the pointer's target are drawn above it, in tag().
+  body(a, pos, s, zk) {
+    const kind = typeOf(a), spr = SPRITES[kind];
+    const w = spr.w * s * 0.9, h = spr.h * s * 0.9;
+    const lit = this.hover === a.address || this.selected === a.address;
+    const face = pos.east ? "-r" : "";
+    const within = pos.lodged && kind === "monk";
+    const sprite = a.status === "working"
+      ? twoFrames(`${kind}-a${face}`, `${kind}-b${face}`, 520, w, h).loop("top", { from: 0, to: -0.8 * s, period: 260 })
+      : image(`${ART}/${pos.lodged ? PACK[kind][0] : kind}-still${face}.svg`).w(w).h(h);
+    const extra = (name, left, top, el = (x) => x) => el(image(`${ART}/${name}.svg`).absolute().left(left).top(top)
+      .w(SPRITES[name].w * s * 0.9).h(SPRITES[name].h * s * 0.9));
+    // Offsets are written for an animal facing west; one facing east has them mirrored.
+    const side = (left, name) => (pos.east ? w - left - SPRITES[name].w * s * 0.9 : left);
+    const pole = Math.max(1, 0.9 * s), staff = pos.east ? w * 0.34 - pole : w * 0.66;
+    return glide(div().id(`body-${a.address}-${zk}`).absolute().left(pos.x * s - w / 2).top(pos.y * s - h).w(w).h(h))
+      .when(!within, (el) => el.child(div().absolute().left(w * 0.12).top(h - 2.4 * s).w(w * 0.76).h(3.2 * s).rounded(99).bg("#1a0d0550")))
+      .when(lit, (el) => el.child(div().absolute().left(w * 0.02).top(h - 3.4 * s).w(w * 0.96).h(5 * s).rounded(99)
+        .border(2).border_color(GOLD)))
+      // A lone camp is pitched ahead of the animal, clear of its pack train. Round a shared fire the tents stand behind.
+      .when(camped(a) && !pos.lodged, (el) => el.child(extra("tent", side(pos.convoy ? w - 5 * s : -27 * s, "tent"), h - 21 * s)))
+      .when(a.status === "done", (el) => el.child(extra("bales", side(pos.lodged ? -13 * s : pos.convoy ? w + 8 * s : -36 * s, "bales"), h - 10 * s)))
+      .when(camped(a) && !pos.convoy && !pos.lodged, (el) => el.child(extra("fire", side(-9 * s, "fire"), h - 9 * s, (x) => x.loop("opacity", { from: 0.55, to: 1, period: 600 }))))
+      .when(a.status === "blocked", (el) => el.child(extra("brokenwheel", side(-12 * s, "brokenwheel"), h - 9.5 * s)))
+      .when(a.status === "working", (el) => el.child(image(`${ART}/dust.svg`).absolute().left(pos.east ? -5 * s : w - 3 * s).top(h - 5 * s)
+        .w(8 * s).h(6 * s).loop("opacity", { from: 0.7, to: 0, period: 700, easing: "linear" })))
+      .when(!within, (el) => el.child(sprite)
+        .child(div().absolute().left(staff).top(-1 * s).w(pole).h(8 * s).bg("#3a2616"))
+        .child(div().absolute().left(pos.east ? staff - 5.5 * s : staff + pole).top(-1 * s).w(5.5 * s).h(3.6 * s).bg(this.banner(a))
+          .border(1).border_color("#00000080")));
+  }
+
+  inn(i, s) {
+    const w = SPRITES.inn.w * s * 0.9, h = SPRITES.inn.h * s * 0.9;
+    return image(`${ART}/inn.svg`).absolute().left(i.x * s - w / 2).top(i.y * s - h).w(w).h(h);
+  }
+
+  // At night a window is lit for each guest, up to the three the caravanserai has.
+  innLight(i, s, night) {
+    const w = SPRITES.inn.w * s * 0.9, h = SPRITES.inn.h * s * 0.9;
+    return fade(div().id(`innlight-${i.name}`).absolute().left(i.x * s - w / 2).top(i.y * s - h).w(w).h(h).opacity(night))
+      .child(image(`${ART}/glow.svg`).absolute().left(w / 2 - 24 * s).top(h * 0.62 - 22 * s).w(48 * s).h(44 * s).loop("opacity", { from: 0.5, to: 0.9, period: 1500 }))
+      .child(image(`${ART}/inn-lit-${Math.min(3, i.guests)}.svg`).absolute().left(0).top(0).w(w).h(h));
+  }
+
+  bonfire(f, s) {
+    const w = SPRITES.bonfire.w * s, h = SPRITES.bonfire.h * s;
+    return image(`${ART}/bonfire.svg`).absolute().left(f.x * s - w / 2).top(f.y * s - h).w(w).h(h).loop("opacity", { from: 0.6, to: 1, period: 520 });
+  }
+
+  // A helper agent, walking behind its leader as a laden animal.
+  packAnimal(a, pos, j, s, zk) {
+    const kind = PACK[typeOf(a)][0], spr = SPRITES[kind];
+    const w = spr.w * s * 0.74, h = spr.h * s * 0.74, face = pos.east ? "-r" : "";
+    return glide(div().id(`pack-${a.address}-${j}-${zk}`).absolute().left(pos.x * s - w / 2).top(pos.y * s - h).w(w).h(h))
+      .child(div().absolute().left(w * 0.12).top(h - 2 * s).w(w * 0.76).h(2.6 * s).rounded(99).bg("#1a0d0548"))
+      .child(a.status === "working"
+        ? twoFrames(`${kind}-a${face}`, `${kind}-b${face}`, 520 + j * 30, w, h).loop("top", { from: 0, to: -0.6 * s, period: 260 + j * 20 })
+        : image(`${ART}/${kind}-still${face}.svg`).w(w).h(h));
+  }
+
+  tag(a, pos, s, zk, now, dark) {
+    const spr = SPRITES[typeOf(a)];
+    const w = spr.w * s * 0.9, h = spr.h * s * 0.9, tagH = 16;
+    const lit = this.hover === a.address || this.selected === a.address;
+    const stage = troubleOf(a, now), storm = stormAt(this.trips[a.address]?.d ?? 0);
+    const label = h_flex().h(tagH).rounded(3).overflow_hidden().border(1)
+      .border_color(a.status === "blocked" ? STATE.blocked.color : lit ? GOLD : BRONZE)
+      .child(div().w(4).h_full().flex_none().bg(this.banner(a)))
+      .child(div().h_full().max_w(150).px(5).flex().items_center().bg(lit ? PARCH : stage === 3 ? "#7a1f14f0" : "#1c2132e6")
+        .font_family(SERIF).font_weight(700).text_size(11).text_color(lit ? INK : TEXT).truncate().child(nameOf(a)));
+    const halo = (file, size, el = (x) => x) => el(image(`${ART}/${file}.svg`).absolute().left(w / 2 - size / 2).top(h * 0.62 - size / 2).w(size).h(size));
+    // Trouble grows with the wait: vultures circle after a while, and in the end a storm closes over the caravan.
+    const vulture = (i) => {
+      const from = w / 2 - (17 + i * 5) * s;
+      return div().absolute().top(-(22 + 8 * s) - i * 3 * s).left(from)
+        .loop("left", { from, to: w / 2 + (5 + i * 5) * s, period: 2600 + i * 700 })
+        .child(twoFrames("vulture-a", "vulture-b", 900 + i * 130, 13 * s * 0.8, 6 * s * 0.8).loop("top", { from: 0, to: 5 * s, period: 1500 + i * 400 }));
+    };
+    const squall = (k) => {
+      const from = w / 2 - (52 + (k ? -12 : 12)) * s;
+      return image(`${ART}/storm-${storm}-${k}.svg`).absolute().top(h * 0.5 - 21 * s).left(from).w(104 * s).h(56 * s)
+        .loop("left", { from, to: w / 2 - (52 + (k ? 12 : -12)) * s, period: 3600 + k * 1500, easing: "linear" })
+        .loop("opacity", { from: 0.55, to: 1, period: 2300 + k * 900 });
+    };
+    const lift = pos.lift ?? 0;
+    return glide(v_flex().id(`tag-${a.address}-${zk}`).absolute().left(pos.x * s - w / 2).top(pos.y * s - h - tagH - 2 - lift).w(w).items_center().gap(2 + lift))
+      .cursor_pointer()
+      .tooltip(`${nameOf(a)} · ${story(a, this.trips[a.address], now).line}`)
+      .on_hover((on, cx) => this.setHover(a.address, on, cx))
+      .on_click((e, cx) => (e.click_count >= 2 ? this.ride(a.address, cx) : this.select(a.address, cx)))
+      .child(label)
+      .child(div().relative().w(w).h(h)
+        .when(dark > 0.05 && !pos.lodged, (el) => el.child(fade(div().id(`lamp-${a.address}`).absolute().top(0).left(0).opacity(dark))
+          .child(halo("glow", (camped(a) ? 34 : 26) * s, (x) => x.loop("opacity", { from: 0.7, to: 1, period: 900 })))))
+        .when(stage >= 3, (el) => el.children([0, 1].map(squall)))
+        .when(stage >= 2, (el) => el.children([0, 1, 2].map(vulture)))
+        .when(stage >= 1, (el) => el
+          .child(halo("alarm", (26 + stage * 8) * s, (x) => x.loop("opacity", { from: 0.15, to: 1, period: 1100 })))
+          .child(image(`${ART}/bubble.svg`).absolute().left(w - 1 * s).top(1 * s).w(SPRITES.bubble.w * s * 0.9).h(SPRITES.bubble.h * s * 0.9)
+            .loop("opacity", { from: 0.5, to: 1, period: 800 })))
+        .when(a.status === "done", (el) => el.child(image(`${ART}/sparkle.svg`).absolute().left(w - 2 * s).top(h - 16 * s).w(5 * s).h(5 * s)
+          .loop("opacity", { from: -0.4, to: 1, period: 1300 }))));
+  }
+
+  // The dark over land no caravan has seen lately, one square at a time. A square lifts as caravans pass,
+  // and the ground a traveller stands on is never covered.
+  fogTiles(now, s, held) {
+    const out = [], next = new Set(), size = (FOG.cell + 2 * FOG.pad) * s;
+    for (let i = 0; i < FOG.near.length; i++) {
+      const veil = this.whole || held.has(i) ? 0 : 1 - charted(this.fog, i, now);
+      if (veil >= 0.02) next.add(i);
+      else if (!this.fogShown.has(i)) continue;
+      out.push(fade(div().id(`fog-${i}`).absolute().left(((i % FOG.cols) * FOG.cell - FOG.pad) * s)
+        .top((Math.floor(i / FOG.cols) * FOG.cell - FOG.pad) * s).opacity(veil), 1800)
+        .child(image(`${ART}/fog-${i}.png`).w(size).h(size)));
+    }
+    this.fogShown = next;
+    return out;
+  }
+
+  // A traveller of history on the road: in purple and gold, with a light about them and their name on a gold plate.
+  famous(v, s, zk) {
+    const p = along(v.d), kind = v.who.kind, spr = SPRITES[kind];
+    const w = spr.w * s * 0.95, h = spr.h * s * 0.95, face = p.east !== v.back ? "-r" : "";
+    const pos = { x: p.x - p.nx * 6, y: p.y - p.ny * 6 + 3 }, seen = Math.max(0, Math.min(1, v.t / 0.02, (1 - v.t) / 0.02));
+    const on = this.pin === `f:${v.who.key}`;
+    const body = fade(glide(div().id(`famous-${v.slot}-${zk}`).absolute().left(pos.x * s - w / 2).top(pos.y * s - h).w(w).h(h).opacity(seen)), TICK)
+      .child(image(`${ART}/glow.svg`).absolute().left(w / 2 - 24 * s).top(h - 28 * s).w(48 * s).h(44 * s).loop("opacity", { from: 0.55, to: 1, period: 1200 }))
+      .child(div().absolute().left(w * 0.12).top(h - 2.4 * s).w(w * 0.76).h(3.2 * s).rounded(99).bg("#1a0d0550"))
+      .child(div().absolute().left(w / 2 - 12 * s).top(h - 4.2 * s).w(24 * s).h(6.4 * s).rounded(99).border(2).border_color("#ffd76a")
+        .loop("opacity", { from: 0.45, to: 1, period: 1200 }))
+      .child(twoFrames(`${kind}-a${face}`, `${kind}-b${face}`, 520, w, h).loop("top", { from: 0, to: -0.8 * s, period: 260 }));
+    const tag = fade(glide(v_flex().id(`famous-tag-${v.slot}-${zk}`).absolute().left(pos.x * s - 100).top(pos.y * s - h - 22).w(200).items_center()
+      .opacity(seen)), TICK)
+      .child(div().id("famous-name").h(18).px(7).flex().items_center().rounded(3).cursor_pointer().bg(on ? PARCH : "#4a3d1cf0").border(1).border_color(GOLD)
+        .font_family(SERIF).font_weight(700).text_size(11.5).text_color(on ? INK : "#ffd76a").whitespace_nowrap()
+        .tooltip(`${v.who.role}. Click to hear the tale.`)
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => {
+          if (on) { this.pin = null; this.pinnedAt = Date.now(); } else this.meet(v);
+          cx.notify();
+        })
+        .child(`★ ${v.who.name}`));
+    return { pos, body, tag };
+  }
+
+  // One traveller's journal: what it has done on the road, newest first.
+  journalSheet(a, now, mapH) {
+    const t = this.trips[a.address] ?? {}, quill = "#6b5330";
+    const waited = (t.waited ?? 0) + (t.halt != null ? now - t.halt : 0), worked = (t.worked ?? 0) + (t.from != null ? now - t.from : 0);
+    const stat = (label, value) => v_flex().flex_1().min_w(0)
+      .child(div().font_family(SERIF).italic().text_size(10.5).text_color(quill).child(label))
+      .child(div().truncate().font_family(SERIF).font_weight(700).text_size(13).text_color(INK).child(value));
+    const day = (at) => {
+      const x = new Date(at);
+      return `${WEEKDAYS[x.getDay()]} ${x.getDate()} ${MONTHS[x.getMonth()]}`;
+    };
+    const rows = [];
+    let last = null;
+    for (const e of [...(t.log ?? [])].reverse()) {
+      if (day(e.at) !== last) {
+        last = day(e.at);
+        rows.push(div().mt(rows.length ? 8 : 0).font_family(SERIF).font_weight(700).text_size(10.5).text_color(quill).child(last.toUpperCase()));
+      }
+      rows.push(h_flex().gap(8).items_start()
+        .child(div().w(34).flex_none().font_family(SERIF).italic().text_size(11.5).text_color(quill).child(clock(e.at)))
+        .child(div().mt(5).child(dot(STATE[e.kind]?.color ?? BRONZE, 6)))
+        .child(div().flex_1().font_family(SERIF).text_size(12.5).line_height(1.3).text_color(INK).child(e.text)));
+    }
+    return v_flex().id("journal").absolute().left(10).top(10).w(330).h(mapH - 20).rounded(4).border(2).border_color(BRONZE).bg(PARCH)
+      .shadow_lg().overflow_hidden()
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_scroll_wheel((_e, cx) => cx.stop_propagation())
+      .on_click(() => { this.pinnedAt = Date.now(); })
+      .child(h_flex().flex_none().items_center().gap(8).px(12).py(8).border_b(1).border_color("#8a6a3288")
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().font_family(SERIF).italic().text_size(11).text_color(quill).child("The journal of"))
+          .child(div().truncate().font_family(SERIF).font_weight(700).text_size(17).text_color(INK).child(nameOf(a))))
+        .child(div().id("journal-close").w(24).h(24).flex().items_center().justify_center().rounded(3).border(1).border_color(BRONZE).cursor_pointer()
+          .font_family(SERIF).font_weight(700).text_size(15).text_color(INK).hover((el) => el.bg("#d9c38e"))
+          .on_click((_e, cx) => { this.journal = null; cx.notify(); }).child("×")))
+      .child(h_flex().flex_none().gap(8).px(12).py(8).border_b(1).border_color("#8a6a3288")
+        .child(stat("Travelled", km(t.u ?? 0)))
+        .child(stat("Crossings", String(t.lap ?? 0)))
+        .child(stat("On the road", duration(worked)))
+        .child(stat("Waited for you", waited >= 60000 ? duration(waited) : "none")))
+      .child(div().id("journal-list").flex_1().min_h(0).overflow_y_scrollbar()
+        .child(v_flex().gap(5).px(12).py(10)
+          .when(rows.length === 0, (el) => el.child(div().font_family(SERIF).italic().text_size(12.5).text_color(quill)
+            .child("Nothing written yet. The journal fills as it travels.")))
+          .children(rows)));
+  }
+
+  // What moves over the map. Clouds and their shadows sit at different heights, so they slide apart as the pointer moves.
+  effects(now, s, wW, wH, zk) {
+    const cw = 64 * s * 1.7, ch = 28 * s * 1.7;
+    const layer = (k, kids) => div().absolute().top(0).left(0).w(wW).h(wH).left(this.look.x * k).top(this.look.y * k * 0.6)
+      .spring("left", { response: 900, damping: 1 }).spring("top", { response: 900, damping: 1 }).children(kids);
+    const drift = (file, dx, dy) => CLOUDS.map(([y, k, period, phase], i) => {
+      const { lap, t } = lapOf(now, period, phase);
+      return glide(div().id(`${file}-${i}-${lap}-${zk}`).absolute().top((y + dy) * s).left((-110 + t * (WORLD.w + 220) + dx) * s))
+        .child(image(`${ART}/${file}-${k}.svg`).w(cw).h(ch));
+    });
+    const bw = 7 * s, bh = 4.6 * s;
+    const flock = (i, y, period, phase) => {
+      const { lap, t } = lapOf(now, period, phase);
+      return glide(div().id(`flock-${i}-${lap}-${zk}`).absolute().top((y + Math.sin(t * 9) * 14) * s).left((-60 + t * (WORLD.w + 120)) * s).w(60 * s).h(30 * s))
+        .children([[0, 8, 420], [14, 0, 380], [20, 14, 460], [34, 6, 400]].map(([dx, dy, flap]) =>
+          div().absolute().left(dx * s).top(dy * s).loop("top", { from: dy * s, to: (dy + 2) * s, period: 2400 })
+            .child(twoFrames("bird-a", "bird-b", flap, bw, bh))));
+    };
+    const puff = (x, y, period, dx) => image(`${ART}/smoke.svg`).absolute().left((x + dx) * s).top(y * s).w(8 * s).h(8 * s)
+      .loop("top", { from: y * s, to: (y - 18) * s, period, easing: "linear" })
+      .loop("opacity", { from: 0.85, to: -0.15, period, easing: "linear" });
+    // Snow: two sheets fall in turn, one fading in as the other fades out.
+    const tile = 96 * s;
+    const snow = SNOW.flatMap(([x, y, w, h], r) => [0, 1].map((k) => {
+      const { lap, t, show } = lapOf(now, 16000, k * 0.5 + r * 0.25);
+      const tiles = [];
+      for (let ty = -1; ty * 96 < h; ty++) for (let tx = -1; tx * 96 < w; tx++) {
+        tiles.push(image(`${ART}/snow-${(k + tx + ty + 4) % 2}.svg`).absolute().left(tx * tile).top(ty * tile).w(tile).h(tile));
+      }
+      return div().absolute().left(x * s).top(y * s).w(w * s).h(h * s).overflow_hidden()
+        .child(fade(glide(div().id(`snow-${r}-${k}-${lap}-${zk}`).absolute().left(t * 22 * s).top(t * tile).opacity(show * 0.9)), TICK)
+          .children(tiles));
+    }));
+    const gusts = GUSTS.map(([x, y, phase], i) => {
+      const { lap, t, show } = lapOf(now, 20000 + i * 1700, phase);
+      return fade(glide(div().id(`gust-${i}-${lap}-${zk}`).absolute().left((x + t * 190) * s).top((y + t * 12) * s).opacity(show)), TICK)
+        .child(image(`${ART}/gust.svg`).w(96 * s).h(20 * s));
+    });
+    return {
+      water: [
+        ...SPARKLES.map(([x, y], i) => image(`${ART}/sparkle.svg`).absolute().left(x * s).top(y * s).w(5 * s).h(5 * s)
+          .loop("opacity", { from: -1.6, to: 1, period: 1400 + ((i * 373) % 2300) })),
+        image(`${ART}/surf-a.svg`).absolute().left(SEA.x * s).top(SEA.y * s).w(SEA.w * s).h(SEA.h * s)
+          .loop("opacity", { from: 1.4, to: -0.4, period: 5200 }),
+        image(`${ART}/surf-b.svg`).absolute().left(SEA.x * s).top(SEA.y * s).w(SEA.w * s).h(SEA.h * s)
+          .loop("opacity", { from: -0.4, to: 1.4, period: 5200 }),
+      ],
+      shadows: layer(-5, drift("cloud-shadow", 40, 70)),
+      over: [
+        ...SMOKE.flatMap(([x, y]) => [puff(x, y, 3200, -4), puff(x, y - 4, 4100, -2)]),
+        ...gusts,
+        ...snow,
+        layer(-16, drift("cloud", 0, 0)),
+        flock(0, 150, 76000, 0.2),
+        flock(1, 330, 98000, 0.7),
+        flock(2, 70, 124000, 0.45),
+      ],
+    };
+  }
+
+  // Everything alive on the map that is not one of your agents.
+  life(now, s, zk) {
+    const out = [];
+    const walk = (id, x, y, w, h, opacity, kid) => fade(glide(div().id(`${id}-${zk}`).absolute().left(x - w / 2).top(y - h).opacity(opacity)), TICK)
+      .child(kid);
+    NPCS.forEach((n, i) => {
+      const cyc = now / n.period + n.phase, lap = Math.floor(cyc), t = cyc - lap;
+      const seen = Math.max(0, Math.min(1, t / 0.06, (1 - t) / 0.06));
+      const spr = SPRITES[n.kind], w = spr.w * s * 0.7, h = spr.h * s * 0.7;
+      for (let j = 0; j < n.train; j++) {
+        const d = (n.dir > 0 ? n.from + (n.to - n.from) * t : n.to - (n.to - n.from) * t) - n.dir * j * 0.005;
+        const p = along(d);
+        const face = (n.dir > 0 ? p.east : !p.east) ? "-r" : "";
+        const side = n.dir > 0 ? -4 : 4;
+        const kind = j > 0 && n.kind !== "monk" ? `pack${n.kind}` : n.kind;
+        out.push(walk(`npc-${i}-${j}-${lap}`, (p.x + p.nx * side) * s, (p.y + p.ny * side + 2) * s, w, h, seen,
+          twoFrames(`${kind}-a${face}`, `${kind}-b${face}`, 600, w, h)));
+      }
+    });
+    FOLK.forEach(([key, dx, dy, range, period, look], i) => {
+      const [sx, sy] = SITES[key];
+      const a = 2 * Math.PI * (now / period + i * 0.37);
+      const w = 10 * s * 0.8, h = 16 * s * 0.8, face = Math.cos(a) > 0 ? "-r" : "";
+      out.push(walk(`folk-${i}`, (sx + dx + Math.sin(a) * range) * s, (sy + dy) * s, w, h, 1,
+        twoFrames(`folk-${look}-a${face}`, `folk-${look}-b${face}`, 520, w, h)));
+    });
+    HERDS.forEach(([kind, x, y], i) => out.push(image(`${ART}/${kind}.svg`).absolute().left(x * s).top(y * s).w(10 * s * 0.9).h(7 * s * 0.9)
+      .loop("left", { from: x * s, to: (x + 2) * s, period: 6000 + i * 700 }).loop("top", { from: y * s, to: (y - 0.6) * s, period: 900 + i * 90 })));
+    BOATS.forEach(([[x0, y0], [x1, y1], period, size], i) => {
+      const a = 2 * Math.PI * (now / period + i * 0.5), t = 0.5 + 0.5 * Math.sin(a);
+      const w = 24 * s * size, h = 20 * s * size, face = (Math.cos(a) > 0) === (x1 > x0) ? "-r" : "";
+      out.push(walk(`boat-${i}`, (x0 + (x1 - x0) * t) * s, (y0 + (y1 - y0) * t) * s, w, h, 1,
+        image(`${ART}/boat${face}.svg`).w(w).h(h).loop("top", { from: 0, to: -0.8 * s, period: 1800 })));
+    });
+    out.push(div().absolute().left((WHEEL[0] - 14) * s).top((WHEEL[1] - 22) * s).child(twoFrames("wheel-a", "wheel-b", 1100, 28 * s, 44 * s)));
+    for (const [key, dx, dy, color] of FLAGS) {
+      const [sx, sy] = SITES[key];
+      out.push(div().absolute().left((sx + dx - 1.5) * s).top((sy + dy - 12) * s).child(twoFrames(`flag-${color}-a`, `flag-${color}-b`, 700, 9 * s, 12 * s)));
+    }
+    const [cx, cy] = ROAD[0];
+    out.push(image(`${ART}/fire.svg`).absolute().left((cx - 26) * s).top((cy - 24) * s).w(10 * s).h(10 * s)
+      .loop("opacity", { from: 0.55, to: 1, period: 500 }));
+    return out;
+  }
+
+  // What only the dark shows: lamplight in doors and windows, the camp's fire, fireflies along the rivers.
+  nightfall(sk, s, wW, wH) {
+    const veil = sk.night * (0.8 - 0.1 * sk.moonlight);
+    const lamps = Math.min(1, sk.night * 1.8);
+    const [cx, cy] = ROAD[0];
+    return [
+      fade(div().id("dawn").absolute().top(0).left(0).opacity(sk.dawn * 0.8)).child(image(`${ART}/dawn.svg`).w(wW).h(wH)),
+      fade(div().id("dusk").absolute().top(0).left(0).opacity(sk.dusk * 0.72)).child(image(`${ART}/dusk.svg`).w(wW).h(wH)),
+      fade(div().id("veil").absolute().top(0).left(0).opacity(veil)).child(image(`${ART}/night.png`).w(wW).h(wH)),
+      fade(div().id("lamps").absolute().top(0).left(0).w(wW).h(wH).opacity(lamps))
+        .child(image(`${ART}/lights.png`).absolute().top(0).left(0).w(wW).h(wH).loop("opacity", { from: 0.86, to: 1, period: 2300 }))
+        .child(image(`${ART}/glow.svg`).absolute().left((cx - 21 - 22) * s).top((cy - 19 - 20) * s).w(44 * s).h(40 * s)
+          .loop("opacity", { from: 0.55, to: 1, period: 700 }))
+        .children(sk.night > 0.3 ? FIREFLIES.map(([x, y], i) => image(`${ART}/firefly.svg`).absolute().w(4.5 * s).h(4.5 * s)
+          .loop("left", { from: x * s, to: (x + 5 + (i % 3) * 2) * s, period: 5200 + i * 430 })
+          .loop("top", { from: y * s, to: (y - 4 - (i % 4)) * s, period: 3700 + i * 290 })
+          .loop("opacity", { from: -0.8, to: 1, period: 1900 + ((i * 577) % 1700) })) : []),
+    ];
+  }
+
+  // The road the chosen traveller has covered on this crossing, as a line of gold marks.
+  trail(trip, s) {
+    const lo = trip.back ? trip.d : 0, hi = trip.back ? 1 : trip.d;
+    const n = Math.min(200, Math.floor(((hi - lo) * ROAD_PX) / 9));
+    const out = [], r = Math.max(4, 2.3 * s);
+    for (let i = 1; i < n; i++) {
+      const k = i / n, p = along(lo + (hi - lo) * k);
+      out.push(div().absolute().left(p.x * s - r / 2).top((p.y + 2) * s - r / 2).w(r).h(r).rounded(99).bg("#ffd76a")
+        .border(1).border_color("#5a3210").opacity(0.45 + 0.55 * (trip.back ? 1 - k : k)));
+    }
+    return out;
+  }
+
+  // A place's card hangs by its name. A famous traveller's card keeps to a corner, since its subject will not stand still.
+  infoCard(c, v) {
+    const w = c.famous ? 380 : 320;
+    const x = c.famous ? Math.max(8, v.mapW - w - 48) : Math.max(8, Math.min(v.mapW - w - 8, c.x * v.s - v.ox - w / 2));
+    const labelTop = c.famous ? 0 : Math.max(2, c.y * v.s - c.lift) - v.oy;
+    const below = labelTop + 26 + 250 < v.mapH;
+    const row = ([label, value]) => h_flex().gap(8).items_start()
+      .child(div().w(70).flex_none().font_family(SERIF).italic().text_size(11.5).text_color(DIM).child(label))
+      .child(div().flex_1().font_family(SERIF).text_size(12.5).text_color(TEXT).child(value));
+    const card = v_flex().w(w).gap(6).p(12).rounded(4).border(2).border_color(c.famous ? GOLD : BRONZE).bg("#1c2132f2").shadow_lg()
+      .child(h_flex().items_center().gap(8)
+        .child(div().text_color(GOLD).text_size(c.famous ? 13 : 9).child(c.famous ? "★" : "◆"))
+        .child(div().font_family(SERIF).font_weight(700).text_size(18).text_color(GOLD).child(c.title))
+        .child(div().flex_1())
+        .when(!!c.badge, (el) => el.child(div().px(6).py(1).rounded(3).bg("#00000040").font_family(SERIF).text_size(11).text_color(DIM).child(c.badge))))
+      .child(div().font_family(SERIF).italic().text_size(12).text_color(DIM).child(c.sub))
+      .child(div().h(1).bg(BRONZE))
+      .child(div().font_family(SERIF).text_size(13).line_height(1.4).text_color(TEXT).child(c.text))
+      .children(c.rows.map(row))
+      .when(!!c.famous, (el) => el.child(h_flex().items_center().gap(8).mt(2)
+        .child(button("tale-next", "Next tale  ›", (_e, cx) => { this.tale++; this.pinnedAt = Date.now(); cx.notify(); }))
+        .child(button("tale-ride", this.follow === "famous" ? "Riding along" : "Ride along", (_e, cx) => this.rideFamous(cx), this.follow === "famous"))
+        .child(div().flex_1())
+        .child(div().font_family(SERIF).italic().text_size(11.5).text_color(DIM).child(`Tale ${c.tale + 1} of ${c.famous.who.tales.length}`))));
+    return div().id("info-card").absolute().left(x).top(c.famous ? 10 : below ? labelTop + 26 : Math.max(4, labelTop - 256))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click(() => { this.pinnedAt = Date.now(); }).child(card);
+  }
+
+  topBar(list, now, sk, share) {
+    const n = (st) => list.filter((a) => a.status === st).length;
+    const stat = (value, label, color) => h_flex().items_center().gap(8).px(14).h_full().border_l(1).border_color(BRONZE)
+      .child(dot(color, 10))
+      .child(v_flex().gap(0)
+        .child(div().font_family(SERIF).font_weight(700).text_size(15).text_color(TEXT).child(String(value)))
+        .child(div().font_family(SERIF).text_size(10.5).text_color(DIM).child(label)));
+    const dark = sk.night > 0.5, visit = this.visit;
+    const word = visit
+      ? div().id("silk-famous").px(10).py(3).rounded(3).border(1).border_color(GOLD).bg("#4a3d1c").cursor_pointer().truncate()
+        .font_family(SERIF).font_weight(700).text_size(12.5).text_color("#ffd76a").hover((el) => el.bg("#5a4a22"))
+        .when(localStorage.getItem("met") !== String(visit.slot), (el) => el.loop("opacity", { from: 0.5, to: 1, period: 900 }))
+        .on_click((_e, cx) => { this.meet(visit); cx.notify(); })
+        .child(`★ ${visit.who.name} is passing ${stopAt(visit.d).near} · hear the tale`)
+      : div().truncate().font_family(SERIF).italic().text_size(11.5).text_color(DIM)
+        .child(`Next famous traveller in ${Math.max(1, Math.round(nextVisitIn(now) / 60000))} min`);
+    return h_flex().h(50).flex_none().items_center().rounded(4).border(2).border_color(BRONZE).bg(PANEL).overflow_hidden()
+      .child(h_flex().h_full().items_center().gap(10).px(14).bg(HEAD)
+        .child(image(`${ART}/camel-still.svg`).w(30).h(30))
+        .child(v_flex()
+          .child(div().font_family(SERIF).font_weight(700).text_size(19).text_color(GOLD).child("THE SILK ROAD"))
+          .child(div().font_family(SERIF).italic().text_size(11).text_color(DIM).child("Chang'an to Constantinople"))))
+      .child(stat(n("working"), "on the road", STATE.working.color))
+      .child(stat(n("blocked"), "need you", STATE.blocked.color))
+      .child(stat(n("done"), "made camp", STATE.done.color))
+      .child(stat(n("idle"), "resting", STATE.idle.color))
+      .child(stat(thousands(TOTAL_KM), "km of road", GOLD))
+      .child(stat(`${Math.round(share * 100)}%`, "of the map charted", PARCH))
+      .child(h_flex().flex_1().min_w(0).h_full().items_center().justify_center().px(12).border_l(1).border_color(BRONZE).child(word))
+      .child(h_flex().id("silk-sky").h_full().items_center().gap(9).px(14).border_l(1).border_color(BRONZE).cursor_pointer()
+        .bg(this.mode ? "#4a3d1c" : "#00000000").hover((el) => el.bg("#323a56"))
+        .tooltip(`Sunrise ${hm(sk.rise)}, sunset ${hm(sk.set)} at ${LAT}° north today. Click to see the road at dawn, noon, dusk and night.`)
+        .on_click((_e, cx) => { this.mode = MODES[(MODES.indexOf(this.mode) + 1) % MODES.length]; cx.notify(); })
+        .child(image(`${ART}/${dark ? `moon-${sk.moon}` : "sun"}.svg`).w(26).h(26))
+        .child(v_flex().gap(0)
+          .child(div().font_family(SERIF).font_weight(700).text_size(14).text_color(TEXT).child(sk.name))
+          .child(div().font_family(SERIF).italic().text_size(10.5).text_color(this.mode ? GOLD : DIM)
+            .child(this.mode ? "preview · click for next" : dark ? MOONS[sk.moon] : `sun sets ${hm(sk.set)}`))))
+      .child(div().px(14).h_full().flex().items_center().border_l(1).border_color(BRONZE)
+        .font_family(SERIF).font_weight(700).text_size(17).text_color(TEXT).child(clock(now)))
+      .child(div().id("silk-close").mr(10).px(10).py(3).rounded(3).border(1).border_color(BRONZE).cursor_pointer()
+        .font_family(SERIF).text_size(12).text_color(DIM).hover((el) => el.text_color(TEXT).bg("#323a56"))
+        .on_click(() => this.dismiss()).child("Close  esc"));
+  }
+
+  caravans(sorted, helpers, now) {
+    const groups = new Map();
+    for (const a of sorted) {
+      const key = a.space_name || "Herdr";
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(a);
+    }
+    const blocks = [...groups.entries()].map(([space, members], gi) => {
+      const count = (st) => members.filter((a) => a.status === st).length;
+      const chips = [["blocked", "need you"], ["working", "on the road"], ["done", "made camp"], ["idle", "resting"]]
+        .filter(([st]) => count(st) > 0)
+        .map(([st, word]) => h_flex().items_center().gap(5).px(6).py(1).rounded(3).bg("#00000040").border(1).border_color("#ffffff14")
+          .child(dot(STATE[st].color, 7)).child(div().text_size(10.5).text_color(TEXT).child(`${count(st)} ${word}`)));
+      return v_flex().gap(4).p(8).rounded(3).border(1).border_color(BRONZE).bg("#161a28")
+        .child(h_flex().items_center().gap(8)
+          .child(div().w(12).h(9).flex_none().bg(this.banner(members[0])).border(1).border_color("#00000080"))
+          .child(div().font_family(SERIF).font_weight(700).text_size(14).text_color(GOLD).child(`${ROMAN[gi] ?? gi + 1} · ${space}`))
+          .child(div().flex_1())
+          .child(div().w(22).h(22).rounded(99).border(1).border_color(BRONZE).flex().items_center().justify_center()
+            .font_family(SERIF).font_weight(700).text_size(11).text_color(GOLD).child(String(members.length))))
+        .child(h_flex().flex_wrap().gap(4).children(chips))
+        .children(members.map((a) => {
+          const on = this.selected === a.address, lit = this.hover === a.address;
+          const kids = helpers.get(a.address) ?? 0;
+          const spr = SPRITES[typeOf(a)], d = this.trips[a.address]?.d ?? 0;
+          return h_flex().id(`row-${a.address}`).items_center().gap(8).px(8).py(4).rounded(3).cursor_pointer()
+            .bg(on ? PARCH : lit ? "#2a3048" : "#00000000")
+            .on_hover((v, cx) => this.setHover(a.address, v, cx))
+            .on_click((e, cx) => (e.click_count >= 2 ? this.ride(a.address, cx) : this.select(a.address, cx)))
+            .when(kids > 0, (el) => el.tooltip(`${kids} helper${kids > 1 ? "s" : ""} travelling with it`))
+            .child(dot(STATE[a.status].color, 9))
+            .child(v_flex().flex_1().min_w(0).gap(2)
+              .child(div().truncate().font_family(SERIF).font_weight(700).text_size(13).text_color(on ? INK : TEXT).child(nameOf(a)))
+              .child(div().h(2).w_full().rounded(99).bg(on ? "#2b1a1030" : "#ffffff14")
+                .child(div().h(2).rounded(99).bg(STATE[a.status].color).w(`${Math.round(d * 100)}%`))))
+            .when(a.status === "blocked", (el) => el.child(div().font_weight(700).text_size(10.5).text_color(on ? "#8a2318" : "#f08a70")
+              .child(`${Math.max(1, Math.round((now - (a.since ?? now)) / 60000))}m`)))
+            .when(kids > 0, (el) => el.child(div().text_size(10.5).text_color(on ? INK : DIM).child(`×${kids + 1}`)))
+            .child(div().w(24).h(22).flex_none().rounded(2).border(1).border_color(BRONZE).bg("#2a2015").flex().items_center().justify_center()
+              .child(image(`${ART}/${typeOf(a)}-still.svg`).w((spr.w * 18) / spr.h).h(18)));
+        }));
+    });
+    return panel("Caravans", `${sorted.length} traveller${sorted.length === 1 ? "" : "s"}`,
+      div().id("caravans").flex_1().min_h(0).overflow_y_scrollbar()
+        .child(v_flex().gap(8).p(8)
+          .when(sorted.length === 0, (el) => el.child(div().font_family(SERIF).italic().text_size(12.5).text_color(DIM)
+            .child("No travellers yet. Agents join the road when they report their status.")))
+          .children(blocks))).flex_1().min_h(0);
+  }
+
+  chronicle(list, now) {
+    const lines = this.events.length ? this.events.slice(0, 5)
+      : list.slice(0, 4).map((a) => ({ at: a.since ?? now, place: stopAt(this.trips[a.address]?.d ?? 0).near, status: a.status,
+        text: `${nameOf(a)} · ${STATE[a.status].label.toLowerCase()}` }));
+    return panel("Chronicle", "news of the road", v_flex().gap(5).px(10).py(8)
+      .when(lines.length === 0, (el) => el.child(div().font_family(SERIF).italic().text_size(12.5).text_color(DIM).child("The road is quiet.")))
+      .children(lines.map((e, i) => h_flex().gap(7).items_start().opacity(1 - i * 0.13)
+        .child(div().mt(4).child(dot(e.status === "famous" ? GOLD : STATE[e.status]?.color ?? DIM, 6)))
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().truncate().font_family(SERIF).text_size(12).text_color(TEXT).child(e.text))
+          .child(div().font_family(SERIF).italic().text_size(10.5).text_color(DIM).child(`${clock(e.at)} · ${e.place}`))))));
+  }
+
+  selectedCard(a, sorted, now, helpers) {
+    if (!a) return panel("Selected traveller", "", div().p(12).font_family(SERIF).italic().text_size(12.5).text_color(DIM)
+      .child("Click a traveller on the map or in the list."));
+    const kind = typeOf(a), spr = SPRITES[kind], st = STATE[a.status];
+    const trip = this.trips[a.address], tale = story(a, trip, now);
+    const kids = helpers.get(a.address) ?? 0;
+    const onRoad = a.status === "working" || a.status === "blocked";
+    const ahead = stopAt(trip.d, trip.back).next;
+    const next = () => {
+      const i = sorted.findIndex((x) => x.address === a.address);
+      return sorted[(i + 1) % sorted.length];
+    };
+    const fact = (label, value, w) => v_flex().min_w(0).when(!!w, (el) => el.w(w).flex_none()).when(!w, (el) => el.flex_1())
+      .child(div().font_family(SERIF).italic().text_size(10.5).text_color(DIM).child(label))
+      .child(div().truncate().font_family(SERIF).font_weight(700).text_size(12.5).text_color(TEXT).child(value));
+    return panel("Selected traveller", this.follow === a.address ? "camera follows" : "", v_flex().gap(8).p(10)
+      .child(h_flex().gap(12).items_start()
+        .child(div().w(72).h(80).flex_none().rounded(3).border(2).border_color(BRONZE).bg("#2a2015").flex().items_center().justify_center()
+          .child(image(`${ART}/${kind}-still.svg`).w((spr.w * 60) / spr.h).h(60)))
+        .child(v_flex().flex_1().min_w(0).gap(3)
+          .child(div().truncate().font_family(SERIF).font_weight(700).text_size(17).text_color(GOLD).child(nameOf(a)))
+          .child(div().font_family(SERIF).text_size(12.5).text_color(TEXT).child(KIND[kind]))
+          .child(div().font_family(SERIF).italic().text_size(11.5).text_color(DIM)
+            .child(`${a.program?.name ?? "Agent"}${kids ? ` · leads ${kids} ${PACK[kind][1]}${kids > 1 ? "s" : ""}` : ""}`))
+          .child(h_flex().items_center().gap(6).child(dot(st.color, 9))
+            .child(div().font_family(SERIF).font_weight(700).text_size(12.5).text_color(st.color).child(st.label)))))
+      .child(v_flex().gap(2).px(8).py(6).rounded(3).bg("#00000040")
+        .child(div().font_family(SERIF).text_size(12.5).text_color(tale.alarm ? "#f08a70" : TEXT).child(tale.line))
+        .child(div().font_family(SERIF).italic().text_size(11.5).text_color(DIM).child(tale.sub)))
+      .child(v_flex().gap(3)
+        .child(div().relative().h(6).w_full().rounded(99).bg("#00000055").border(1).border_color("#ffffff14")
+          .child(div().h_full().rounded(99).bg(st.color).w(`${Math.max(2, Math.round(trip.d * 100))}%`)))
+        .child(h_flex().gap(8)
+          .child(fact("Heading", trip.back ? "Homeward" : "Westward", 66))
+          .child(fact("Height", metres(trip.d), 58))
+          .child(fact(onRoad ? "Next stop" : "Lies at", onRoad ? `${ahead.name}, ${km(Math.abs(ahead.d - trip.d))}` : stopAt(trip.d).near))))
+      .child(h_flex().gap(6)
+        .child(button("silk-go", "Go", () => this.open(a)))
+        .child(button("silk-ride", this.follow === a.address ? "Following" : "Follow", (_e, cx) => this.ride(a.address, cx), this.follow === a.address))
+        .child(button("silk-journal", "Journal", (_e, cx) => { this.journal = this.journal === a.address ? null : a.address; cx.notify(); },
+          this.journal === a.address))
+        .child(button("silk-next", "Next  ›", (_e, cx) => this.select(next().address, cx)))));
+  }
+
+  // The whole road in cross-section, with every traveller on it at the height they have climbed to.
+  strip(sorted, W, plotH, chosen, now) {
+    const inner = W - 4, top = 17, H = top + plotH + 18;
+    const yOf = (d) => top + groundY(d, plotH), visit = this.visit;
+    const label = (x, text, y, color, bold) => {
+      const left = Math.max(3, Math.min(inner - 123, x - 60));
+      return div().absolute().left(left).top(y).w(120).flex()
+        .when(left === x - 60, (el) => el.justify_center()).when(left > x - 60, (el) => el.justify_start()).when(left < x - 60, (el) => el.justify_end())
+        .child(div().whitespace_nowrap().font_family(SERIF).font_weight(bold ? 700 : 400).text_size(11).text_color(color).child(text));
+    };
+    const trip = chosen && this.trips[chosen.address], done = trip?.d ?? 0;
+    return div().relative().w(W).h(H + 4).flex_none().rounded(4).border(2).border_color(BRONZE).bg("#141827").overflow_hidden()
+      .child(image(`${ART}/profile.png`).absolute().left(0).top(top).w(inner).h(plotH))
+      .children([2000, 4000].map((m) => div().absolute().left(5).top(top + plotH - riseOf(m, plotH) - 12).font_family(SERIF).italic().text_size(9.5)
+        .text_color("#ece0c499").child(`${thousands(m)} m`)))
+      .child(div().absolute().left(0).top(top + plotH).w(inner).h(2).bg("#00000066"))
+      .when(!!trip, (el) => el.child(div().absolute().left(trip.back ? done * inner : 0).top(top + plotH)
+        .w((trip.back ? 1 - done : done) * inner).h(2).bg(GOLD)))
+      .children(VILLAGES.map((m) => div().absolute().left(m.d * inner - 1.5).top(yOf(m.d) - 1.5).w(3).h(3).rounded(99).bg("#ece0c4").opacity(0.75)))
+      .children(LANDMARKS.flatMap((m, i) => {
+        const x = Math.min(inner - 3, Math.max(2, m.d * inner)), y = yOf(m.d), up = i % 2 === 0;
+        const on = this.place === m.key || this.pin === `l:${m.key}`;
+        return [
+          div().absolute().left(x).top(up ? 15 : y).w(1).h(up ? Math.max(0, y - 15) : H - 16 - y).bg(on ? GOLD : "#e2bf6a66"),
+          div().absolute().left(x - 3).top(y - 3).w(7).h(7).rounded(99).bg(on ? PARCH : GOLD).border(1).border_color("#2b1a10"),
+          label(x, m.name, up ? 1 : H - 15, on ? GOLD : TEXT, on),
+        ];
+      }))
+      .child(div().absolute().left(PEAK.d * inner + 30).top(top + 2).whitespace_nowrap().font_family(SERIF).italic().text_size(10.5).text_color(TEXT)
+        .child(`Khunjerab Pass, ${thousands(PEAK.m)} m`))
+      .when(!!visit, (el) => el.child(glide(div().id(`strip-famous-${visit.slot}-${this.measured ? 1 : 0}`).absolute()
+        .left(visit.d * inner - 7).top(yOf(visit.d) - 19)).text_size(14).text_color("#ffd76a").child("★")))
+      .children(sorted.map((a) => {
+        const d = this.trips[a.address]?.d ?? 0, on = this.selected === a.address || this.hover === a.address;
+        const size = on ? 14 : 11;
+        return glide(v_flex().id(`pin-${a.address}-${this.measured ? 1 : 0}`).absolute().items_center().w(size)
+          .left(Math.max(1, Math.min(inner - size - 1, d * inner - size / 2))).top(yOf(d) - size - 7).cursor_pointer())
+          .tooltip(`${nameOf(a)} · ${km(d)} · ${metres(d)}`)
+          .on_hover((v, cx) => this.setHover(a.address, v, cx))
+          .on_click((_e, cx) => this.select(a.address, cx))
+          .when(troubleOf(a, now) >= 2, (el) => el.loop("opacity", { from: 0.35, to: 1, period: 700 }))
+          .child(div().w(size).h(size).rounded(99).bg(STATE[a.status].color).border(2).border_color(on ? PARCH : "#14182799"))
+          .child(div().w(on ? 2 : 1.5).h(7).bg(on ? PARCH : STATE[a.status].color));
+      }));
+  }
+
+  render() {
+    if (this.bar) return renderBar(this);
+    const now = Date.now();
+    mapDraws(now);
+    const list = agents();
+    const { trips, events, fog } = advance(this, list, now);
+    Object.assign(this, { trips, events, fog });
+    herald(this, now);
+    const visit = this.visit = visitAt(now);
+    if (!visit && this.pin?.startsWith("f:")) this.pin = null;
+    this.bannersFor(list);
+    const share = chartedShare(this.fog, now);
+    // Whether the land at a point of the map has been charted. Until it has, a town there is only a name.
+    const known = this.known = (x, y) => this.whole || charted(this.fog, Math.max(0, Math.min(FOG.rows - 1, Math.floor(y / FOG.cell))) * FOG.cols
+      + Math.max(0, Math.min(FOG.cols - 1, Math.floor(x / FOG.cell))), now) > 0.5;
+    const helpers = new Map();
+    for (const k of terminals()) if (k.parent && k.state === "live") helpers.set(k.parent, (helpers.get(k.parent) ?? 0) + 1);
+    const sorted = [...list].sort((x, y) => STATE_ORDER[x.status] - STATE_ORDER[y.status]
+      || (this.trips[y.address]?.d ?? 0) - (this.trips[x.address]?.d ?? 0) || y.seq - x.seq);
+    setAgentOrder(sorted.map((a) => a.address));
+    const chosen = sorted.find((a) => a.address === this.selected) ?? sorted[0];
+    if (chosen) this.selected = chosen.address;
+    const sk = sky(now, this.mode);
+    const dark = sk.night > 0.5;
+
+    const pad = 12, gap = 10, topH = 50;
+    const availW = Math.max(300, this.size.width - pad * 2 - LEFT_W - gap - 10);
+    // The strip under the map keeps the shape of its picture, so its height follows the map's width.
+    const total = Math.max(260, this.size.height - pad * 2 - topH - gap * 2 - 10), ratio = PROFILE.h / PROFILE.w;
+    const mapW = Math.min(availW, (total - 39 - 8 * ratio) / (WORLD.h / WORLD.w + ratio));
+    const mapH = (mapW * WORLD.h) / WORLD.w;
+    const z = this.zoom, s = (mapW / WORLD.w) * z, wW = mapW * z, wH = mapH * z, zk = `${z}-${this.cut}-${this.measured ? 1 : 0}`;
+    const at = this.places(list, helpers);
+    const guest = visit && this.measured ? this.famous(visit, s, zk) : null;
+    if (guest) at.set("famous", guest.pos);
+    const riding = this.follow ? at.get(this.follow) : null;
+    if (this.follow && !riding) this.follow = null;
+    if (riding) this.cam = { x: riding.x, y: riding.y - 12 };
+    const ox = Math.max(0, Math.min(wW - mapW, this.cam.x * s - mapW / 2));
+    const oy = Math.max(0, Math.min(wH - mapH, this.cam.y * s - mapH / 2));
+    const v = this.view = { ox, oy, s, mapW, mapH };
+    const fx = this.effects(now, s, wW, wH, zk);
+    // Until the real size is known, positions are for a guessed size: anything that moves waits, or it would glide across on the first resize.
+    const shown = this.measured ? [...list].sort((x, y) => at.get(x.address).y - at.get(y.address).y) : [];
+    const fires = this.measured ? at.fires : [], inns = this.measured ? at.inns : [];
+    const held = new Set();
+    const hold = (x, y, reach = 24) => {
+      for (let cy = Math.floor((y - 36) / FOG.cell); cy <= Math.floor((y + 6) / FOG.cell); cy++) {
+        for (let cx = Math.floor((x - reach) / FOG.cell); cx <= Math.floor((x + reach) / FOG.cell); cx++) {
+          if (cx >= 0 && cy >= 0 && cx < FOG.cols && cy < FOG.rows) held.add(cy * FOG.cols + cx);
+        }
+      }
+    };
+    for (const a of list) {
+      const pos = at.get(a.address);
+      hold(pos.x, pos.y, camped(a) ? 44 : 24);
+      for (const q of pos.train) hold(q.x, q.y);
+    }
+    for (const spot of [...at.fires, ...at.inns, ...(guest ? [guest.pos] : [])]) hold(spot.x, spot.y);
+    const bodies = [...shown.flatMap((a) => {
+      const pos = at.get(a.address);
+      return [...pos.train.map((p, j) => [p.y, this.packAnimal(a, p, j, s, zk)]), [pos.y, this.body(a, pos, s, zk)]];
+    }), ...fires.map((f) => [f.y, this.bonfire(f, s)]), ...inns.map((i) => [i.y - 1, this.inn(i, s)]), ...(guest ? [[guest.pos.y, guest.body]] : [])]
+      .sort((x, y) => x[0] - y[0]).map((x) => x[1]);
+    const trip = chosen && this.trips[chosen.address];
+    const scribe = this.journal && list.find((a) => a.address === this.journal);
+    const sea = dark ? "#cfe4ee" : "#f0f8fa";
+    const mapButton = (id, label, tip, onClick) => div().id(id).w(26).h(24).flex().items_center().justify_center().rounded(3).border(1)
+      .border_color(BRONZE).bg("#1c2132e6").cursor_pointer().font_family(SERIF).font_weight(700).text_size(15).text_color(GOLD)
+      .hover((el) => el.bg("#323a56")).tooltip(tip).on_click(onClick)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(label);
+    const pointer = (e) => {
+      const zz = Number(settings().zoom) || 1;
+      return { x: e.position.x / zz, y: e.position.y / zz };
+    };
+
+    const world = div().id(`world-${zk}-${this.follow ? "ride" : "free"}`).absolute().left(-ox).top(-oy).w(wW).h(wH)
+      .when(!!this.follow, glide)
+      .child(image(`${ART}/world.png`).absolute().top(0).left(0).w(wW).h(wH))
+      .when(z > 1.2, (el) => el.child(image(`${ART}/world-4x.png`).absolute().top(0).left(0).w(wW).h(wH)))
+      .children(fx.water)
+      .child(fade(div().id("day").absolute().top(0).left(0).w(wW).h(wH).opacity(1 - sk.night))
+        .child(image(`${ART}/atmosphere.svg`).absolute().top(0).left(0).w(wW).h(wH))
+        .child(fx.shadows))
+      .children(this.measured ? this.life(now, s, zk) : [])
+      .children(bodies)
+      .children(fx.over)
+      .children(this.nightfall(sk, s, wW, wH))
+      .children(this.measured ? this.fogTiles(now, s, held) : [])
+      .children([...LANDMARKS.map((m) => [...SITES[m.key], 9]), ...VILLAGES.map((m) => [m.x, m.y, 6])].filter(([x, y]) => !known(x, y))
+        .map(([x, y, size]) => div().absolute().left(x * s - size / 2).top((y - 6) * s - size / 2).w(size).h(size).rounded(99)
+          .border(1).border_color("#8a6a32").bg("#8a6a3250").loop("opacity", { from: 0.35, to: 1, period: 2600 })))
+      .children(REGIONS.flatMap(([text, x, y, size, water]) => {
+        // Drawn nine times: eight copies shifted a pixel make the outline, the ninth is the name itself.
+        const px = Math.max(11, size * 1.12 * Math.sqrt(s / 1.6)), words = text === text.toUpperCase() ? spaced(text) : text;
+        const one = (dx, dy, color) => div().absolute().left(x * s - 200 + dx).top(y * s + dy).w(400).flex().justify_center()
+          .child(div().whitespace_nowrap().font_family(SERIF).italic().font_weight(700).text_size(px).text_color(color).child(words));
+        const seen = known(x, y + 6);
+        const halo = !seen ? "#05060c" : water ? "#0e2a44" : dark ? "#0c1024" : "#fff4d4";
+        const face = !seen ? "#737a94" : water ? sea : dark ? "#f0e4c0" : "#3a2208";
+        const copies = [[-1.4, 0], [1.4, 0], [0, -1.4], [0, 1.4], [-1, -1], [1, -1], [-1, 1], [1, 1]].map(([dx, dy]) => one(dx, dy, halo));
+        const top = div().absolute().left(x * s - 200).top(y * s).w(400).flex().justify_center()
+          .child(div().id(`land-${text}`).whitespace_nowrap().font_family(SERIF).italic().font_weight(700).text_size(px).cursor_pointer()
+            .text_color(this.pin === `g:${text}` ? (dark ? "#ffd76a" : "#8a2318") : face)
+            .on_click((_e, cx) => this.togglePin(`g:${text}`, cx)).child(words));
+        return [...copies, top];
+      }))
+      .children(trip && this.measured && !fresh(trip) ? this.trail(trip, s) : [])
+      .children(VILLAGES.map((m) => div().absolute().left(m.x * s - 60).top((m.y + 5) * s).w(120).flex().justify_center()
+        .child(div().id(`way-${m.name}`).px(5).rounded(2).whitespace_nowrap().font_family(SERIF).italic().text_size(z > 1 ? 12 : 10.5).cursor_pointer()
+          .bg(this.pin === `v:${m.name}` ? PARCH : known(m.x, m.y) ? "#1c2132c8" : "#0a0c14c8")
+          .text_color(this.pin === `v:${m.name}` ? INK : known(m.x, m.y) ? "#f2e6c8" : "#858ba3")
+          .hover((el) => el.bg("#323a56")).on_click((_e, cx) => this.togglePin(`v:${m.name}`, cx)).child(m.name))))
+      .children(LANDMARKS.map((m) => div().absolute().left(m.x * s - 70).top(Math.max(2, m.y * s - 20)).w(140)
+        .flex().justify_center()
+        .child(div().id(`place-${m.key}`).px(7).py(1).rounded(3).cursor_pointer()
+          .bg(this.place === m.key ? PARCH : known(...SITES[m.key]) ? "#1c2132e0" : "#0a0c14e0").border(1)
+          .border_color(this.place === m.key ? GOLD : known(...SITES[m.key]) ? BRONZE : "#4a3d24")
+          .on_hover((on, cx) => { this.place = on ? m.key : this.place === m.key ? null : this.place; cx.notify(); })
+          .on_click((_e, cx) => this.togglePin(`l:${m.key}`, cx))
+          .font_family(SERIF).font_weight(700).text_size(12).text_color(this.place === m.key ? INK : known(...SITES[m.key]) ? GOLD : "#8f8468")
+          .child(m.name))))
+      .children(sk.night > 0.05 ? inns.map((i) => this.innLight(i, s, sk.night)) : [])
+      .children(sk.night > 0.05 ? fires.map((f, i) => fade(div().id(`fireglow-${i}`).absolute().left((f.x - 26) * s).top((f.y - 30) * s).opacity(sk.night))
+        .child(image(`${ART}/glow.svg`).w(52 * s).h(48 * s).loop("opacity", { from: 0.6, to: 1, period: 700 }))) : [])
+      .children(shown.map((a) => this.tag(a, at.get(a.address), s, zk, now, sk.night)))
+      .when(!!guest, (el) => el.child(guest.tag));
+
+    const card = this.place ? this.describe(`l:${this.place}`, list) : this.pin ? this.describe(this.pin, list) : null;
+    const map = div().id("map").relative().w(mapW).h(mapH).overflow_hidden().border(1).border_color("#000000")
+      .when(z > 1, (el) => (this.drag ? el.cursor_grabbing() : el.cursor_grab()))
+      .on_mouse_move((e, cx) => {
+        if (this.drag) return;
+        const zz = Number(settings().zoom) || 1;
+        const q = (n) => Math.round(Math.max(-1, Math.min(1, n * 2 - 1)) * 12) / 12;
+        const x = q(e.local_position.x / zz / mapW), y = q(e.local_position.y / zz / mapH);
+        if (x !== this.look.x || y !== this.look.y) { this.look = { x, y }; cx.notify(); }
+      })
+      .on_hover((on, cx) => { if (!on) { this.look = { x: 0, y: 0 }; cx.notify(); } })
+      .on_scroll_wheel((e, cx) => {
+        this.wheel += e.delta.y;
+        if (Math.abs(this.wheel) < 36) return;
+        const zz = Number(settings().zoom) || 1, p = e.local_position;
+        this.zoomBy(this.wheel > 0 ? 1 : -1, p ? { x: p.x / zz, y: p.y / zz } : null, cx);
+        this.wheel = 0;
+      })
+      .on_pinch((e, cx) => {
+        this.wheel += e.delta * 120;
+        if (Math.abs(this.wheel) < 36) return;
+        const zz = Number(settings().zoom) || 1, p = e.local_position;
+        this.zoomBy(this.wheel > 0 ? 1 : -1, p ? { x: p.x / zz, y: p.y / zz } : null, cx);
+        this.wheel = 0;
+      })
+      .on_mouse_down("left", (e) => {
+        this.keys.focus();
+        if (this.zoom > 1) this.drag = { from: pointer(e), cam: { x: (ox + mapW / 2) / s, y: (oy + mapH / 2) / s }, moved: false };
+      })
+      .on_window_mouse_move((e, cx) => {
+        if (!this.drag) return;
+        if (e.pressed_button !== "left") { this.drag = null; cx.notify(); return; }
+        const p = pointer(e), dx = p.x - this.drag.from.x, dy = p.y - this.drag.from.y;
+        if (!this.drag.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+        if (!this.drag.moved) { this.drag.moved = true; this.follow = null; this.cut++; }
+        const half = { x: mapW / 2 / s, y: mapH / 2 / s };
+        this.cam = { x: Math.max(half.x, Math.min(WORLD.w - half.x, this.drag.cam.x - dx / s)),
+          y: Math.max(half.y, Math.min(WORLD.h - half.y, this.drag.cam.y - dy / s)) };
+        cx.notify();
+      })
+      .on_window_mouse_up("left", (_e, cx) => { if (this.drag) { this.drag = null; cx.notify(); } })
+      .child(world)
+      .child(image(`${ART}/compass.svg`).absolute().left(mapW - 78).top(mapH - 84).w(64).h(71))
+      .child(v_flex().absolute().left(mapW - 38).top(10).gap(4)
+        .child(mapButton("zoom-in", "+", "Zoom in  (scroll, or +)", (_e, cx) => this.zoomBy(1, null, cx)))
+        .child(mapButton("zoom-out", "−", "Zoom out  (scroll, or -)", (_e, cx) => this.zoomBy(-1, null, cx)))
+        .when(z > 1, (el) => el.child(mapButton("zoom-all", "◇", "Show the whole road  (0)", (_e, cx) => this.zoomBy(-ZOOMS.length, null, cx)))))
+      .when(z > 1, (el) => el.child(div().absolute().left(10).top(10).px(8).py(2).rounded(3).bg("#1c2132e0").border(1).border_color(BRONZE)
+        .font_family(SERIF).italic().text_size(11).text_color(DIM)
+        .child(this.follow === "famous" && visit ? `Riding with ${visit.who.name}. Drag to look around.`
+          : this.follow && chosen ? `Riding with ${nameOf(chosen)}. Drag to look around.` : "Drag to move. Double-click a traveller to ride along.")))
+      .child(div().id("fog-toggle").absolute().left(10).top(mapH - 36).px(9).py(3).rounded(3).border(1).border_color(BRONZE).bg("#1c2132e6").cursor_pointer()
+        .font_family(SERIF).font_weight(700).text_size(11.5).text_color(GOLD).hover((el) => el.bg("#323a56"))
+        .tooltip("The map shows only where your caravans have passed in the last two days. The rest lies in the dark.  (m)")
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => this.toggleWhole(cx))
+        .child(this.whole ? "Whole map shown · press M to show only what is charted" : `${Math.round(share * 100)}% charted · press M to show the whole map`))
+      .when(!!scribe, (el) => el.child(this.journalSheet(scribe, now, mapH)))
+      .on_click((_e, cx) => { if (this.pin && Date.now() - this.pinnedAt > 80) { this.pin = null; cx.notify(); } })
+      .when(!!card, (el) => el.child(this.infoCard(card, v)));
+
+    return v_flex().id("silk-root").size_full().bg(BACK).p(pad).gap(gap)
+      .track_focus(this.keys)
+      .on_key_down((e, cx) => this.key(e, cx, sorted))
+      .on_size_change((size, cx) => {
+        const zz = Number(settings().zoom) || 1;
+        this.size = { width: size.width / zz, height: size.height / zz };
+        this.measured = true;
+        cx.notify();
+      })
+      .child(this.topBar(list, now, sk, share))
+      .child(h_flex().flex_1().min_h(0).gap(gap).items_start()
+        .child(v_flex().w(LEFT_W).flex_none().h_full().gap(gap)
+          .child(this.caravans(sorted, helpers, now))
+          .child(this.chronicle(sorted, now))
+          .child(this.selectedCard(chosen, sorted, now, helpers)))
+        .child(v_flex().flex_1().h_full().justify_center().items_center().gap(gap)
+          .child(div().p(3).rounded(4).border(2).border_color(BRONZE).bg(EDGE).child(map))
+          .child(this.strip(sorted, mapW + 12, (mapW + 8) * ratio, chosen, now))));
+  }
+}
