@@ -4,6 +4,8 @@ import { h_flex } from "gpui-base";
 import { agents, theme, run, notify, window } from "herdr";
 import { advance, nameOf, stopAt, troubleOf, duration, groundY, km, mapIsOpen } from "./journey.js";
 import { visitAt, nextVisitIn, herald } from "./famous.js";
+import { heraldFeasts } from "./festivals.js";
+import { placeName, feastNews } from "./fete.js";
 
 const ART = "mods/silk-road/art";
 const BEAT = 15000;
@@ -27,6 +29,7 @@ export function warn(alerts) {
 function announce(view, alerts, now) {
   if (!window()?.visible) return;
   warn(alerts);
+  heraldFeasts(view, now, placeName);
   const v = herald(view, now);
   if (v && !mapIsOpen(now)) {
     notify({ title: `${v.who.name} is on the Silk Road`, timeout: 15000, body: `Click to hear the tale · ${v.who.role}`,
@@ -38,7 +41,7 @@ export function renderBar(view) {
   const now = Date.now(), t = theme(), list = agents();
   const { trips, alerts } = advance(view, list, now);
   announce(view, alerts, now);
-  const visit = visitAt(now);
+  const visit = visitAt(now), feast = feastNews(now);
   const glide = (el) => el.transition("left", { duration: BEAT, easing: "linear" }).transition("top", { duration: BEAT, easing: "linear" });
   const x = (d) => Math.max(0, Math.min(ROAD_W, d * ROAD_W)), y = (d) => TOP + groundY(d, ROAD_H);
   const worst = list.map((a) => [troubleOf(a, now), a]).filter(([n]) => n >= 2).sort((p, q) => q[0] - p[0] || (p[1].since ?? 0) - (q[1].since ?? 0))[0];
@@ -46,8 +49,9 @@ export function renderBar(view) {
     tip: `${visit.who.role}, riding to ${visit.who.to}. Click to open the map and hear the tale.` }
     : worst ? { text: `${nameOf(worst[1])} has waited ${duration(now - (worst[1].since ?? now))}`, color: t.blocked, bold: true,
       tip: "Click to open the map." }
-      : { text: `Next famous traveller in ${Math.max(1, Math.round(nextVisitIn(now) / 60000))}m`, color: t.dim, bold: false,
-        tip: "A traveller of history rides the Silk Road every 40 minutes. Click to open the map." };
+      : feast.line ? { text: feast.line, color: "#c8708e", bold: false, tip: `${feast.tip} Click to open the map.` }
+        : { text: `Next famous traveller in ${Math.max(1, Math.round(nextVisitIn(now) / 60000))}m`, color: t.dim, bold: false,
+          tip: "A traveller of history rides the Silk Road every 40 minutes. Click to open the map." };
   const dots = [...list].sort((a, b) => (a.status === "blocked") - (b.status === "blocked")).map((a) => {
     const d = trips[a.address]?.d ?? 0, stage = troubleOf(a, now), size = 7 + stage;
     return glide(div().id(`bar-${a.address}`).absolute().left(x(d) - size / 2).top(y(d) - size + 1).w(size).h(size).rounded(99)

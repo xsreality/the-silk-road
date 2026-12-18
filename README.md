@@ -1,6 +1,6 @@
 # The Silk Road
 
-Your coding agents travel the Silk Road, from Chang'an to Constantinople, as caravans on a pixel-art map.
+Your coding agents travel the Silk Road, from Chang'an to Constantinople, as caravans on a pixel-art map. Travellers from history ride along and tell their stories. On the real dates of 31 festivals, such as Nowruz, the Spring Festival, Eid and Easter, the towns put up lanterns, light bonfires and dance.
 
 ![The Silk Road](herdr/preview.png)
 

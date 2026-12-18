@@ -895,6 +895,7 @@ def world(d_of, stop_d):
                     under[(x, y)] = rows[y0 + y][x0 + x]
                 rows[y0 + y][x0 + x] = finish(col, (x0 + x) >> 1, (y0 + y) >> 1)
                 held[(x0 + x, y0 + y)] = idx
+    squares = festival_squares(sites, tops, villages, road, road_d, stop_d, water, Hm, held)
     at, (_, ox0, oy0, _, gy, _, _, _) = stood.index(wheel), wheel
     spin = {}
     for x, y in turning:
@@ -930,8 +931,73 @@ def world(d_of, stop_d):
               "wheel": [(ox0 + bx) / 2, (oy0 + by) / 2, bw / 2, bh / 2], "turns": turns,
               "flags": [(round(x, 1), round(y, 1), colour) for x, y, colour in marks["flags"]],
               "villages": [{"name": n, "x": round(x), "y": round(y), "d": round(stop_d[n], 4)} for n, x, y in villages],
-              "fireflies": banks, "road_px": round(px), "veil": veil, "lights": lights}
+              "fireflies": banks, "road_px": round(px), "veil": veil, "lights": lights, "squares": squares}
     return rows, [(round(x, 1), round(y, 1), round(d, 4)) for (x, y), d in zip(road, road_d)], tops, extras
+
+
+SQUARE_W, SQUARE_H = 46, 16
+
+
+def festival_squares(sites, tops, villages, road, road_d, stop_d, water, Hm, held):
+    """An open patch of ground beside each town where a festival can gather: no building, water, steep hill, road,
+    caravanserai or name plate on it, and at most a tree or two. Low dunes are fine. Returns {place: (x, y)}, the middle of the patch's front edge."""
+    busy = [[bool(water[y][x] or Hm[y][x] > 1.6 or x < 26 or x > WW - 26 or y < 40 or y > WH - 8)
+             for x in range(WW)] for y in range(WH)]
+    for fx, fy in held:
+        busy[fy >> 1][fx >> 1] = True
+
+    def block(x0, y0, x1, y1):
+        for y in range(max(0, int(y0)), min(WH, int(y1))):
+            for x in range(max(0, int(x0)), min(WW, int(x1))):
+                busy[y][x] = True
+
+    for x, y in road[::2]:
+        block(x - 12, y - 12, x + 12, y + 10)
+    for d in stop_d.values():
+        i = min(range(len(road)), key=lambda j: abs(road_d[j] - d))
+        (x0, y0), (x1, y1) = road[max(0, i - 1)], road[min(len(road) - 1, i + 1)]
+        ln = math.hypot(x1 - x0, y1 - y0) or 1
+        nx, ny = -(y1 - y0) / ln, (x1 - x0) / ln
+        if ny < 0:
+            nx, ny = -nx, -ny
+        ix, iy = road[i][0] + nx * 17, road[i][1] + ny * 17 + 3
+        block(ix - 22, iy - 28, ix + 22, iy + 4)
+    for _, vx, vy in villages:
+        block(vx - 32, vy + 2, vx + 32, vy + 16)
+    for tx, ty in tops.values():
+        block(tx - 46, ty - 20, tx + 46, ty + 6)
+    total = [[0] * (WW + 1) for _ in range(WH + 1)]
+    for y in range(WH):
+        run = 0
+        for x in range(WW):
+            run += busy[y][x]
+            total[y + 1][x + 1] = total[y][x + 1] + run
+
+    def taken(x0, y0, x1, y1):
+        return total[y1][x1] - total[y0][x1] - total[y1][x0] + total[y0][x0]
+
+    out, chosen = {}, []
+    places = [(k, x, y) for k, (x, y) in sites.items()] + [(n, x, y) for n, x, y in villages]
+    for key, ax, ay in places:
+        best = None
+        for y in range(int(ay) - 60, int(ay) + 90, 2):
+            for x in range(int(ax) - 90, int(ax) + 91, 2):
+                x0, y0 = x - SQUARE_W // 2, y - SQUARE_H
+                if x0 < 0 or y0 < 0 or x0 + SQUARE_W > WW or y > WH:
+                    continue
+                if any(abs(x - cx) < SQUARE_W + 6 and abs(y - cy) < SQUARE_H + 6 for cx, cy in chosen):
+                    continue
+                # A tree or two may stand on it. Near the town is better, and in front of it rather than behind.
+                busy_px = taken(x0, y0, x0 + SQUARE_W, y)
+                if busy_px > SQUARE_W * SQUARE_H * 0.08:
+                    continue
+                score = math.hypot(x - ax, (y - ay) * 1.3) + (25 if y < ay else 0) + busy_px * 0.6
+                if score < 95 and (best is None or score < best[0]):
+                    best = (score, x, y)
+        if best:
+            out[key] = (best[1], best[2])
+            chosen.append(out[key])
+    return out
 
 
 def write_png(path, rows, scale):
@@ -1352,6 +1418,125 @@ def effects(art):
         f'<rect width="{WW}" height="{WH}" fill="url(#sun)"/></svg>')
 
 
+def festive(art):
+    """The pieces festivals are built from: lanterns, lamps, bunting, fireworks, stalls, boats, kites and petals."""
+    def sag(c, x0, x1, y, drop, col):
+        for x in range(x0, x1 + 1):
+            t = (x - x0) / max(1, x1 - x0)
+            c.set(x, y + round(drop * 4 * t * (1 - t)), col)
+        return lambda x: y + round(drop * 4 * ((x - x0) / max(1, x1 - x0)) * (1 - (x - x0) / max(1, x1 - x0)))
+
+    def poles(c, h):
+        c.rect(0, 1, 1, h - 1, "#4a2e16")
+        c.rect(c.w - 1, 1, 1, h - 1, "#4a2e16")
+
+    for name, body, rim in (("lanterns", "#d8342a", "#f2c14a"), ("lanterns-gold", "#f0b040", "#7a4a1a")):
+        c = Canvas(30, 13)
+        poles(c, 13)
+        rope = sag(c, 0, 29, 1, 2, "#3a2414")
+        for x in (5, 11, 17, 23):
+            y = rope(x + 1) + 1
+            c.set(x + 1, y, rim)
+            c.rect(x, y + 1, 3, 3, body)
+            c.set(x, y + 1, dark(body, 0.2))
+            c.set(x + 2, y + 3, dark(body, 0.25))
+            c.set(x + 1, y + 2, light(body, 0.45))
+            c.set(x + 1, y + 4, rim)
+            c.set(x + 1, y + 5, rim)
+        (art / f"{name}.svg").write_text(c.svg())
+
+    c = Canvas(26, 6)
+    for i, x in enumerate((1, 6, 11, 16, 21)):
+        c.rect(x, 4, 4, 1, "#8a4a22")
+        c.rect(x + 1, 5, 2, 1, "#6a3416")
+        c.set(x + 3, 3, "#8a4a22")
+        c.set(x + 1, 3, "#ffd76a")
+        c.set(x + 1, 2, "#ff9a2a" if i % 2 else "#ffb43a")
+        c.set(x + 1, 1, "#fff2b0")
+    (art / "lamps.svg").write_text(c.svg())
+
+    for name, colours in (("bunting", ("#d8342a", "#f2c14a", "#3f8f4f", "#2f6fb5")), ("garland", ("#f4f0e0", "#e89ab0", "#f2e27a", "#c04f86"))):
+        c = Canvas(34, 11)
+        poles(c, 11)
+        rope = sag(c, 0, 33, 1, 2, "#3a2414")
+        for i, x in enumerate(range(3, 31, 4)):
+            y, col = rope(x + 1) + 1, colours[i % len(colours)]
+            if name == "bunting":
+                c.rect(x, y, 3, 1, col)
+                c.rect(x, y + 1, 3, 1, col)
+                c.set(x + 1, y + 2, col)
+                c.set(x + 1, y + 3, dark(col, 0.2))
+            else:
+                c.rect(x, y, 2, 2, col)
+                c.set(x + 1, y + 2, "#4f8a3a")
+        (art / f"{name}.svg").write_text(c.svg())
+
+    for name, col in (("gold", "#ffd76a"), ("red", "#ff6a4a"), ("green", "#8aff8a"), ("blue", "#8ad0ff")):
+        c, rng = Canvas(23, 23), random.Random(len(name) * 7 + ord(name[0]))
+        for k in range(14):
+            a = 2 * math.pi * k / 14 + rng.uniform(-0.1, 0.1)
+            reach = rng.uniform(8, 10.5)
+            for r in range(4, int(reach) + 1):
+                x, y = 11 + math.cos(a) * r, 11 + math.sin(a) * r + r * r * 0.012
+                c.set(x, y, light(col, 0.6) if r < 5 else col if r < reach - 1 else dark(col, 0.25))
+        c.set(11, 11, "#ffffff")
+        (art / f"firework-{name}.svg").write_text(c.svg())
+
+    for name, cloth, goods in (("a", "#c8452e", ("#e8c050", "#d07030", "#7a9a3a")), ("b", "#2f6fb5", ("#c04f86", "#f2e6c8", "#3f8f4f")),
+                               ("c", "#3f8f4f", ("#8a4fb0", "#9ac040", "#e8c050"))):
+        c = Canvas(18, 15)
+        c.rect(2, 4, 1, 10, "#4a2e16")
+        c.rect(15, 4, 1, 10, "#4a2e16")
+        c.poly([(0, 5), (3, 1), (15, 1), (18, 5)], lambda x, y: cloth if (x // 2) % 2 == 0 else "#f2e6c8")
+        for x in range(0, 18, 2):
+            c.set(x, 5, cloth if (x // 2) % 2 == 0 else "#f2e6c8")
+        c.rect(2, 10, 14, 4, "#8a5a30")
+        c.rect(2, 10, 14, 1, "#a8743e")
+        for i, x in enumerate(range(3, 15, 2)):
+            c.rect(x, 8 + (i % 2), 2, 2 - (i % 2), goods[i % 3])
+        c.outline(soft=True)
+        (art / f"stall-{name}.svg").write_text(c.svg())
+
+    boat = Canvas(34, 11)
+    boat.poly([(1, 7), (31, 7), (29, 10), (4, 10)], "#c0392b")
+    boat.rect(2, 7, 29, 1, "#f2c14a")
+    boat.poly([(29, 7), (31, 2), (33, 2), (33, 4), (31, 5), (31, 7)], "#3f8f4f")
+    boat.set(32, 3, "#ffd76a")
+    boat.poly([(0, 4), (2, 7), (3, 7)], "#3f8f4f")
+    for i, x in enumerate(range(5, 28, 3)):
+        boat.rect(x, 4, 2, 3, "#2a2630" if i else "#c0392b")
+        boat.set(x, 3, "#d9a070")
+        boat.line(x - 1, 8, x - 2, 10, "#8a5a30")
+    boat.rect(4, 2, 2, 2, "#d8342a")
+    boat.outline(soft=True)
+    (art / "dragonboat.svg").write_text(boat.mirror().svg())
+    (art / "dragonboat-r.svg").write_text(boat.svg())
+
+    f = Canvas(7, 6)
+    f.poly([(0, 4), (7, 4), (5, 6), (2, 6)], "#e89ab0")
+    f.rect(2, 1, 3, 3, "#f8ecd0")
+    f.set(3, 0, "#ffb43a")
+    f.set(3, 2, "#ffd76a")
+    (art / "floatlamp.svg").write_text(f.svg())
+
+    for name, a, b in (("red", "#d8342a", "#f2c14a"), ("blue", "#2f6fb5", "#f2e6c8")):
+        k = Canvas(9, 16)
+        k.poly([(4.5, 0), (9, 4.5), (4.5, 10), (0, 4.5)], lambda x, y: a if (x < 4.5) == (y < 4.5) else b)
+        k.line(4.5, 0, 4.5, 9, dark(a, 0.3))
+        for i in range(6):
+            k.set(4 + (i % 2), 10 + i, "#f2e6c8" if i % 2 else a)
+        (art / f"kite-{name}.svg").write_text(k.svg())
+
+    rng = random.Random(121)
+    t = Canvas(64, 64)
+    for _ in range(26):
+        x, y = rng.randrange(63), rng.randrange(63)
+        t.set(x, y, rng.choice(("#f4c6d4", "#fde8ee", "#e89ab0")))
+        if rng.random() < 0.5:
+            t.set(x + 1, y, "#fde8ee")
+    (art / "petals.svg").write_text(t.svg(opacity=0.9))
+
+
 PROFILE = {"w": 2800, "h": 132, "base": 9, "top": 6}
 
 
@@ -1469,6 +1654,7 @@ def main():
     for name, turn in zip(("wheel-a", "wheel-b"), extras.pop("turns")):
         write_rgba(art / f"{name}.png", turn, 2)
     effects(art)
+    festive(art)
     elev = profile(d)
     profile_art(art / "profile.png", elev, d)
 
@@ -1529,6 +1715,7 @@ def main():
         "PROFILE": PROFILE,
         "SEA": dict(zip("xywh", SEA_BOX)),
         "FOG": fog,
+        "SQUARES": extras["squares"],
     }
     js = "// Written by tools/build_art.py.\n" + "".join(
         f"export const {k} = {json.dumps(v)};\n" for k, v in scene.items())

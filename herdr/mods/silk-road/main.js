@@ -7,11 +7,13 @@ import { advance, thousands, km, clock, metres, camped, fresh, duration, nameOf,
   charted, chartedShare, mapDraws, lodging } from "./journey.js";
 import { visitAt, nextVisitIn, herald } from "./famous.js";
 import { initBar, renderBar, warn } from "./bar.js";
+import { fete, gatherings, spotOf, placeName, title, feastNews } from "./fete.js";
+import { heraldFeasts } from "./festivals.js";
 
 const ART = "mods/silk-road/art";
 const SERIF = "Palatino";
 const BACK = "#120f0d", PANEL = "#1c2132", HEAD = "#252b40", GOLD = "#e2bf6a", BRONZE = "#8a6a32", EDGE = "#3b2a14";
-const TEXT = "#ece0c4", DIM = "#9d97ab", PARCH = "#ead7a8", INK = "#2b1a10";
+const TEXT = "#ece0c4", DIM = "#9d97ab", PARCH = "#ead7a8", INK = "#2b1a10", FEAST = "#e89ab0";
 const TICK = 4000;
 const LEFT_W = 300;
 const TYPES = ["camel", "horse", "monk"];
@@ -195,6 +197,7 @@ const MONTHS = ["January", "February", "March", "April", "May", "June", "July", 
 
 // Who is selected, followed and read about is one choice for every copy, so the sidebar and the map agree.
 const pick = { selected: null, follow: null, journal: null };
+
 let pokes = 0;
 const poke = () => setShared("silk-road.pick", ++pokes);
 
@@ -465,6 +468,18 @@ export default class SilkRoad extends View {
       if (m && !this.known(m.x, m.y)) return rumour(m, "a waystation", m.x, m.y + 5, 0);
       return m && { title: m.name, badge: km(m.d), sub: `${info.today ?? ""} · waystation`, text: info.text ?? "", x: m.x, y: m.y + 5, lift: 0,
         rows: [["Traded", info.goods ?? "—"], ["Height", `${metres(m.d)} above the sea`], near(m.d, 0.015)] };
+    }
+    if (id[0] === "e") {
+      const here = gatherings(Date.now()).find((g) => g.place === key);
+      if (!here) return null;
+      const [main, ...rest] = [...here.list].sort((a, b) => a.small - b.small);
+      const spot = spotOf(key, along), dateOf = (day) => { const x = new Date(day * 864e5); return `${x.getUTCDate()} ${MONTHS[x.getUTCMonth()]}`; };
+      const when = main.eve ? `From ${dateOf(main.start)}` : main.end > main.start ? `${dateOf(main.start)} to ${dateOf(main.end)}` : "Today";
+      const elsewhere = main.at.filter((p) => p !== key).map(placeName);
+      return { title: title(main.name), badge: main.small ? "" : "Festival", sub: `${main.eve ? "Coming soon" : "Under way"} in ${placeName(key)}`,
+        text: main.text, x: spot.x, y: spot.y - 20, lift: 0,
+        rows: [["When", when], ...(elsewhere.length ? [["Also in", elsewhere.join(", ")]] : []),
+          ...rest.map((r) => ["Also here", `${title(r.name)}${r.eve ? ", soon" : ""}`])] };
     }
     if (id[0] === "f") {
       const v = this.visit;
@@ -991,7 +1006,10 @@ export default class SilkRoad extends View {
       .child(stat(n("idle"), "resting", STATE.idle.color))
       .child(stat(thousands(TOTAL_KM), "km of road", GOLD))
       .child(stat(`${Math.round(share * 100)}%`, "of the map charted", PARCH))
-      .child(h_flex().flex_1().min_w(0).h_full().items_center().justify_center().px(12).border_l(1).border_color(BRONZE).child(word))
+      .child(v_flex().flex_1().min_w(0).h_full().items_center().justify_center().gap(2).px(12).border_l(1).border_color(BRONZE)
+        .child(word)
+        .child(div().id("silk-feasts").truncate().font_family(SERIF).italic().text_size(11).text_color(FEAST)
+          .tooltip(feastNews(now).tip).child(feastNews(now).line)))
       .child(h_flex().id("silk-sky").h_full().items_center().gap(9).px(14).border_l(1).border_color(BRONZE).cursor_pointer()
         .bg(this.mode ? "#4a3d1c" : "#00000000").hover((el) => el.bg("#323a56"))
         .tooltip(`Sunrise ${hm(sk.rise)}, sunset ${hm(sk.set)} at ${LAT}° north today. Click to see the road at dawn, noon, dusk and night.`)
@@ -1080,7 +1098,7 @@ export default class SilkRoad extends View {
     return panel("Chronicle", "news of the road", v_flex().gap(5).px(10).py(8)
       .when(lines.length === 0, (el) => el.child(div().font_family(SERIF).italic().text_size(12.5).text_color(DIM).child("The road is quiet.")))
       .children(lines.map((e, i) => h_flex().gap(7).items_start().opacity(1 - i * 0.13)
-        .child(div().mt(4).child(dot(e.status === "famous" ? GOLD : STATE[e.status]?.color ?? DIM, 6)))
+        .child(div().mt(4).child(dot(e.status === "famous" ? GOLD : e.status === "feast" ? FEAST : STATE[e.status]?.color ?? DIM, 6)))
         .child(v_flex().flex_1().min_w(0)
           .child(div().truncate().font_family(SERIF).text_size(12).text_color(TEXT).child(e.text))
           .child(div().font_family(SERIF).italic().text_size(10.5).text_color(DIM).child(`${clock(e.at)} · ${e.place}`))))));
@@ -1185,6 +1203,7 @@ export default class SilkRoad extends View {
     // Laid into a layout there is no status bar to raise the alarms, so the band does.
     if (band) warn(alerts);
     herald(this, now);
+    heraldFeasts(this, now, placeName);
     const visit = this.visit = visitAt(now);
     if (!visit && this.pin?.startsWith("f:")) this.pin = null;
     this.bannersFor(list);
@@ -1262,6 +1281,7 @@ export default class SilkRoad extends View {
     // Until the real size is known, positions are for a guessed size: anything that moves waits, or it would glide across on the first resize.
     const shown = this.measured ? [...list].sort((x, y) => at.get(x.address).y - at.get(y.address).y) : [];
     const fires = this.measured ? at.fires : [], inns = this.measured ? at.inns : [];
+    const party = this.measured ? fete(now, s, zk, sk.night, along) : { ground: [], glow: [], sky: [] };
     const held = new Set();
     const hold = (x, y, reach = 24) => {
       for (let cy = Math.floor((y - 36) / FOG.cell); cy <= Math.floor((y + 6) / FOG.cell); cy++) {
@@ -1279,7 +1299,7 @@ export default class SilkRoad extends View {
     const bodies = [...shown.flatMap((a) => {
       const pos = at.get(a.address);
       return [...pos.train.map((p, j) => [p.y, this.packAnimal(a, p, j, s, zk)]), [pos.y, this.body(a, pos, s, zk)]];
-    }), ...fires.map((f) => [f.y, this.bonfire(f, s)]), ...inns.map((i) => [i.y - 1, this.inn(i, s)]), ...(guest ? [[guest.pos.y, guest.body]] : [])]
+    }), ...fires.map((f) => [f.y, this.bonfire(f, s)]), ...inns.map((i) => [i.y - 1, this.inn(i, s)]), ...(guest ? [[guest.pos.y, guest.body]] : []), ...party.ground]
       .sort((x, y) => x[0] - y[0]).map((x) => x[1]);
     const trip = chosen && this.trips[chosen.address];
     const scribe = this.journal && list.find((a) => a.address === this.journal);
@@ -1305,7 +1325,9 @@ export default class SilkRoad extends View {
       .children(bodies)
       .children(fx.over)
       .children(this.nightfall(sk, s, wW, wH))
+      .children(party.glow)
       .children(this.measured ? this.fogTiles(now, s, held) : [])
+      .children(party.sky)
       .children([...LANDMARKS.map((m) => [...SITES[m.key], 9]), ...VILLAGES.map((m) => [m.x, m.y, 6])].filter(([x, y]) => !known(x, y))
         .map(([x, y, size]) => div().absolute().left(x * s - size / 2).top((y - 6) * s - size / 2).w(size).h(size).rounded(99)
           .border(1).border_color("#8a6a32").bg("#8a6a3250").loop("opacity", { from: 0.35, to: 1, period: 2600 })))
@@ -1339,6 +1361,19 @@ export default class SilkRoad extends View {
           .on_click((_e, cx) => this.togglePin(`l:${m.key}`, cx))
           .font_family(SERIF).font_weight(700).text_size(12).text_color(this.place === m.key ? INK : known(...SITES[m.key]) ? GOLD : "#8f8468")
           .child(m.name))))
+      .children(gatherings(now).map(({ place, list }) => {
+        const spot = spotOf(place, along), cx = spot.x * s, above = (spot.y - 22) * s - 20;
+        // Over the gathering, unless a town's name is there already; then under it.
+        const clash = LANDMARKS.some((m) => Math.abs(m.x * s - cx) < 110 && Math.abs(Math.max(2, m.y * s - 20) - above) < 20)
+          || VILLAGES.some((m) => Math.abs(m.x * s - cx) < 100 && Math.abs((m.y + 5) * s - above) < 18);
+        const top = clash ? (spot.y + 3) * s + 2 : above;
+        const names = list.map((h) => `${title(h.name)}${h.eve ? ", soon" : ""}`).join(" · "), on = this.pin === `e:${place}`;
+        return div().absolute().left(cx - 110).top(top).w(220).flex().justify_center()
+          .child(div().id(`fete-${place}`).px(6).rounded(3).cursor_pointer().whitespace_nowrap().bg(on ? PARCH : "#4a2a3ae6").border(1)
+            .border_color(on ? GOLD : FEAST).font_family(SERIF).italic().font_weight(700).text_size(10.5).text_color(on ? INK : "#ffd9e4")
+            .hover((el) => el.bg("#5a3a4a")).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+            .on_click((_e, cx) => this.togglePin(`e:${place}`, cx)).child(`✦ ${names}`));
+      }))
       .children(sk.night > 0.05 ? inns.map((i) => this.innLight(i, s, sk.night)) : [])
       .children(sk.night > 0.05 ? fires.map((f, i) => fade(div().id(`fireglow-${i}`).absolute().left((f.x - 26) * s).top((f.y - 30) * s).opacity(sk.night))
         .child(image(`${ART}/glow.svg`).w(52 * s).h(48 * s).loop("opacity", { from: 0.6, to: 1, period: 700 }))) : [])

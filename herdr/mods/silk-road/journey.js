@@ -88,7 +88,7 @@ export const mapIsOpen = (now) => now - mapDrawn < 12000;
 
 // One record for every copy of the mod, so the map and the status bar read and change the same journeys.
 // Copies do not share localStorage: each keeps its own copy of the record up to date, and the newest one wins at start.
-const road = { trips: {}, events: [], fog: {}, heralded: null, stamp: 0 };
+const road = { trips: {}, events: [], fog: {}, heralded: null, noted: [], stamp: 0 };
 let version = 0;
 
 function open(keeper) {
@@ -266,4 +266,16 @@ export function heraldOnce(keeper, slot, now, place, text) {
   road.events.length = Math.min(road.events.length, 8);
   close(keeper, true, now);
   return true;
+}
+
+// Writes a chronicle line for a feast or a doing on the road, once, whichever copy hears of it first.
+export function noteOnce(keeper, id, now, place, text) {
+  open(keeper);
+  road.noted ??= [];
+  if (road.noted.includes(id)) return;
+  road.noted.unshift(id);
+  road.noted.length = Math.min(road.noted.length, 40);
+  road.events.unshift({ at: now, place, text, status: "feast" });
+  road.events.length = Math.min(road.events.length, 8);
+  close(keeper, true, now);
 }
