@@ -1,4 +1,4 @@
-import { View, div, image } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, spaces, run, props, closeOverlay, setAgentOrder, settings, window, checking, setShared } from "herdr";
 import { WORLD, TOTAL_KM, LANDMARKS, SPRITES, ROAD, SPARKLES, SMOKE, SITES, WHEEL, FLAGS, VILLAGES, FIREFLIES, ROAD_PX, SEA, PROFILE,
@@ -11,6 +11,7 @@ import { fete, gatherings, spotOf, placeName, title, feastNews } from "./fete.js
 import { heraldFeasts } from "./festivals.js";
 import { seasonOn, today } from "./calendar.js";
 import { meetings, speech, hash, KEEPSAKES, NPCS, HERDS, npcAt } from "./encounters.js";
+import { tuneIn, listen, air, sound, toggleSound, toggleAmbience } from "./sounds.js";
 
 const ART = "mods/silk-road/art";
 const SERIF = "Palatino";
@@ -259,23 +260,43 @@ const fade = (el, ms = 2600) => el.transition("opacity", { duration: ms, easing:
 const MODELLED = /^(camel|horse|monk|packcamel|packhorse|hero-camel|hero-horse|folk-\d|sheep|yak|inn|tent|bales|wheel|skiff|raft|guffa|felucca|fisher|washer|heron|duck|buffalo|icefisher)\b/;
 const art = (name) => `${ART}/${name}.${MODELLED.test(name) ? "png" : "svg"}`;
 
-function twoFrames(a, b, period, w, h) {
+// Caravans stand above the night's lamplight, or lit windows would show through them, so they carry their own share
+// of the dark: their silhouette in the night's colour, as strong as the veil over the land. Set as each frame is drawn.
+const NIGHT = "#090f2c";
+let shadeNow = 0;
+const shadow = (name, w, h) => svg(`${ART}/mask-${name}.svg`).absolute().top(0).left(0).w(w).h(h).text_color(NIGHT);
+
+function twoFrames(a, b, period, w, h, dim = false) {
+  const swap = (from, to) => ({ from, to, period, easing: "linear" });
   return div().relative().w(w).h(h).flex_none()
-    .child(image(art(a)).absolute().top(0).left(0).w(w).h(h).loop("opacity", { from: 7, to: -6, period, easing: "linear" }))
-    .child(image(art(b)).absolute().top(0).left(0).w(w).h(h).loop("opacity", { from: -6, to: 7, period, easing: "linear" }));
+    .child(image(art(a)).absolute().top(0).left(0).w(w).h(h).loop("opacity", swap(7, -6)))
+    .child(image(art(b)).absolute().top(0).left(0).w(w).h(h).loop("opacity", swap(-6, 7)))
+    .when(dim && shadeNow > 0.02, (el) => el.child(div().absolute().top(0).left(0).w(w).h(h).opacity(shadeNow)
+      .child(shadow(a, w, h).loop("opacity", swap(7, -6)))
+      .child(shadow(b, w, h).loop("opacity", swap(-6, 7)))));
+}
+
+// A still sprite that darkens with the night.
+function still(name, w, h) {
+  return div().relative().w(w).h(h).flex_none().child(image(art(name)).absolute().top(0).left(0).w(w).h(h))
+    .when(shadeNow > 0.02, (el) => el.child(shadow(name, w, h).opacity(shadeNow)));
 }
 
 const dot = (color, size = 8) => div().w(size).h(size).flex_none().rounded(99).bg(color).border(1).border_color("#00000066");
 
-// A framed panel: bronze edge, navy body, a gold small-caps heading.
-function panel(title, note, body) {
-  return v_flex().relative().rounded(4).border(2).border_color(BRONZE).bg(PANEL).overflow_hidden()
-    .child(h_flex().flex_none().items_center().gap(8).px(12).py(7).bg(HEAD).border_b(1).border_color(BRONZE)
-      .child(div().text_color(GOLD).text_size(9).child("◆"))
-      .child(div().font_family(SERIF).font_weight(700).text_size(15).text_color(GOLD).child(title.toUpperCase()))
+// A framed panel: bronze edge, navy body, a gold small-caps heading. Given `fold`, clicking the heading folds it away.
+function panel(title, note, body, fold) {
+  const open = !fold || fold.open;
+  return v_flex().relative().flex_none().rounded(4).border(2).border_color(BRONZE).bg(PANEL).overflow_hidden()
+    .child(h_flex().flex_none().items_center().gap(8).px(12).py(7).bg(HEAD).when(open, (el) => el.border_b(1).border_color(BRONZE))
+      .when(!!fold, (el) => el.id(`fold-${title}`).cursor_pointer().hover((h) => h.bg("#2c3350"))
+        .tooltip(open ? "Click to fold this panel away" : "Click to open this panel")
+        .on_click((_e, cx) => fold.toggle(cx)))
+      .child(div().w(10).text_color(GOLD).text_size(fold ? 11 : 9).child(fold ? (open ? "▾" : "▸") : "◆"))
+      .child(div().flex_none().font_family(SERIF).font_weight(700).text_size(15).text_color(GOLD).child(title.toUpperCase()))
       .child(div().flex_1())
-      .child(div().font_family(SERIF).italic().text_size(11.5).text_color(DIM).child(note ?? "")))
-    .child(body);
+      .child(div().min_w(0).truncate().font_family(SERIF).italic().text_size(11.5).text_color(DIM).child(note ?? "")))
+    .when(open, (el) => el.child(body));
 }
 
 function button(id, label, onClick, on = false) {
@@ -313,6 +334,9 @@ export default class SilkRoad extends View {
     this.visit = null;
     try { this.bannerOf = JSON.parse(localStorage.getItem("banners") ?? "{}") ?? {}; } catch { this.bannerOf = {}; }
     try { this.told = JSON.parse(localStorage.getItem("told") ?? "{}") ?? {}; } catch { this.told = {}; }
+    try { this.folded = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]")); } catch { this.folded = new Set(); }
+    tuneIn();
+    this.said = new Map();
     // The map opens where it was last left: the same zoom, the same spot, the same traveller followed.
     try {
       const kept = JSON.parse(localStorage.getItem("view") ?? "null");
@@ -411,6 +435,13 @@ export default class SilkRoad extends View {
 
   banner(a) {
     return BANNERS[this.bannerOf[a.space] ?? 0];
+  }
+
+  // Where the ambience comes from: the caravan the camera follows, or else the one selected.
+  whereAbout(chosen, now) {
+    if (this.follow === "famous") { const v = visitAt(now); return v ? { d: v.d, camped: false } : null; }
+    const a = agents().find((x) => x.address === this.follow) ?? chosen, t = a && this.trips[a.address];
+    return t ? { d: t.d ?? 0, camped: camped(a) } : null;
   }
 
   dismiss() {
@@ -521,6 +552,8 @@ export default class SilkRoad extends View {
     else if (k === "0") this.zoomBy(-ZOOMS.length, null, cx);
     else if (k === "f" && sorted[i]) this.ride(sorted[i].address, cx);
     else if (k === "m") this.toggleWhole(cx);
+    else if (k === "s") { toggleSound(); cx.notify(); }
+    else if (k === "a") { toggleAmbience(this.whereAbout(sorted[i], Date.now())); cx.notify(); }
     else if (k === "j" && sorted[i]) this.setJournal(sorted[i].address, cx);
     else if (k === "t") { this.mode = MODES[(MODES.indexOf(this.mode) + 1) % MODES.length]; cx.notify(); }
     else if (k === "down" || k === "right") step(1);
@@ -611,11 +644,17 @@ export default class SilkRoad extends View {
     const face = pos.east ? "-r" : "";
     const within = pos.lodged && kind === "monk";
     const sprite = a.status === "working"
-      ? twoFrames(`${kind}-a${face}`, `${kind}-b${face}`, 520, w, h).loop("top", { from: 0, to: -0.8 * s, period: 260 })
-      : image(art(`${pos.lodged ? PACK[kind][0] : kind}-still${face}`)).w(w).h(h);
+      ? twoFrames(`${kind}-a${face}`, `${kind}-b${face}`, 520, w, h, true).loop("top", { from: 0, to: -0.8 * s, period: 260 })
+      : still(`${pos.lodged ? PACK[kind][0] : kind}-still${face}`, w, h);
     const tall = (name) => SPRITES[name].h * s * 0.9;
-    const extra = (name, left, top, el = (x) => x) => el(image(art(name)).absolute().left(left).top(top)
-      .w(SPRITES[name].w * s * 0.9).h(SPRITES[name].h * s * 0.9));
+    const extra = (name, left, top, el = (x) => x) => {
+      const ew = SPRITES[name].w * s * 0.9, eh = SPRITES[name].h * s * 0.9;
+      // The fire gives light, so it alone is left out of the dark.
+      const pic = MODELLED.test(name) ? still(name, ew, eh) : image(art(name)).w(ew).h(eh);
+      return el(div().absolute().left(left).top(top).w(ew).h(eh).child(pic)
+        .when(!MODELLED.test(name) && name !== "fire" && shadeNow > 0.02,
+          (x) => x.child(svg(art(name)).absolute().top(0).left(0).w(ew).h(eh).text_color(NIGHT).opacity(shadeNow))));
+    };
     // Offsets are written for an animal facing west; one facing east has them mirrored.
     const side = (left, name) => (pos.east ? w - left - SPRITES[name].w * s * 0.9 : left);
     const pole = Math.max(1, 0.9 * s), staff = pos.east ? w * 0.34 - pole : w * 0.66;
@@ -633,12 +672,12 @@ export default class SilkRoad extends View {
       .when(!within, (el) => el.child(sprite)
         .child(div().absolute().left(staff).top(-1 * s).w(pole).h(8 * s).bg("#3a2616"))
         .child(div().absolute().left(pos.east ? staff - 5.5 * s : staff + pole).top(-1 * s).w(5.5 * s).h(3.6 * s).bg(this.banner(a))
-          .border(1).border_color("#00000080")));
+          .border(1).border_color("#00000080").child(div().size_full().bg(NIGHT).opacity(shadeNow))));
   }
 
   inn(i, s) {
     const w = SPRITES.inn.w * s * 0.9, h = SPRITES.inn.h * s * 0.9;
-    return image(art("inn")).absolute().left(i.x * s - w / 2).top(i.y * s - h).w(w).h(h);
+    return div().absolute().left(i.x * s - w / 2).top(i.y * s - h).w(w).h(h).child(still("inn", w, h));
   }
 
   // At night a window is lit for each guest, up to the three the caravanserai has.
@@ -661,8 +700,8 @@ export default class SilkRoad extends View {
     return glide(div().id(`pack-${a.address}-${j}-${zk}`).absolute().left(pos.x * s - w / 2).top(pos.y * s - h).w(w).h(h))
       .child(div().absolute().left(w * 0.12).top(h - 2 * s).w(w * 0.76).h(2.6 * s).rounded(99).bg("#1a0d0548"))
       .child(a.status === "working"
-        ? twoFrames(`${kind}-a${face}`, `${kind}-b${face}`, 520 + j * 30, w, h).loop("top", { from: 0, to: -0.6 * s, period: 260 + j * 20 })
-        : image(art(`${kind}-still${face}`)).w(w).h(h));
+        ? twoFrames(`${kind}-a${face}`, `${kind}-b${face}`, 520 + j * 30, w, h, true).loop("top", { from: 0, to: -0.6 * s, period: 260 + j * 20 })
+        : still(`${kind}-still${face}`, w, h));
   }
 
   tag(a, pos, s, zk, now, dark) {
@@ -736,7 +775,7 @@ export default class SilkRoad extends View {
       .child(div().absolute().left(w * 0.12).top(h - 2.4 * s).w(w * 0.76).h(3.2 * s).rounded(99).bg("#1a0d0550"))
       .child(div().absolute().left(w / 2 - 12 * s).top(h - 4.2 * s).w(24 * s).h(6.4 * s).rounded(99).border(2).border_color("#ffd76a")
         .loop("opacity", { from: 0.45, to: 1, period: 1200 }))
-      .child(twoFrames(`${kind}-a${face}`, `${kind}-b${face}`, 520, w, h).loop("top", { from: 0, to: -0.8 * s, period: 260 }));
+      .child(twoFrames(`${kind}-a${face}`, `${kind}-b${face}`, 520, w, h, true).loop("top", { from: 0, to: -0.8 * s, period: 260 }));
     const tag = fade(glide(v_flex().id(`famous-tag-${v.slot}-${zk}`).absolute().left(pos.x * s - 100).top(pos.y * s - h - 22).w(200).items_center()
       .opacity(seen)), TICK)
       .child(div().id("famous-name").h(18).px(7).flex().items_center().rounded(3).cursor_pointer().bg(on ? PARCH : "#4a3d1cf0").border(1).border_color(GOLD)
@@ -993,32 +1032,38 @@ export default class SilkRoad extends View {
   }
 
   // A place's card hangs by its name. A famous traveller's card keeps to a corner, since its subject will not stand still.
-  infoCard(c, v) {
-    const w = c.famous ? 380 : 320;
+  // `clear` is how far down the map the card must keep, under the road band's news of a famous traveller.
+  infoCard(c, v, clear = 4) {
+    const w = Math.min(c.famous ? 380 : 320, v.mapW - 16);
     const x = c.famous ? Math.max(8, v.mapW - w - 48) : Math.max(8, Math.min(v.mapW - w - 8, c.x * v.s - v.ox - w / 2));
     const labelTop = c.famous ? 0 : Math.max(2, c.y * v.s - c.lift) - v.oy;
-    const below = labelTop + 26 + 250 < v.mapH;
+    // A place's card hangs under its name, or over it when there is more room there; either way it never leaves the map.
+    const under = Math.max(clear, labelTop + 26), roomBelow = v.mapH - under - 8, roomAbove = labelTop - 4 - clear;
+    const below = c.famous || roomBelow >= 260 || roomBelow >= roomAbove;
+    const top = c.famous ? clear + 6 : below ? under : clear;
+    const room = c.famous ? v.mapH - clear - 16 : below ? roomBelow : roomAbove;
     const row = ([label, value]) => h_flex().gap(8).items_start()
       .child(div().w(70).flex_none().font_family(SERIF).italic().text_size(11.5).text_color(DIM).child(label))
-      .child(div().flex_1().font_family(SERIF).text_size(12.5).text_color(TEXT).child(value));
-    const card = v_flex().w(w).gap(6).p(12).rounded(4).border(2).border_color(c.famous ? GOLD : BRONZE).bg("#1c2132f2").shadow_lg()
-      .child(h_flex().items_center().gap(8)
-        .child(div().text_color(GOLD).text_size(c.famous ? 13 : 9).child(c.famous ? "★" : "◆"))
-        .child(div().font_family(SERIF).font_weight(700).text_size(18).text_color(GOLD).child(c.title))
-        .child(div().flex_1())
-        .when(!!c.badge, (el) => el.child(div().px(6).py(1).rounded(3).bg("#00000040").font_family(SERIF).text_size(11).text_color(DIM).child(c.badge))))
-      .child(div().font_family(SERIF).italic().text_size(12).text_color(DIM).child(c.sub))
-      .child(div().h(1).bg(BRONZE))
-      .child(div().font_family(SERIF).text_size(13).line_height(1.4).text_color(TEXT).child(c.text))
-      .children(c.rows.map(row))
-      .when(!!c.famous, (el) => el.child(h_flex().items_center().gap(8).mt(2)
+      .child(div().flex_1().min_w(0).font_family(SERIF).text_size(12.5).text_color(TEXT).child(value));
+    const card = v_flex().id("info-card").w(w).max_h(room).gap(6).p(12).rounded(4).border(2).border_color(c.famous ? GOLD : BRONZE).bg("#1c2132f2").shadow_lg()
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click(() => { this.pinnedAt = Date.now(); })
+      .child(h_flex().flex_none().items_start().gap(8)
+        .child(div().mt(c.famous ? 3 : 6).flex_none().text_color(GOLD).text_size(c.famous ? 13 : 9).child(c.famous ? "★" : "◆"))
+        .child(div().flex_1().min_w(0).font_family(SERIF).font_weight(700).text_size(18).text_color(GOLD).child(c.title))
+        .when(!!c.badge, (el) => el.child(div().flex_none().mt(2).px(6).py(1).rounded(3).bg("#00000040").font_family(SERIF).text_size(11).text_color(DIM).child(c.badge))))
+      .child(div().flex_none().font_family(SERIF).italic().text_size(12).text_color(DIM).child(c.sub))
+      .child(div().flex_none().h(1).bg(BRONZE))
+      .child(div().id("info-body").flex_shrink(1).min_h(0).overflow_y_scrollbar()
+        .child(v_flex().gap(6)
+          .child(div().font_family(SERIF).text_size(13).line_height(1.4).text_color(TEXT).child(c.text))
+          .children(c.rows.map(row))))
+      .when(!!c.famous, (el) => el.child(h_flex().flex_none().items_center().gap(8).mt(2)
         .child(button("tale-next", "Next tale  ›", (_e, cx) => { this.taleOf(c.famous, 1); this.pinnedAt = Date.now(); cx.notify(); }))
         .child(button("tale-ride", this.follow === "famous" ? "Riding along" : "Ride along", (_e, cx) => this.rideFamous(cx), this.follow === "famous"))
         .child(div().flex_1())
         .child(div().font_family(SERIF).italic().text_size(11.5).text_color(DIM).child(`Tale ${c.tale + 1} of ${c.famous.who.tales.length}`))));
-    return div().id("info-card").absolute().left(x).top(c.famous ? 10 : below ? labelTop + 26 : Math.max(4, labelTop - 256))
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click(() => { this.pinnedAt = Date.now(); }).child(card);
+    return v_flex().absolute().left(x).top(top).w(w).h(Math.max(0, room)).when(!below, (el) => el.justify_end()).child(card);
   }
 
   topBar(list, now, sk, share) {
@@ -1141,7 +1186,15 @@ export default class SilkRoad extends View {
         .child(v_flex().gap(8).p(8)
           .when(sorted.length === 0, (el) => el.child(div().font_family(SERIF).italic().text_size(12.5).text_color(DIM)
             .child("No travellers yet. Agents join the road when they report their status.")))
-          .children(blocks))).flex_1().min_h(0);
+          .children(blocks)), this.fold(title)).when(!this.folded.has(title), (el) => el.flex_1().min_h(0));
+  }
+
+  fold(title) {
+    return { open: !this.folded.has(title), toggle: (cx) => {
+      if (!this.folded.delete(title)) this.folded.add(title);
+      localStorage.setItem("folded", JSON.stringify([...this.folded]));
+      cx.notify();
+    } };
   }
 
   chronicle(list, now, max = 5) {
@@ -1154,12 +1207,12 @@ export default class SilkRoad extends View {
         .child(div().mt(4).child(dot(e.status === "famous" ? GOLD : e.status === "feast" ? FEAST : e.status === "trade" ? TRADE : STATE[e.status]?.color ?? DIM, 6)))
         .child(v_flex().flex_1().min_w(0)
           .child(div().font_family(SERIF).text_size(12).line_height(1.3).text_color(TEXT).child(e.text))
-          .child(div().font_family(SERIF).italic().text_size(10.5).text_color(DIM).child(`${clock(e.at)} · ${e.place}`))))));
+          .child(div().font_family(SERIF).italic().text_size(10.5).text_color(DIM).child(`${clock(e.at)} · ${e.place}`))))), this.fold("Chronicle"));
   }
 
   selectedCard(a, sorted, now, helpers) {
     if (!a) return panel("Selected traveller", "", div().p(12).font_family(SERIF).italic().text_size(12.5).text_color(DIM)
-      .child("Click a traveller on the map or in the list."));
+      .child("Click a traveller on the map or in the list."), this.fold("Selected traveller"));
     const kind = typeOf(a), spr = SPRITES[kind], st = STATE[a.status];
     const trip = this.trips[a.address], tale = story(a, trip, now);
     const kids = helpers.get(a.address) ?? 0;
@@ -1172,7 +1225,8 @@ export default class SilkRoad extends View {
     const fact = (label, value, w) => v_flex().min_w(0).when(!!w, (el) => el.w(w).flex_none()).when(!w, (el) => el.flex_1())
       .child(div().font_family(SERIF).italic().text_size(10.5).text_color(DIM).child(label))
       .child(div().truncate().font_family(SERIF).font_weight(700).text_size(12.5).text_color(TEXT).child(value));
-    return panel("Selected traveller", this.follow === a.address ? "camera follows" : "", v_flex().gap(8).p(10)
+    const folded = this.folded.has("Selected traveller");
+    return panel("Selected traveller", folded ? nameOf(a) : this.follow === a.address ? "followed" : "", v_flex().gap(8).p(10)
       .child(h_flex().gap(12).items_start()
         .child(div().w(72).h(80).flex_none().rounded(3).border(2).border_color(BRONZE).bg("#2a2015").flex().items_center().justify_center()
           .child(image(art(`${kind}-still`)).w((spr.w * 60) / spr.h).h(60)))
@@ -1198,19 +1252,19 @@ export default class SilkRoad extends View {
         .child(button("silk-go", "Go", () => this.open(a)))
         .child(button("silk-ride", this.follow === a.address ? "Following" : "Follow", (_e, cx) => this.ride(a.address, cx), this.follow === a.address))
         .child(button("silk-journal", "Journal", (_e, cx) => this.setJournal(a.address, cx), this.journal === a.address))
-        .child(button("silk-next", "Next  ›", (_e, cx) => this.select(next().address, cx)))));
+        .child(button("silk-next", "Next  ›", (_e, cx) => this.select(next().address, cx)))), this.fold("Selected traveller"));
   }
 
   // What a caravan carries from its trades, and the keepsakes travellers of history have given it.
   goods(trip) {
-    const kept = Object.entries(trip.keepsakes ?? {});
-    return h_flex().gap(8).items_center()
+    const kept = Object.entries(trip.keepsakes ?? {}), wide = kept.length > 5;
+    return (wide ? v_flex().gap(4) : h_flex().gap(8).items_center())
       .child(v_flex().flex_1().min_w(0)
         .child(div().font_family(SERIF).italic().text_size(10.5).text_color(DIM).child("Carrying"))
         .child(div().truncate().font_family(SERIF).font_weight(700).text_size(12).text_color(TEXT).child(trip.cargo?.join(", ") || "its own goods")))
-      .when(kept.length > 0, (el) => el.child(v_flex().flex_none().items_end()
+      .when(kept.length > 0, (el) => el.child(v_flex().flex_none().when(!wide, (x) => x.items_end())
         .child(div().font_family(SERIF).italic().text_size(10.5).text_color(DIM).child(`Keepsakes ${kept.length} of ${Object.keys(KEEPSAKES).length}`))
-        .child(h_flex().gap(2).children(kept.map(([key, k]) => div().id(`keep-${key}`)
+        .child(h_flex().flex_wrap().gap(2).children(kept.map(([key, k]) => div().id(`keep-${key}`)
           .tooltip(`${KEEPSAKES[key].gift}, from ${FAMOUS.find((f) => f.key === key)?.name}, near ${k.place}`)
           .child(image(`${ART}/keepsake-${key}.svg`).w(15).h(15)))))));
   }
@@ -1225,11 +1279,11 @@ export default class SilkRoad extends View {
       const text = said.get(a.address), pos = at.get(a.address);
       if (!text || !pos) continue;
       const h = SPRITES[typeOf(a)].h * s * 0.9, top = pos.y * s - h - 18 - (pos.lift ?? 0);
-      out.push(this.bubble(`say-${a.address}`, text, pos.x * s, top - 2, false));
+      out.push(this.bubble(`say-${a.address}`, text, pos.x * s, top - 2, false, pos.y * s + 2));
     }
     if (guest && said.has("famous")) {
       const h = SPRITES[this.visit.who.kind].h * s * 0.95;
-      out.push(this.bubble("say-famous", said.get("famous"), guest.pos.x * s, guest.pos.y * s - h - 24, true));
+      out.push(this.bubble("say-famous", said.get("famous"), guest.pos.x * s, guest.pos.y * s - h - 24, true, guest.pos.y * s + 2));
     }
     // The people of the road. A villager, herder, ferryman or innkeeper steps out to the roadside to speak.
     for (const [who, text] of said) {
@@ -1246,19 +1300,51 @@ export default class SilkRoad extends View {
         const look = `folk-${hash(who) % 3}`, w = SPRITES[look].w * s * 0.8;
         tall = SPRITES[look].h * 0.8;
         out.push(div().absolute().left(x * s - w / 2).top((y - tall) * s)
-          .child(twoFrames(`${look}-a`, `${look}-b`, 700, w, tall * s)));
+          .child(twoFrames(`${look}-a`, `${look}-b`, 700, w, tall * s, true)));
       }
-      out.push(this.bubble(`say-${who}`, text, x * s, (y - tall) * s - 4, false));
+      out.push(this.bubble(`say-${who}`, text, x * s, (y - tall) * s - 4, false, y * s + 2));
     }
     return out;
   }
 
-  // A line spoken on the road, in a parchment bubble with its bottom at y. A traveller of history speaks on gold.
-  bubble(id, text, x, y, gold) {
-    return div().id(id).absolute().left(x - 110).top(y - 90).w(220).h(90).flex().flex_col().justify_end().items_center()
-      .child(div().max_w(210).px(14).py(5).rounded(99).text_center().border(1).border_color(gold ? GOLD : BRONZE).bg(gold ? "#fff0c4" : PARCH).shadow_lg()
-        .font_family(SERIF).italic().text_size(11.5).line_height(1.25).text_color(INK).child(text))
-      .child(div().mt(-5).text_size(11).text_color(gold ? "#fff0c4" : PARCH).child("▼"));
+  // A line spoken on the road, in an oval bubble whose tail ends at y, or rises from `feet` when there is no room above.
+  // Border, fill and shadow are the same oval in three colours, and the fill's tail is drawn last, over the border where they
+  // join. The oval is sized to the text as last measured; until then, to a guess.
+  bubble(id, text, x, y, gold, feet) {
+    const v = this.view, fill = gold ? "#fff0c4" : PARCH, edge = gold ? GOLD : BRONZE;
+    const seen = this.said.get(text);
+    const tw = seen?.w ?? Math.min(150, text.length * 5.6), th = seen?.h ?? Math.ceil((text.length * 5.6) / 150) * 14.4;
+    // Room for the text's corners inside the curve.
+    const W = Math.max(tw + 36, tw * 1.3), H = Math.max(th + 18, th * 1.7), BW = W + 3, BH = H + 3;
+    const ratio = Math.max(15, Math.min(90, Math.round((W / H) * 10)));
+    const TW = 15, TH = (TW * 22) / 24, SINK = 4;
+    const mid = Math.max(v.ox + BW / 2 + 4, Math.min(v.ox + v.mapW - BW / 2 - 4, x));
+    const tip = Math.max(-W * 0.28, Math.min(W * 0.28, x - mid));
+    // The tail's foot sits a little inside the curve, which rises away from the middle.
+    const base = tip + TW / 4, rise = (H / 2) * (1 - Math.sqrt(Math.max(0, 1 - (base / (W / 2)) ** 2)));
+    const under = y - (TH - rise - SINK) - BH < v.oy + 4;
+    const top = under ? feet + 2 + TH - rise - SINK : y - TH - BH + 1.5 + rise + SINK;
+    const oval = (color, left, top2, w, h) => svg(`${ART}/oval-${ratio}.svg`).absolute().left(left).top(top2).w(w).h(h).text_color(color);
+    const tailAt = BW / 2 + tip - TW / 4;
+    const tail = (color, grow) => svg(`${ART}/tail-${under ? "up" : "down"}.svg`).absolute().left(tailAt - grow).w(TW + 2 * grow).h(TH + grow * 1.1)
+      .top(under ? 1.5 + rise + SINK - TH - grow * 1.1 : 1.5 + H - rise - SINK).text_color(color);
+    return div().id(id).absolute().left(mid - BW / 2).top(top).w(BW).h(BH)
+      .child(oval("#00000040", 0, 3, BW, BH))
+      .child(oval(edge, 0, 0, BW, BH))
+      .child(tail(edge, 1.5))
+      .child(oval(fill, 1.5, 1.5, W, H))
+      .child(tail(fill, 0))
+      .child(div().id(`${id}-text`).absolute().left(1.5 + (W - tw) / 2).top(1.5 + (H - th) / 2).max_w(150).text_center()
+        .font_family(SERIF).italic().text_size(11.5).line_height(1.25).text_color(INK)
+        .on_size_change((size, cx) => {
+          const zz = Number(settings().zoom) || 1, m = { w: size.width / zz, h: size.height / zz };
+          const was = this.said.get(text);
+          if (was && Math.abs(was.w - m.w) < 0.5 && Math.abs(was.h - m.h) < 0.5) return;
+          if (this.said.size > 200) this.said.clear();
+          this.said.set(text, m);
+          cx.notify();
+        })
+        .child(text));
   }
 
   // The whole road in cross-section, with every traveller on it at the height they have climbed to.
@@ -1315,6 +1401,7 @@ export default class SilkRoad extends View {
     const { trips, events, fog, alerts } = advance(this, list, now);
     Object.assign(this, { trips, events, fog });
     this.talks = meetings(this, list, now, screenOf);
+    listen(events, now);
     // Laid into a layout there is no status bar to raise the alarms, so the band does.
     if (band) warn(alerts);
     herald(this, now);
@@ -1346,6 +1433,7 @@ export default class SilkRoad extends View {
     setAgentOrder(sorted.map((a) => a.address));
     const chosen = sorted.find((a) => a.address === this.selected) ?? sorted[0];
     if (chosen) this.selected = chosen.address;
+    air(this.whereAbout(chosen, now), now);
     if (this.role === "caravanserai") {
       return v_flex().id("silk-root").size_full().bg(BACK).p(10).gap(10)
         .child(this.caravans(sorted, helpers, now, "Caravanserai", kin))
@@ -1358,6 +1446,7 @@ export default class SilkRoad extends View {
       this.cut++;
     }
     const sk = sky(now, this.mode);
+    shadeNow = sk.night * (0.8 - 0.1 * sk.moonlight) * 0.6;
     const dark = sk.night > 0.5;
     const season = seasonOn(today(now));
 
@@ -1437,9 +1526,9 @@ export default class SilkRoad extends View {
         .child(image(`${ART}/atmosphere.svg`).absolute().top(0).left(0).w(wW).h(wH))
         .child(fx.shadows))
       .children(this.measured ? this.life(now, s, zk, season) : [])
-      .children(bodies)
       .children(fx.over)
       .children(this.nightfall(sk, s, wW, wH, season.from === "summer" || season.to === "summer"))
+      .children(bodies)
       .children(party.glow)
       .children(this.measured ? this.fogTiles(now, s, held) : [])
       .children(party.sky)
@@ -1542,18 +1631,26 @@ export default class SilkRoad extends View {
       .child(v_flex().absolute().left(mapW - 38).top(10).gap(4)
         .child(mapButton("zoom-in", "+", "Zoom in  (scroll, or +)", (_e, cx) => this.zoomBy(1, null, cx)))
         .child(mapButton("zoom-out", "−", "Zoom out  (scroll, or -)", (_e, cx) => this.zoomBy(-1, null, cx)))
-        .when(z > 1, (el) => el.child(mapButton("zoom-all", "◇", "Show the whole road  (0)", (_e, cx) => this.zoomBy(-ZOOMS.length, null, cx)))))
-      .when(z > 1, (el) => el.child(div().absolute().left(band ? 84 : 10).top(10).px(8).py(2).rounded(3).bg("#1c2132e0").border(1).border_color(BRONZE)
+        .when(z > 1, (el) => el.child(mapButton("zoom-all", "◇", "Show the whole road  (0)", (_e, cx) => this.zoomBy(-ZOOMS.length, null, cx))))
+        .child(div().h(4))
+        .child(mapButton("sound", div().text_color(sound().on ? GOLD : "#5c6378").child("♪"),
+          sound().on ? "Sounds on: a bell, a fire, a breaking wheel as things happen. Click to mute  (s)" : "Sounds off. Click to hear the road  (s)",
+          (_e, cx) => { toggleSound(); cx.notify(); }))
+        .child(mapButton("ambience", div().text_color(sound().ambience && sound().on ? GOLD : "#5c6378").child("≋"),
+          sound().ambience ? "Ambience on: every few minutes, wind, water, a town or the night where your caravan is. Click to stop  (a)"
+            : "Ambience off. Click to hear, every few minutes, the place your caravan is in  (a)",
+          (_e, cx) => { toggleAmbience(this.whereAbout(chosen, Date.now())); cx.notify(); })))
+      .when(z > 1, (el) => el.child(div().absolute().left(band ? 84 : 10).top(10).max_w(mapW - (band ? 84 : 10) - 56).truncate().px(8).py(2).rounded(3).bg("#1c2132e0").border(1).border_color(BRONZE)
         .font_family(SERIF).italic().text_size(11).text_color(DIM)
         .child(this.follow === "famous" && visit ? `Riding with ${visit.who.name}. Drag to look around.`
           : this.follow && chosen ? `Riding with ${nameOf(chosen)}. Drag to look around.` : "Drag to move. Double-click a traveller to ride along.")))
-      .child(h_flex().absolute().left(10).top(mapH - 36).gap(6)
-        .when(band, (el) => el.child(div().id("lodge-toggle").px(9).py(3).rounded(3).border(1).border_color(BRONZE).bg("#1c2132e6")
+      .child(h_flex().absolute().left(10).top(mapH - 36).max_w(mapW - 100).gap(6)
+        .when(band, (el) => el.child(div().id("lodge-toggle").flex_none().px(9).py(3).rounded(3).border(1).border_color(BRONZE).bg("#1c2132e6")
           .cursor_pointer().font_family(SERIF).font_weight(700).text_size(11.5).text_color(GOLD).hover((el) => el.bg("#323a56"))
           .tooltip("Show or hide the caravanserai  (⌘B)")
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click(() => run("layout.toggle", { id: "sidebar" })).child("☰ Caravanserai")))
-        .child(div().id("fog-toggle").px(9).py(3).rounded(3).border(1).border_color(BRONZE).bg("#1c2132e6").cursor_pointer()
+        .child(div().id("fog-toggle").min_w(0).truncate().px(9).py(3).rounded(3).border(1).border_color(BRONZE).bg("#1c2132e6").cursor_pointer()
         .font_family(SERIF).font_weight(700).text_size(11.5).text_color(GOLD).hover((el) => el.bg("#323a56"))
         .tooltip("The map shows only where your caravans have passed in the last two days. The rest lies in the dark.  (m)")
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -1561,7 +1658,7 @@ export default class SilkRoad extends View {
         .child(this.whole ? "Whole map shown · press M to show only what is charted" : `${Math.round(share * 100)}% charted · press M to show the whole map`)))
       .when(!!scribe, (el) => el.child(this.journalSheet(scribe, now, mapH)))
       .on_click((_e, cx) => { if (this.pin && Date.now() - this.pinnedAt > 80) { this.pin = null; cx.notify(); } })
-      .when(!!card, (el) => el.child(this.infoCard(card, v)));
+      .when(!!card, (el) => el.child(this.infoCard(card, v, band && !!visit ? 40 : 4)));
 
     const measure = (size, cx) => {
       const zz = Number(settings().zoom) || 1;

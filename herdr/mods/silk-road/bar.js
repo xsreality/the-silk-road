@@ -4,6 +4,7 @@ import { h_flex } from "gpui-base";
 import { agents, theme, run, notify, window, terminalRows } from "herdr";
 import { advance, nameOf, stopAt, troubleOf, duration, groundY, km, mapIsOpen } from "./journey.js";
 import { meetings } from "./encounters.js";
+import { listen } from "./sounds.js";
 import { visitAt, nextVisitIn, herald } from "./famous.js";
 import { heraldFeasts } from "./festivals.js";
 import { placeName, feastNews } from "./fete.js";
@@ -40,8 +41,9 @@ function announce(view, alerts, now) {
 
 export function renderBar(view) {
   const now = Date.now(), t = theme(), list = agents();
-  const { trips, alerts } = advance(view, list, now);
+  const { trips, events, alerts } = advance(view, list, now);
   meetings(view, list, now, screenOf);
+  listen(events, now);
   announce(view, alerts, now);
   const visit = visitAt(now), feast = feastNews(now);
   const glide = (el) => el.transition("left", { duration: BEAT, easing: "linear" }).transition("top", { duration: BEAT, easing: "linear" });

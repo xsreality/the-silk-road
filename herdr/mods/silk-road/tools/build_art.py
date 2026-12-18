@@ -8,6 +8,7 @@ import functools
 import json
 import math
 import random
+import re
 import struct
 import zlib
 from concurrent.futures import ProcessPoolExecutor
@@ -1684,6 +1685,40 @@ def profile(d):
     return elev
 
 
+# Caravans stand above the night's lamplight, so they carry their own dark: a silhouette the map tints and fades.
+SHADED = re.compile(r"^(camel|horse|monk|packcamel|packhorse|hero-camel|hero-horse|folk-\d|tent|bales|inn)(-[ab]|-still)?(-r)?$")
+
+
+def mask(rows):
+    """A sprite's outline as one path, for the app to fill with a colour."""
+    h, w, runs = len(rows), len(rows[0]), []
+    for y, row in enumerate(rows):
+        x = 0
+        while x < w:
+            if row[x][3] < 128:
+                x += 1
+                continue
+            x0 = x
+            while x < w and row[x][3] >= 128:
+                x += 1
+            runs.append(f"M{x0} {y}h{x - x0}v1h{x0 - x}z")
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w * 2}" height="{h * 2}" '
+            f'shape-rendering="crispEdges"><path d="{"".join(runs)}"/></svg>')
+
+
+def speech(art):
+    """A speech bubble's oval and its tail, as shapes the app stretches and colours: border, fill and shadow alike."""
+    # The app keeps a shape's proportions, so there is an oval for every width-to-height ratio from 1.5 to 9, in tenths.
+    for k in range(15, 91):
+        w = k * 10
+        (art / f"oval-{k}.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} 100">'
+                                           f'<ellipse cx="{w / 2:g}" cy="50" rx="{w / 2:g}" ry="50"/></svg>')
+    tail = "M0 0 C5 3 8 9 6 22 C12 13 17 6 24 0 Z"
+    (art / "tail-down.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 22"><path d="{tail}"/></svg>')
+    (art / "tail-up.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 22">'
+                                     f'<path transform="matrix(1 0 0 -1 0 22)" d="{tail}"/></svg>')
+
+
 def effects(art):
     """The things that move over the map: clouds and their shadows, birds, smoke, sparkles, and the light."""
     ring = Canvas(14, 6)
@@ -2156,6 +2191,7 @@ def main():
     for name, turn in zip(("wheel-a", "wheel-b"), extras.pop("turns")):
         write_rgba(art / f"{name}.png", turn, 2)
     effects(art)
+    speech(art)
     keepsakes(art)
     festive(art)
     elev = profile(d)
@@ -2166,6 +2202,8 @@ def main():
     def save(name, rows, size, key=None):
         """Writes a modelled sprite. Its size on the map is in map pixels for each pixel of the picture."""
         write_rgba(art / f"{name}.png", rows, 2)
+        if SHADED.match(name):
+            (art / f"mask-{name}.svg").write_text(mask(rows))
         if key:
             sprites[key] = {"w": round(len(rows[0]) * size, 1), "h": round(len(rows) * size, 1)}
 
