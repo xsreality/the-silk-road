@@ -16,12 +16,17 @@ export function initBar(view, cx) {
 }
 
 // Toasts are raised here, not from the map: the bar is always there, and the map says these things itself while it is open.
-function announce(view, alerts, now) {
+export function warn(alerts) {
   if (!window()?.visible) return;
   for (const al of alerts) {
     notify({ title: `${al.name} has waited ${duration(al.waited)}`, body: `A ${al.storm} is closing in near ${al.near}. It still needs your word.`,
       level: "warning", action: { name: "pane.focus", args: { pane: al.agent.pane } } });
   }
+}
+
+function announce(view, alerts, now) {
+  if (!window()?.visible) return;
+  warn(alerts);
   const v = herald(view, now);
   if (v && !mapIsOpen(now)) {
     notify({ title: `${v.who.name} is on the Silk Road`, timeout: 15000, body: `Click to hear the tale · ${v.who.role}`,

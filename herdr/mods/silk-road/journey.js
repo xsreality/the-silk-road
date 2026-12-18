@@ -35,7 +35,8 @@ export function nameOf(a) {
   const live = clean(a.title);
   const telling = live && live !== a.address && live !== a.program?.name && live.toLowerCase() !== a.program?.key && !/^[~/]/.test(live);
   if (telling) return live;
-  return /^\d+$/.test(a.tab_name) ? a.program?.name || a.address : a.tab_name;
+  // A helper outside any tab has no tab name.
+  return a.tab_name && !/^\d+$/.test(a.tab_name) ? a.tab_name : a.program?.name || a.address;
 }
 
 // The town whose caravanserai takes in a caravan stopped at d, if one is near enough.

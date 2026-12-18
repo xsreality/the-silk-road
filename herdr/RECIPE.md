@@ -1,6 +1,9 @@
 # The Silk Road
 
-Your agents travel the Silk Road, from Chang'an to Constantinople. Each agent is a caravan on a pixel-art map. It moves west while the agent works, makes camp when it is done, and halts with a broken wheel when it needs you. The map stays dark until your caravans travel through it. Every 40 minutes a traveller from history, such as Marco Polo or Xuanzang, rides part of the road and tells their story. Open it with `cmd-shift-a` or "The Silk Road" in the command palette. Put it in a layout block and it becomes a small road in the status bar.
+Your agents travel the Silk Road, from Chang'an to Constantinople. Each agent is a caravan on a pixel-art map. It moves west while the agent works, makes camp when it is done, and halts with a broken wheel when it needs you. The map stays dark until your caravans travel through it. Every 40 minutes a traveller from history, such as Marco Polo or Xuanzang, rides part of the road and tells their story. There are two ways to use it:
+
+- **As a mod in your own layout.** Open the map with `cmd-shift-a` or "The Silk Road" in the command palette. Put it in a status-bar block and it becomes a small road.
+- **As the layout "The Silk Road".** The map runs as a wide band across the top of the window. A sidebar called the caravanserai lists your caravans, and your terminals sit beside it.
 
 ![The Silk Road](preview.png)
 
@@ -27,6 +30,18 @@ The map opens as a dialog that fills 94% × 92% of the window. The background is
    - zoom buttons (+ − ◇) at the top right, a compass at the bottom right, and a fog toggle at the bottom left ("17% charted · press M to show the whole map").
 4. **Road profile** under the map. This is the whole road as a mountain cross-section, as wide as the map. It shows the 2,000 m and 4,000 m lines, each landmark with a tick and a name (labels alternate above and below), "Khunjerab Pass, 4,660 m", a gold line for how far the selected caravan has travelled on this crossing, a pin for each agent at its height, and a ★ for the famous traveller.
 
+### The layout "The Silk Road"
+
+![The Silk Road layout](layouts/silk-road.png)
+
+The layout uses the theme `silk-road`: a navy background (`#161a28`), parchment text (`#ece0c4`), a gold accent and cursor (`#e2bf6a`), and a dark brown frame (`#120f0d`). There is no title bar; the window buttons sit at 12, 16. Dividers are 1px bronze (`#8a6a32`), and they turn gold on hover. From top to bottom:
+
+1. **The road** (weight 2, at least 160px). This is only the map, filling the whole width. It is zoomed in so that it covers the band, and you drag it to see the rest. At the top centre is the famous traveller's plate, when one is riding. At the bottom left are **☰ Caravanserai** and the fog toggle.
+2. **The camp** (weight 3, at least 200px), a row:
+   - **Caravanserai** (300px, from 240 to 480px, id `sidebar`). It has the same three panels as the map's left column. The first is called "Caravanserai" and the chronicle shows 3 lines. Under each agent is its pack train: one line per helper, indented by depth, with "└", a small pack animal, the helper's name and a status dot.
+   - **Work**: Herdr's `tabs` bar (42px), then the active tab's panes, each with a 30px `pane` header, a 1px border, a gold focus border and 6px corners. A hidden 368px panel on the right stacks Herdr's `files` and `changes`.
+3. **Status row** (28px): Herdr's `workspace-status`, then the Silk Road road strip (600px).
+
 **In the status bar** (when the mod sits in a layout block): on the right is a 340 × 16 road profile with a dot for each agent. On the left of it is one line of text. It shows the famous traveller when one is riding ("★ Marco Polo · near Peshawar"). Otherwise it shows the agent that has been blocked the longest ("api has waited 14m"). Otherwise it says "Next famous traveller in 12m".
 
 ## How it behaves
@@ -47,6 +62,7 @@ The map opens as a dialog that fills 94% × 92% of the window. The background is
 - **Keys** (the map takes focus when it opens): `esc` closes, `↑ ↓ ← →` change the selection, `enter` goes to the agent, `f` follows it, `j` opens its journal, `m` switches the fog, `t` cycles the sky, `+ − 0` zoom.
 - **Journal.** A parchment sheet over the map. It shows distance travelled, crossings, time on the road, and time spent waiting for you. Under that is a log grouped by day: "Passed Dunhuang", "Crossed the Khunjerab Pass at 4,660 m", "Took a room at the caravanserai in Merv, the work done".
 - **Ordering.** Agents are sorted blocked, then working, then done, then idle, and then by how far west they are. The mod also sets Herdr's own agent order to match.
+- **In the layout.** The road band, the caravanserai and the map dialog share who is selected, who is followed and whose journal is open. A click in one shows in the others. Clicking a helper line goes to it if it is an agent, or opens a peek of its terminal if it is not. A helper that is also an agent is listed under its leader, not on its own row. Following a traveller in the band zooms in one step, not two, because the band is already zoomed. **☰ Caravanserai** and `cmd-b` show or hide the sidebar. In this layout the road band also raises the "has waited" warnings. Each warning comes once, from whichever copy notices it first.
 - Everything that moves glides between 4-second ticks. Nothing is redrawn while the window is hidden.
 
 ## Built from
@@ -54,7 +70,20 @@ The map opens as a dialog that fills 94% × 92% of the window. The background is
 - `mods/silk-road/`:
   - `mod.json`: `place: "none"`, an overlay `{ kind: "dialog", width: 0.94, height: 0.92 }`, and a palette entry for `mod.open {name: "silk-road"}`.
   - `keys.json`: `"cmd-shift-a": "mod.open:silk-road"`.
-- `main.js`: the view (`SilkRoad`). If `props().overlay` is set, it is the map. If not, it is the status bar. A bar that is given more than 120px of height turns into the map.
+- `layouts/silk-road.json`: the layout. Root `column`, `title: "The Silk Road"`, `preview: "layouts/silk-road.png"`, `theme: "silk-road"`, `titlebar: "none"`, `traffic_lights: [12, 16]`, `background: "chrome"`, `terminal_padding: [10, 12]`.
+  - `upper` column (gap 6):
+    - `road`: block `{ mod: "silk-road", props: { role: "map" } }`;
+    - `camp` row:
+      - `sidebar`: block `{ mod: "silk-road", props: { role: "caravanserai" } }`;
+      - `work` column: `tabs` block (`window_drag`), then a `work-body` row with the `main` block (`tab: "active"`, with a `pane` header) and a hidden `panel` stack of `files` and `changes`.
+  - `status-row` (28px, not resizable): `status` (`workspace-status`) and `silk-road` (the mod with no props: the status-bar road).
+- `themes/silk-road.json`: the layout's own theme. Because it has the same name as the layout, Settings offers it only there.
+- The shipped mods it uses: `tabs`, `pane`, `files`, `changes`, `workspace-status`.
+- `main.js`: the view (`SilkRoad`).
+  - With `props().role` set to `"map"`, it draws only the map, filling its block.
+  - With `"caravanserai"`, it draws only the three panels.
+  - With `props().overlay` set, it is the full map dialog.
+  - Otherwise it is the status-bar road. A bar that is given more than 120px of height turns into the map.
 - `bar.js`: the status-bar road and its toasts. Toasts come only from the bar, because the bar is always there.
 - `localStorage` keys: `road` (journeys), `view` (zoom, spot, selection, follow), `told` (which tale each traveller told last), `met`, `banners`, `whole`.
 - `journey.js`: the shared bookkeeping (trips, chronicle, fog, waiting time, which famous visit was announced). It keeps one module-level record for all copies of the mod and saves it to `localStorage` under `"road"`. At start, the newest saved record wins.
@@ -66,7 +95,7 @@ The map opens as a dialog that fills 94% × 92% of the window. The background is
   - `landmarks.py` holds the 18 landmark models, with tables to scale and nudge them. Run it on its own for a preview.
   - `props.py` holds trees, rocks, houses in five styles, the Great Wall, tents, the caravanserai, and the animals and people.
   - `build_art.py` lays out the map (the dunes are still drawn flat) and writes everything.
-- `herdr` functions it uses: `agents()`, `terminals()` (a live terminal with a `parent` counts as a helper), `run("pane.focus")`, `run("mod.open")`, `notify()`, `closeOverlay()`, `setAgentOrder()`, `settings().zoom`, `theme()`, `window().visible`, `checking()`, `localStorage`. It uses no network, runs no programs, and reads no files outside its folder.
+- `herdr` functions it uses: `agents()`, `terminals()` (a live terminal with a `parent` counts as a helper), `run("pane.focus")`, `run("mod.open")`, `run("terminal.peek")`, `run("layout.toggle", {id: "sidebar"})`, `setShared("silk-road.pick")`, `notify()`, `closeOverlay()`, `setAgentOrder()`, `settings().zoom`, `theme()`, `window().visible`, `checking()`, `localStorage`. It uses no network, runs no programs, and reads no files outside its folder.
 
 ## Watch out
 
@@ -77,6 +106,9 @@ The map opens as a dialog that fills 94% × 92% of the window. The background is
 - Don't restore a followed traveller before the first measure. Until the size is known, the traveller may not be placed yet, and the follow would be dropped.
 - Divide pointer positions by `settings().zoom`, or zooming and dragging drift at any app zoom other than 1.
 - Element ids include the zoom level and a "cut" counter. A zoom or a jump then makes new elements instead of gliding the old ones across the map.
+- The selection, the follow and the open journal live in one module-level object (`pick`), so every copy of the mod agrees. A change also bumps the shared key `silk-road.pick`, so the other copies redraw.
+- An agent can have no tab name, for example a helper on another machine. `nameOf` then falls back to the program name or the address. If it returns nothing, drawing breaks.
+- The sidebar block must have the id `sidebar`. Herdr's stock `cmd-b` (`layout.toggle:sidebar`) and the **☰ Caravanserai** button both toggle that id.
 - `setAgentOrder` changes the order Herdr uses for `cmd-]` / `cmd-[` while the map is open.
 - The fog clears only where agents have worked. A new install starts dark except around Chang'an.
 - The map needs about 1000 × 700 px to read well. The layout has a 300px minimum for the map width and 260px for the height.
@@ -94,4 +126,7 @@ The map opens as a dialog that fills 94% × 92% of the window. The background is
 - After you zoom in, pan and close the map, it reopens at the same zoom and spot.
 - `python3 tools/build_art.py` gives the same `art/` and `scene.js`, byte for byte.
 - Double-clicking a caravan zooms in and follows it. **Go** focuses that agent's pane.
+- `layout.switch {name: "silk-road"}` shows the road band on top, the caravanserai under it on the left, and your terminals beside it. `cmd-b` hides and shows the caravanserai.
+- Selecting a caravan in the caravanserai selects it on the road band too. A helper is listed under its leader, and clicking the line goes to it or peeks at it.
+- In the layout, an agent blocked for 30 minutes raises a warning toast.
 - Put in a status-bar block 600px wide and 28px high, it shows the road strip with one dot per agent. Clicking it opens the map.

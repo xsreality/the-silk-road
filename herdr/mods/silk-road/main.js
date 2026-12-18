@@ -1,12 +1,12 @@
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, run, props, closeOverlay, setAgentOrder, settings, window, checking } from "herdr";
+import { agents, terminals, run, props, closeOverlay, setAgentOrder, settings, window, checking, setShared } from "herdr";
 import { WORLD, TOTAL_KM, LANDMARKS, SPRITES, ROAD, SPARKLES, SMOKE, SITES, WHEEL, FLAGS, VILLAGES, FIREFLIES, ROAD_PX, SEA, PROFILE,
   FOG } from "./scene.js";
 import { advance, thousands, km, clock, metres, camped, fresh, duration, nameOf, stopAt, riseOf, groundY, PEAK, troubleOf, stormAt,
   charted, chartedShare, mapDraws, lodging } from "./journey.js";
 import { visitAt, nextVisitIn, herald } from "./famous.js";
-import { initBar, renderBar } from "./bar.js";
+import { initBar, renderBar, warn } from "./bar.js";
 
 const ART = "mods/silk-road/art";
 const SERIF = "Palatino";
@@ -193,6 +193,11 @@ const BANNERS = ["#c8452e", "#2f6fb5", "#3f8f4f", "#d9a336", "#8a4fb0", "#d9712b
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
+// Who is selected, followed and read about is one choice for every copy, so the sidebar and the map agree.
+const pick = { selected: null, follow: null, journal: null };
+let pokes = 0;
+const poke = () => setShared("silk-road.pick", ++pokes);
+
 function typeOf(a) {
   let h = 0;
   for (const ch of a.address) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
@@ -292,7 +297,9 @@ function button(id, label, onClick, on = false) {
 export default class SilkRoad extends View {
   init(_props, cx) {
     // Laid into a layout this mod is the road in the status bar. Opened as an overlay, or given room, it is the map.
-    this.bar = !props()?.overlay && !checking();
+    const role = props()?.role;
+    this.role = role === "map" || role === "caravanserai" ? role : null;
+    this.bar = !props()?.overlay && !this.role && !checking();
     this.size = { width: 1300, height: 1000 };
     this.measured = false;
     this.look = { x: 0, y: 0 };
@@ -300,10 +307,8 @@ export default class SilkRoad extends View {
     this.pin = null;
     this.pinnedAt = 0;
     this.hover = null;
-    this.selected = null;
     this.zoom = 1;
     this.cam = { x: WORLD.w / 2, y: WORLD.h / 2 };
-    this.follow = null;
     this.cut = 0;
     this.drag = null;
     this.wheel = 0;
@@ -315,7 +320,6 @@ export default class SilkRoad extends View {
     this.fog = {};
     this.fogShown = new Set();
     this.whole = localStorage.getItem("whole") === "1";
-    this.journal = null;
     this.visit = null;
     try { this.bannerOf = JSON.parse(localStorage.getItem("banners") ?? "{}") ?? {}; } catch { this.bannerOf = {}; }
     try { this.told = JSON.parse(localStorage.getItem("told") ?? "{}") ?? {}; } catch { this.told = {}; }
@@ -325,8 +329,10 @@ export default class SilkRoad extends View {
       if (kept && ZOOMS.includes(kept.zoom)) {
         this.zoom = kept.zoom;
         if (kept.cam) this.cam = kept.cam;
-        this.follow = kept.follow ?? null;
-        this.selected = kept.selected ?? null;
+        if (pick.selected == null) {
+          this.follow = kept.follow ?? null;
+          this.selected = kept.selected ?? null;
+        }
         this.kept = JSON.stringify(kept);
       }
     } catch { /* a view that cannot be read is not restored */ }
@@ -335,14 +341,34 @@ export default class SilkRoad extends View {
     else this.unroll(cx);
   }
 
-  // Starts the map: its clock, the keyboard, and a famous traveller's card if one is passing ungreeted.
+  get selected() { return pick.selected; }
+  set selected(v) { pick.selected = v; }
+  get follow() { return pick.follow; }
+  set follow(v) { pick.follow = v; }
+  get journal() { return pick.journal; }
+  set journal(v) { pick.journal = v; }
+
+  // Starts the map: its clock, and as a dialog the keyboard and a famous traveller's card if one is passing ungreeted.
   unroll(cx) {
     this.bar = false;
-    const visit = visitAt(Date.now());
-    if (visit && localStorage.getItem("met") !== String(visit.slot)) this.meet(visit);
     cx.timer.every(TICK, (cx) => { if (window()?.visible) cx.notify(); });
-    cx.timer.after(250, () => this.keys.focus());
+    if (!this.role) {
+      const visit = visitAt(Date.now());
+      if (visit && localStorage.getItem("met") !== String(visit.slot)) this.meet(visit);
+      cx.timer.after(250, () => this.keys.focus());
+    }
     cx.notify();
+  }
+
+  setJournal(address, cx) {
+    this.journal = this.journal === address ? null : address;
+    poke();
+    cx.notify();
+  }
+
+  // Close-up zoom for riding along: the band is already zoomed in to fill its width.
+  closeUp() {
+    return this.role === "map" ? ZOOMS[1] : ZOOMS[2];
   }
 
   // Opens a famous traveller's card and remembers that this visit has been greeted.
@@ -371,9 +397,10 @@ export default class SilkRoad extends View {
 
   rideFamous(cx) {
     this.follow = this.follow === "famous" ? null : "famous";
-    if (this.follow && this.zoom < ZOOMS[2]) this.zoom = ZOOMS[2];
+    if (this.follow && this.zoom < this.closeUp()) this.zoom = this.closeUp();
     this.cut++;
     this.pinnedAt = Date.now();
+    poke();
     cx.notify();
   }
 
@@ -453,6 +480,7 @@ export default class SilkRoad extends View {
   select(address, cx) {
     this.selected = address;
     if (this.follow) this.follow = address;
+    poke();
     cx.notify();
   }
 
@@ -460,8 +488,9 @@ export default class SilkRoad extends View {
   ride(address, cx) {
     this.selected = address;
     this.follow = this.follow === address ? null : address;
-    if (this.follow && this.zoom < ZOOMS[2]) this.zoom = ZOOMS[2];
+    if (this.follow && this.zoom < this.closeUp()) this.zoom = this.closeUp();
     this.cut++;
+    poke();
     cx.notify();
   }
 
@@ -471,9 +500,10 @@ export default class SilkRoad extends View {
     const to = ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.indexOf(this.zoom) + step))];
     if (!v || to === this.zoom) return;
     const mx = at?.x ?? v.mapW / 2, my = at?.y ?? v.mapH / 2;
-    const wx = (v.ox + mx) / v.s, wy = (v.oy + my) / v.s, s2 = (v.mapW / WORLD.w) * to;
+    const wx = (v.ox + mx) / v.s, wy = (v.oy + my) / v.s, s2 = v.base * to;
     this.cam = { x: (wx * s2 - mx + v.mapW / 2) / s2, y: (wy * s2 - my + v.mapH / 2) / s2 };
     this.zoom = to;
+    if (this.follow) poke();
     this.follow = null;
     this.cut++;
     cx.notify();
@@ -489,7 +519,7 @@ export default class SilkRoad extends View {
     else if (k === "0") this.zoomBy(-ZOOMS.length, null, cx);
     else if (k === "f" && sorted[i]) this.ride(sorted[i].address, cx);
     else if (k === "m") this.toggleWhole(cx);
-    else if (k === "j" && sorted[i]) { this.journal = this.journal === sorted[i].address ? null : sorted[i].address; cx.notify(); }
+    else if (k === "j" && sorted[i]) this.setJournal(sorted[i].address, cx);
     else if (k === "t") { this.mode = MODES[(MODES.indexOf(this.mode) + 1) % MODES.length]; cx.notify(); }
     else if (k === "down" || k === "right") step(1);
     else if (k === "up" || k === "left") step(-1);
@@ -753,7 +783,7 @@ export default class SilkRoad extends View {
           .child(div().truncate().font_family(SERIF).font_weight(700).text_size(17).text_color(INK).child(nameOf(a))))
         .child(div().id("journal-close").w(24).h(24).flex().items_center().justify_center().rounded(3).border(1).border_color(BRONZE).cursor_pointer()
           .font_family(SERIF).font_weight(700).text_size(15).text_color(INK).hover((el) => el.bg("#d9c38e"))
-          .on_click((_e, cx) => { this.journal = null; cx.notify(); }).child("×")))
+          .on_click((_e, cx) => this.setJournal(this.journal, cx)).child("×")))
       .child(h_flex().flex_none().gap(8).px(12).py(8).border_b(1).border_color("#8a6a3288")
         .child(stat("Travelled", km(t.u ?? 0)))
         .child(stat("Crossings", String(t.lap ?? 0)))
@@ -978,9 +1008,13 @@ export default class SilkRoad extends View {
         .on_click(() => this.dismiss()).child("Close  esc"));
   }
 
-  caravans(sorted, helpers, now) {
+  caravans(sorted, helpers, now, title, kin) {
+    const family = new Map(sorted.map((a) => [a.address, kin(a.address)]));
+    // A helper that is an agent itself rides under its leader, not in a row of its own.
+    const nested = new Set([...family.values()].flatMap((ks) => ks.map((x) => x.k.address)));
     const groups = new Map();
     for (const a of sorted) {
+      if (nested.has(a.address)) continue;
       const key = a.space_name || "Herdr";
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(a);
@@ -999,11 +1033,11 @@ export default class SilkRoad extends View {
           .child(div().w(22).h(22).rounded(99).border(1).border_color(BRONZE).flex().items_center().justify_center()
             .font_family(SERIF).font_weight(700).text_size(11).text_color(GOLD).child(String(members.length))))
         .child(h_flex().flex_wrap().gap(4).children(chips))
-        .children(members.map((a) => {
+        .children(members.flatMap((a) => {
           const on = this.selected === a.address, lit = this.hover === a.address;
           const kids = helpers.get(a.address) ?? 0;
           const spr = SPRITES[typeOf(a)], d = this.trips[a.address]?.d ?? 0;
-          return h_flex().id(`row-${a.address}`).items_center().gap(8).px(8).py(4).rounded(3).cursor_pointer()
+          const row = h_flex().id(`row-${a.address}`).items_center().gap(8).px(8).py(4).rounded(3).cursor_pointer()
             .bg(on ? PARCH : lit ? "#2a3048" : "#00000000")
             .on_hover((v, cx) => this.setHover(a.address, v, cx))
             .on_click((e, cx) => (e.click_count >= 2 ? this.ride(a.address, cx) : this.select(a.address, cx)))
@@ -1018,9 +1052,20 @@ export default class SilkRoad extends View {
             .when(kids > 0, (el) => el.child(div().text_size(10.5).text_color(on ? INK : DIM).child(`×${kids + 1}`)))
             .child(div().w(24).h(22).flex_none().rounded(2).border(1).border_color(BRONZE).bg("#2a2015").flex().items_center().justify_center()
               .child(image(art(`${typeOf(a)}-still`)).w((spr.w * 18) / spr.h).h(18)));
+          const pack = PACK[typeOf(a)][0], ps = SPRITES[pack];
+          const train = family.get(a.address).map(({ k, depth, status, agent }) => h_flex().id(`kin-${k.address}`).items_center().gap(6)
+            .pl(12 + depth * 12).pr(8).py(2).rounded(3).cursor_pointer().hover((el) => el.bg("#2a3048"))
+            .tooltip(`${PACK[typeOf(a)][1]} · ${STATE[status].label.toLowerCase()} · click to ${agent ? "go to it" : "peek"}`)
+            .on_click(() => run(agent ? "pane.focus" : "terminal.peek", { terminal: k.address }))
+            .child(div().font_family(SERIF).text_size(11).text_color(BRONZE).child("└"))
+            .child(image(art(`${pack}-still`)).w((ps.w * 14) / ps.h).h(14))
+            .child(div().flex_1().min_w(0).truncate().font_family(SERIF).text_size(12).text_color(DIM)
+              .child(k.name || k.template || k.program?.name || k.address))
+            .child(dot(STATE[status].color, 7)));
+          return [row, ...train];
         }));
     });
-    return panel("Caravans", `${sorted.length} traveller${sorted.length === 1 ? "" : "s"}`,
+    return panel(title, `${sorted.length} traveller${sorted.length === 1 ? "" : "s"}`,
       div().id("caravans").flex_1().min_h(0).overflow_y_scrollbar()
         .child(v_flex().gap(8).p(8)
           .when(sorted.length === 0, (el) => el.child(div().font_family(SERIF).italic().text_size(12.5).text_color(DIM)
@@ -1028,9 +1073,9 @@ export default class SilkRoad extends View {
           .children(blocks))).flex_1().min_h(0);
   }
 
-  chronicle(list, now) {
-    const lines = this.events.length ? this.events.slice(0, 5)
-      : list.slice(0, 4).map((a) => ({ at: a.since ?? now, place: stopAt(this.trips[a.address]?.d ?? 0).near, status: a.status,
+  chronicle(list, now, max = 5) {
+    const lines = this.events.length ? this.events.slice(0, max)
+      : list.slice(0, max - 1).map((a) => ({ at: a.since ?? now, place: stopAt(this.trips[a.address]?.d ?? 0).near, status: a.status,
         text: `${nameOf(a)} · ${STATE[a.status].label.toLowerCase()}` }));
     return panel("Chronicle", "news of the road", v_flex().gap(5).px(10).py(8)
       .when(lines.length === 0, (el) => el.child(div().font_family(SERIF).italic().text_size(12.5).text_color(DIM).child("The road is quiet.")))
@@ -1080,8 +1125,7 @@ export default class SilkRoad extends View {
       .child(h_flex().gap(6)
         .child(button("silk-go", "Go", () => this.open(a)))
         .child(button("silk-ride", this.follow === a.address ? "Following" : "Follow", (_e, cx) => this.ride(a.address, cx), this.follow === a.address))
-        .child(button("silk-journal", "Journal", (_e, cx) => { this.journal = this.journal === a.address ? null : a.address; cx.notify(); },
-          this.journal === a.address))
+        .child(button("silk-journal", "Journal", (_e, cx) => this.setJournal(a.address, cx), this.journal === a.address))
         .child(button("silk-next", "Next  ›", (_e, cx) => this.select(next().address, cx)))));
   }
 
@@ -1133,11 +1177,13 @@ export default class SilkRoad extends View {
 
   render() {
     if (this.bar) return renderBar(this);
-    const now = Date.now();
-    mapDraws(now);
+    const now = Date.now(), band = this.role === "map";
+    if (this.role !== "caravanserai") mapDraws(now);
     const list = agents();
-    const { trips, events, fog } = advance(this, list, now);
+    const { trips, events, fog, alerts } = advance(this, list, now);
     Object.assign(this, { trips, events, fog });
+    // Laid into a layout there is no status bar to raise the alarms, so the band does.
+    if (band) warn(alerts);
     herald(this, now);
     const visit = this.visit = visitAt(now);
     if (!visit && this.pin?.startsWith("f:")) this.pin = null;
@@ -1146,23 +1192,57 @@ export default class SilkRoad extends View {
     // Whether the land at a point of the map has been charted. Until it has, a town there is only a name.
     const known = this.known = (x, y) => this.whole || charted(this.fog, Math.max(0, Math.min(FOG.rows - 1, Math.floor(y / FOG.cell))) * FOG.cols
       + Math.max(0, Math.min(FOG.cols - 1, Math.floor(x / FOG.cell))), now) > 0.5;
-    const helpers = new Map();
-    for (const k of terminals()) if (k.parent && k.state === "live") helpers.set(k.parent, (helpers.get(k.parent) ?? 0) + 1);
+    const helpers = new Map(), families = new Map();
+    for (const k of terminals()) {
+      if (!k.parent || k.state !== "live") continue;
+      helpers.set(k.parent, (helpers.get(k.parent) ?? 0) + 1);
+      if (!families.has(k.parent)) families.set(k.parent, []);
+      families.get(k.parent).push(k);
+    }
+    const listed = new Map(list.map((a) => [a.address, a.status]));
+    // An agent's helpers, and theirs in turn, each with how deep it sits and a status the map knows.
+    const kin = (parent, depth = 0, seen = new Set()) => (families.get(parent) ?? []).flatMap((k) => {
+      if (seen.has(k.address)) return [];
+      seen.add(k.address);
+      const word = listed.get(k.address) ?? (k.status === "error" ? "blocked" : k.status);
+      return [{ k, depth, status: STATE[word] ? word : "idle", agent: listed.has(k.address) }, ...kin(k.address, depth + 1, seen)];
+    });
     const sorted = [...list].sort((x, y) => STATE_ORDER[x.status] - STATE_ORDER[y.status]
       || (this.trips[y.address]?.d ?? 0) - (this.trips[x.address]?.d ?? 0) || y.seq - x.seq);
     setAgentOrder(sorted.map((a) => a.address));
     const chosen = sorted.find((a) => a.address === this.selected) ?? sorted[0];
     if (chosen) this.selected = chosen.address;
+    if (this.role === "caravanserai") {
+      return v_flex().id("silk-root").size_full().bg(BACK).p(10).gap(10)
+        .child(this.caravans(sorted, helpers, now, "Caravanserai", kin))
+        .child(this.chronicle(sorted, now, 3))
+        .child(this.selectedCard(chosen, sorted, now, helpers));
+    }
+    if (this.follow !== this.seenFollow) {
+      if (this.follow && this.zoom < this.closeUp()) this.zoom = this.closeUp();
+      this.seenFollow = this.follow;
+      this.cut++;
+    }
     const sk = sky(now, this.mode);
     const dark = sk.night > 0.5;
 
-    const pad = 12, gap = 10, topH = 50;
-    const availW = Math.max(300, this.size.width - pad * 2 - LEFT_W - gap - 10);
-    // The strip under the map keeps the shape of its picture, so its height follows the map's width.
-    const total = Math.max(260, this.size.height - pad * 2 - topH - gap * 2 - 10), ratio = PROFILE.h / PROFILE.w;
-    const mapW = Math.min(availW, (total - 39 - 8 * ratio) / (WORLD.h / WORLD.w + ratio));
-    const mapH = (mapW * WORLD.h) / WORLD.w;
-    const z = this.zoom, s = (mapW / WORLD.w) * z, wW = mapW * z, wH = mapH * z, zk = `${z}-${this.cut}-${this.measured ? 1 : 0}`;
+    const pad = 12, gap = 10, topH = 50, ratio = PROFILE.h / PROFILE.w;
+    let mapW, mapH, base;
+    if (band) {
+      // The band is wider than the map's shape: the map covers it and is dragged to see the rest.
+      mapW = Math.max(200, this.size.width);
+      mapH = Math.max(120, this.size.height);
+      base = Math.max(mapW / WORLD.w, mapH / WORLD.h);
+    } else {
+      const availW = Math.max(300, this.size.width - pad * 2 - LEFT_W - gap - 10);
+      // The strip under the map keeps the shape of its picture, so its height follows the map's width.
+      const total = Math.max(260, this.size.height - pad * 2 - topH - gap * 2 - 10);
+      mapW = Math.min(availW, (total - 39 - 8 * ratio) / (WORLD.h / WORLD.w + ratio));
+      mapH = (mapW * WORLD.h) / WORLD.w;
+      base = mapW / WORLD.w;
+    }
+    const z = this.zoom, s = base * z, wW = WORLD.w * s, wH = WORLD.h * s, zk = `${z}-${this.cut}-${this.measured ? 1 : 0}`;
+    const roomy = wW > mapW + 1 || wH > mapH + 1;
     const at = this.places(list, helpers);
     const guest = visit && this.measured ? this.famous(visit, s, zk) : null;
     if (guest) at.set("famous", guest.pos);
@@ -1177,7 +1257,7 @@ export default class SilkRoad extends View {
     }
     const ox = Math.max(0, Math.min(wW - mapW, this.cam.x * s - mapW / 2));
     const oy = Math.max(0, Math.min(wH - mapH, this.cam.y * s - mapH / 2));
-    const v = this.view = { ox, oy, s, mapW, mapH };
+    const v = this.view = { ox, oy, s, mapW, mapH, base };
     const fx = this.effects(now, s, wW, wH, zk);
     // Until the real size is known, positions are for a guessed size: anything that moves waits, or it would glide across on the first resize.
     const shown = this.measured ? [...list].sort((x, y) => at.get(x.address).y - at.get(y.address).y) : [];
@@ -1267,7 +1347,7 @@ export default class SilkRoad extends View {
 
     const card = this.place ? this.describe(`l:${this.place}`, list) : this.pin ? this.describe(this.pin, list) : null;
     const map = div().id("map").relative().w(mapW).h(mapH).overflow_hidden().border(1).border_color("#000000")
-      .when(z > 1, (el) => (this.drag ? el.cursor_grabbing() : el.cursor_grab()))
+      .when(roomy, (el) => (this.drag ? el.cursor_grabbing() : el.cursor_grab()))
       .on_mouse_move((e, cx) => {
         if (this.drag) return;
         const zz = Number(settings().zoom) || 1;
@@ -1292,14 +1372,14 @@ export default class SilkRoad extends View {
       })
       .on_mouse_down("left", (e) => {
         this.keys.focus();
-        if (this.zoom > 1) this.drag = { from: pointer(e), cam: { x: (ox + mapW / 2) / s, y: (oy + mapH / 2) / s }, moved: false };
+        if (roomy) this.drag = { from: pointer(e), cam: { x: (ox + mapW / 2) / s, y: (oy + mapH / 2) / s }, moved: false };
       })
       .on_window_mouse_move((e, cx) => {
         if (!this.drag) return;
         if (e.pressed_button !== "left") { this.drag = null; cx.notify(); return; }
         const p = pointer(e), dx = p.x - this.drag.from.x, dy = p.y - this.drag.from.y;
         if (!this.drag.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
-        if (!this.drag.moved) { this.drag.moved = true; this.follow = null; this.cut++; }
+        if (!this.drag.moved) { this.drag.moved = true; if (this.follow) poke(); this.follow = null; this.cut++; }
         const half = { x: mapW / 2 / s, y: mapH / 2 / s };
         this.cam = { x: Math.max(half.x, Math.min(WORLD.w - half.x, this.drag.cam.x - dx / s)),
           y: Math.max(half.y, Math.min(WORLD.h - half.y, this.drag.cam.y - dy / s)) };
@@ -1312,33 +1392,54 @@ export default class SilkRoad extends View {
         .child(mapButton("zoom-in", "+", "Zoom in  (scroll, or +)", (_e, cx) => this.zoomBy(1, null, cx)))
         .child(mapButton("zoom-out", "−", "Zoom out  (scroll, or -)", (_e, cx) => this.zoomBy(-1, null, cx)))
         .when(z > 1, (el) => el.child(mapButton("zoom-all", "◇", "Show the whole road  (0)", (_e, cx) => this.zoomBy(-ZOOMS.length, null, cx)))))
-      .when(z > 1, (el) => el.child(div().absolute().left(10).top(10).px(8).py(2).rounded(3).bg("#1c2132e0").border(1).border_color(BRONZE)
+      .when(z > 1, (el) => el.child(div().absolute().left(band ? 84 : 10).top(10).px(8).py(2).rounded(3).bg("#1c2132e0").border(1).border_color(BRONZE)
         .font_family(SERIF).italic().text_size(11).text_color(DIM)
         .child(this.follow === "famous" && visit ? `Riding with ${visit.who.name}. Drag to look around.`
           : this.follow && chosen ? `Riding with ${nameOf(chosen)}. Drag to look around.` : "Drag to move. Double-click a traveller to ride along.")))
-      .child(div().id("fog-toggle").absolute().left(10).top(mapH - 36).px(9).py(3).rounded(3).border(1).border_color(BRONZE).bg("#1c2132e6").cursor_pointer()
+      .child(h_flex().absolute().left(10).top(mapH - 36).gap(6)
+        .when(band, (el) => el.child(div().id("lodge-toggle").px(9).py(3).rounded(3).border(1).border_color(BRONZE).bg("#1c2132e6")
+          .cursor_pointer().font_family(SERIF).font_weight(700).text_size(11.5).text_color(GOLD).hover((el) => el.bg("#323a56"))
+          .tooltip("Show or hide the caravanserai  (⌘B)")
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click(() => run("layout.toggle", { id: "sidebar" })).child("☰ Caravanserai")))
+        .child(div().id("fog-toggle").px(9).py(3).rounded(3).border(1).border_color(BRONZE).bg("#1c2132e6").cursor_pointer()
         .font_family(SERIF).font_weight(700).text_size(11.5).text_color(GOLD).hover((el) => el.bg("#323a56"))
         .tooltip("The map shows only where your caravans have passed in the last two days. The rest lies in the dark.  (m)")
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => this.toggleWhole(cx))
-        .child(this.whole ? "Whole map shown · press M to show only what is charted" : `${Math.round(share * 100)}% charted · press M to show the whole map`))
+        .child(this.whole ? "Whole map shown · press M to show only what is charted" : `${Math.round(share * 100)}% charted · press M to show the whole map`)))
       .when(!!scribe, (el) => el.child(this.journalSheet(scribe, now, mapH)))
       .on_click((_e, cx) => { if (this.pin && Date.now() - this.pinnedAt > 80) { this.pin = null; cx.notify(); } })
       .when(!!card, (el) => el.child(this.infoCard(card, v)));
 
+    const measure = (size, cx) => {
+      const zz = Number(settings().zoom) || 1;
+      this.size = { width: size.width / zz, height: size.height / zz };
+      this.measured = true;
+      cx.notify();
+    };
+    if (band) {
+      return div().id("silk-root").relative().size_full().bg(BACK).overflow_hidden()
+        .track_focus(this.keys)
+        .on_key_down((e, cx) => this.key(e, cx, sorted))
+        .on_size_change(measure)
+        .child(map)
+        .when(!!visit, (el) => el.child(h_flex().absolute().left(0).top(10).w(mapW).justify_center()
+          .child(div().id("silk-famous").px(10).py(3).rounded(3).border(1).border_color(GOLD).bg("#4a3d1ce6").cursor_pointer()
+            .font_family(SERIF).font_weight(700).text_size(12.5).text_color("#ffd76a").hover((el) => el.bg("#5a4a22"))
+            .when(localStorage.getItem("met") !== String(visit.slot), (el) => el.loop("opacity", { from: 0.5, to: 1, period: 900 }))
+            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+            .on_click((_e, cx) => { this.meet(visit); cx.notify(); })
+            .child(`★ ${visit.who.name} is passing ${stopAt(visit.d).near} · hear the tale`))));
+    }
     return v_flex().id("silk-root").size_full().bg(BACK).p(pad).gap(gap)
       .track_focus(this.keys)
       .on_key_down((e, cx) => this.key(e, cx, sorted))
-      .on_size_change((size, cx) => {
-        const zz = Number(settings().zoom) || 1;
-        this.size = { width: size.width / zz, height: size.height / zz };
-        this.measured = true;
-        cx.notify();
-      })
+      .on_size_change(measure)
       .child(this.topBar(list, now, sk, share))
       .child(h_flex().flex_1().min_h(0).gap(gap).items_start()
         .child(v_flex().w(LEFT_W).flex_none().h_full().gap(gap)
-          .child(this.caravans(sorted, helpers, now))
+          .child(this.caravans(sorted, helpers, now, "Caravans", kin))
           .child(this.chronicle(sorted, now))
           .child(this.selectedCard(chosen, sorted, now, helpers)))
         .child(v_flex().flex_1().h_full().justify_center().items_center().gap(gap)
