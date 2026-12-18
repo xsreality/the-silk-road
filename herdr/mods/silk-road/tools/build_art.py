@@ -278,11 +278,27 @@ ROAD_POINTS = [
 # Where each landmark stands, relative to its road point.
 SITE = {"karakoram": (44, -6), "persia": (-56, -4)}
 
+# Each river from source to mouth: its course, its half-width there and at the mouth, how far its bends swing, its water.
 RIVERS = [
-    [(690, -10), (712, 60), (742, 132), (790, 196), (880, 222), (970, 232)],
-    [(430, 196), (470, 240), (520, 300), (566, 360), (610, 392)],
-    [(970, 404), (880, 420), (800, 466), (760, 510), (740, 550)],
+    ([(690, -10), (712, 60), (742, 132), (790, 196), (880, 222), (970, 232)], (2.6, 4.4), 8, "silt"),
+    ([(430, 196), (470, 240), (520, 300), (566, 360), (610, 392)], (1.9, 3.3), 7, "clear"),
+    ([(970, 404), (880, 420), (800, 466), (760, 510), (740, 550)], (3.0, 4.6), 8, "green"),
 ]
+# Side streams, from their spring to where they join a river (the last point is moved onto it).
+STREAMS = [
+    ([(958, 168), (938, 196), (912, 214), (896, 226)], 0, (0.6, 1.7), 3.5),
+    ([(884, 494), (846, 488), (806, 500), (770, 512)], 2, (0.6, 1.7), 3.5),
+]
+WATERS = {  # deep to shallow
+    "silt": ("#2c5462", "#38646c", "#4a7672", "#618a78", "#7c9e80"),
+    "clear": ("#1f4f74", "#28628a", "#33789e", "#4690ae", "#64aabc"),
+    "green": ("#24505a", "#2d616a", "#397478", "#4c8884", "#689e90"),
+}
+# How high the water stands in each season, and how much of the sand bars it leaves dry.
+LEVEL = {"spring": (1.12, 0.45), "summer": (1.0, 1.0), "autumn": (0.88, 1.4), "winter": (0.84, 1.25)}
+REEDS = {"spring": ("#3e6a2a", "#5a8a34", "#86b04a"), "summer": ("#3a5e26", "#55802e", "#86a83e"),
+         "autumn": ("#7a6430", "#a08440", "#c8aa5c"), "winter": ("#6e5c3a", "#8e7a52", "#b4a074")}
+BAR = ("#b9a06c", "#cbb27e", "#dac492", "#e8d6a8")
 LAKES = [(628, 396, 26, 12)]
 MOUNTAINS = [  # x, base y, width, height
     (190, 70, 120, 62), (290, 58, 110, 58), (390, 72, 120, 54), (500, 62, 100, 48), (600, 70, 90, 40),
@@ -408,6 +424,91 @@ def sea(x, y):
     return ((x + 10) / 150) ** 2 + ((WH + 20 - y) / 120) ** 2 + (noise(x, y, 18, 9) - 0.5) * 0.5
 
 
+# ---------- the rivers ----------
+
+def even(points, step):
+    """Points along a line, the same distance apart."""
+    out, left = [points[0]], 0.0
+    for a, b in zip(points, points[1:]):
+        ln = math.hypot(b[0] - a[0], b[1] - a[1])
+        t = step - left
+        while t <= ln:
+            out.append((a[0] + (b[0] - a[0]) * t / ln, a[1] + (b[1] - a[1]) * t / ln))
+            t += step
+        left = ln - (t - step)
+    return out
+
+
+class Course:
+    """A river or stream as samples half a pixel apart: where it runs, how wide it is, and how it bends."""
+
+    def __init__(self, pts, widths, water, seed):
+        self.x, self.y = [p[0] for p in pts], [p[1] for p in pts]
+        n = len(pts)
+        self.r = [widths[0] + (widths[1] - widths[0]) * (i / (n - 1)) ** 0.8 + (noise(i * 0.5, 3.5, 10, seed) - 0.5) * 0.35
+                  for i in range(n)]
+        self.water, self.seed = water, seed
+        heading = []
+        for i in range(n):
+            a, b = max(0, i - 4), min(n - 1, i + 4)
+            heading.append(math.atan2(self.y[b] - self.y[a], self.x[b] - self.x[a]))
+        turn = [0.0] * n
+        for i in range(n):
+            a, b = max(0, i - 4), min(n - 1, i + 4)
+            if b > a:
+                turn[i] = ((heading[b] - heading[a] + math.pi) % (2 * math.pi) - math.pi) / ((b - a) * 0.5)
+        # Positive where the river turns clockwise on the map.
+        self.k = [sum(turn[max(0, i - 6):i + 7]) / len(turn[max(0, i - 6):i + 7]) for i in range(n)]
+        self.reach = max(self.r) + (17 if widths[1] > 2 else 9)
+
+    def widen(self, at, by):
+        for i in range(at, len(self.r)):
+            self.r[i] += by * min(1.0, (i - at) / 12)
+
+
+def winding(pts, swing, seed, calm, width):
+    """A course through the points that bends in meanders of uneven size, calmer where calm(x, y) is low."""
+    base = even(catmull(pts, 10)[0], 1.0)
+    n, phase, out = len(base), 0.0, []
+    for i, (x, y) in enumerate(base):
+        a, b = base[max(0, i - 3)], base[min(n - 1, i + 3)]
+        ln = math.hypot(b[0] - a[0], b[1] - a[1]) or 1
+        nx, ny = -(b[1] - a[1]) / ln, (b[0] - a[0]) / ln
+        w = width[0] + (width[1] - width[0]) * i / (n - 1)
+        phase += 1 / ((16 * w + 16) * (0.75 + 0.5 * noise(i, 0.5, 40, seed)))
+        amp = swing * (0.6 + 0.7 * noise(i, 1.5, 70, seed + 1)) * min(1.0, i / 16, (n - 1 - i) / 16) * calm(x, y)
+        o = amp * (math.sin(phase * 2 * math.pi) + 0.3 * math.sin(phase * 4 * math.pi + 1.1))
+        out.append((x + nx * o, y + ny * o))
+    return even(out, 0.5)
+
+
+_courses = []
+
+
+def rivers(road, sites):
+    """Every river and stream, worked out once: the bends ease off near bridges and landmarks."""
+    if _courses:
+        return _courses
+
+    def calm(x, y):
+        dr = min((x - rx) ** 2 + (y - ry) ** 2 for rx, ry in road[::3]) ** 0.5
+        ds = min([((x - sx) ** 2 + (y - sy) ** 2) ** 0.5 for sx, sy in sites] + [1e9])
+        return max(0.0, min(1.0, (dr - 8) / 16, (ds - 30) / 24))
+
+    for ri, (pts, width, swing, water) in enumerate(RIVERS):
+        _courses.append(Course(winding(pts, swing, 700 + ri, calm, width), width, water, 700 + ri))
+        _courses[-1].root = ri
+    for si, (pts, into, width, swing) in enumerate(STREAMS):
+        main = _courses[into]
+        jx, jy = pts[-1]
+        j = min(range(len(main.x)), key=lambda i: (main.x[i] - jx) ** 2 + (main.y[i] - jy) ** 2)
+        course = Course(winding(pts[:-1] + [(main.x[j], main.y[j])], swing, 720 + si, calm, width), width, main.water, 720 + si)
+        course.root = into
+        _courses.append(course)
+        main.widen(j, 0.35)
+    return _courses
+
+
 # ---------- painting the world ----------
 
 def world(d_of, stop_d, season="summer"):
@@ -448,18 +549,22 @@ def world(d_of, stop_d, season="summer"):
                 biome[gy][gx] = "desert"
             dist[gy][gx] = math.sqrt(best)
 
-    # How deep the snow lies, blurred so that it thins out across a border instead of stopping at it.
-    snowc = [[COVER.get(season, {}).get(biome[gy][gx], 0.0) for gx in range(gw)] for gy in range(gh)]
-    for _ in range(3):
-        snowc = [[sum(snowc[min(gh - 1, max(0, gy + j))][gx] for j in (-2, -1, 0, 1, 2)) / 5 for gx in range(gw)] for gy in range(gh)]
-        snowc = [[sum(row[min(gw - 1, max(0, gx + j))] for j in (-2, -1, 0, 1, 2)) / 5 for gx in range(gw)] for row in snowc]
+    def snow_in(season):
+        """How deep the snow lies in a season, blurred so that it thins out across a border instead of stopping at it."""
+        snowc = [[COVER.get(season, {}).get(biome[gy][gx], 0.0) for gx in range(gw)] for gy in range(gh)]
+        for _ in range(3):
+            snowc = [[sum(snowc[min(gh - 1, max(0, gy + j))][gx] for j in (-2, -1, 0, 1, 2)) / 5 for gx in range(gw)] for gy in range(gh)]
+            snowc = [[sum(row[min(gw - 1, max(0, gx + j))] for j in (-2, -1, 0, 1, 2)) / 5 for gx in range(gw)] for row in snowc]
 
-    def cover(x, y):
-        fx, fy = max(0.0, min(gw - 1.001, x / cells)), max(0.0, min(gh - 1.001, y / cells))
-        x0, y0 = int(fx), int(fy)
-        tx, ty = fx - x0, fy - y0
-        top = snowc[y0][x0] * (1 - tx) + snowc[y0][x0 + 1] * tx
-        return top * (1 - ty) + (snowc[y0 + 1][x0] * (1 - tx) + snowc[y0 + 1][x0 + 1] * tx) * ty
+        def cover(x, y):
+            fx, fy = max(0.0, min(gw - 1.001, x / cells)), max(0.0, min(gh - 1.001, y / cells))
+            x0, y0 = int(fx), int(fy)
+            tx, ty = fx - x0, fy - y0
+            top = snowc[y0][x0] * (1 - tx) + snowc[y0][x0 + 1] * tx
+            return top * (1 - ty) + (snowc[y0 + 1][x0] * (1 - tx) + snowc[y0 + 1][x0 + 1] * tx) * ty
+        return cover
+
+    cover = snow_in(season)
 
     def snowy(x, y, lean):
         """Whether snow lies on a spot of open ground; slopes turned from the sun keep it longest."""
@@ -483,11 +588,10 @@ def world(d_of, stop_d, season="summer"):
     for a, b in zip(road, road[1:]):
         mark((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 8)
         mark(b[0], b[1], 8)
-    for river in RIVERS:
-        pts = catmull(river, 10)[0]
-        for a, b in zip(pts, pts[1:]):
-            for k in range(4):
-                mark(a[0] + (b[0] - a[0]) * k / 4, a[1] + (b[1] - a[1]) * k / 4, 6)
+    courses = rivers(road, site_xy)
+    for c in courses:
+        for i in range(0, len(c.x), 4):
+            mark(c.x[i], c.y[i], c.r[i] + 3)
     for px, py in site_xy:
         for y in range(max(0, int(py - 22)), min(WH, int(py + 26))):
             for x in range(max(0, int(px - 54)), min(WW, int(px + 55))):
@@ -609,34 +713,123 @@ def world(d_of, stop_d, season="summer"):
                         done.add((xx, yy))
                         paint(xx, yy)
 
-    for ri, river in enumerate(RIVERS):
-        pts, _ = catmull(river, 10)
-        frozen = season == "winter" and ri == FROZEN
-        dense = [pts[0]]
-        for a, b in zip(pts, pts[1:]):
-            n = max(1, int(math.hypot(b[0] - a[0], b[1] - a[1])))
-            dense += [(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) for k in range(1, n + 1)]
-        def bank(x, y):
-            if not water[y][x]:
-                rows[y][x] = pick(SNOWFIELD, 0.5, x, y) if snowy(x, y, 0) else ground["grass"][1 if noise(x, y, 4) > 0.5 else 0]
-        stamp(dense, 11, bank)
-        stamp(dense, 5, lambda x, y: rows[y].__setitem__(x, "#c9b080"))
-        def wet(x, y, frozen=frozen):
-            if frozen or (season == "winter" and cover(x, y) > 0.3):
-                rows[y][x] = pick(ICE, 0.55 + (noise(x, y, 3, 14) - 0.5) * 0.7, x, y)
-                if hash2(x, y, 15) < 0.05:
-                    rows[y][x] = "#7d97ab"
-            else:
-                rows[y][x] = pick(SEA, 0.55 + (noise(x, y, 3, 14) - 0.5) * 0.5, x, y)
-                if hash2(x, y, 15) < 0.04:
-                    rows[y][x] = "#cfe8ee"
-            water[y][x] = True
-        stamp(dense, 3.6, wet)
+    # Each spot near a river knows the nearest stretch of every river within reach.
+    zone = {}
+    for ci, c in enumerate(courses):
+        R = c.reach
+        for i in range(0, len(c.x), 2):
+            x0, y0 = c.x[i], c.y[i]
+            for yy in range(max(0, int(y0 - R)), min(WH, int(y0 + R) + 1)):
+                dy2 = (yy + 0.5 - y0) ** 2
+                for xx in range(max(0, int(x0 - R)), min(WW, int(x0 + R) + 1)):
+                    d2 = (xx + 0.5 - x0) ** 2 + dy2
+                    if d2 < R * R:
+                        cell = zone.setdefault(yy * WW + xx, {})
+                        if d2 < cell.get(ci, (1e9,))[0]:
+                            cell[ci] = (d2, i)
+    level, dry = LEVEL[season]
+    reeds = REEDS[season]
+    winter = snow_in("winter")
+
+    def frozen(c, x, y):
+        return c.root == FROZEN or winter(x, y) > 0.3
+
+    def riverside(X, Y, fx, fy):
+        """What lies at a spot on or by a river, as (colour, what): "water", "shore", "plain", or (None, None) for open land.
+        fx, fy are the spot's whole pixel at the fineness it is drawn at, for dithering."""
+        x, y = int(X), int(Y)
+        cell = zone.get(y * WW + x)
+        if not cell:
+            return None, None
+        best = None
+        for ci, (_, hint) in cell.items():
+            c = courses[ci]
+            bd, bi, bs = 1e18, 0, 1
+            for i in range(max(0, hint - 6), min(len(c.x) - 1, hint + 6)):
+                ax, ay = c.x[i], c.y[i]
+                dx, dy = c.x[i + 1] - ax, c.y[i + 1] - ay
+                t = max(0.0, min(1.0, ((X - ax) * dx + (Y - ay) * dy) / (dx * dx + dy * dy or 1e-9)))
+                qx, qy = X - ax - dx * t, Y - ay - dy * t
+                if qx * qx + qy * qy < bd:
+                    bd, bi, bs = qx * qx + qy * qy, i, (1 if dx * qy - dy * qx > 0 else -1)
+            d = math.sqrt(bd)
+            e = d - c.r[bi] * level
+            if best is None or e < best[0]:
+                best = (e, ci, bi, bs, d)
+        e, ci, i, side, d = best
+        c = courses[ci]
+        r = c.r[i] * level
+        e -= (noise(X, Y, 2.5, 600 + ci) - 0.5) * 0.7
+        k = c.k[i]
+        bend = min(1.0, abs(k) * 9)
+        inner = side * k > 0
+        u = side * d
+        if e < 0:
+            if season == "winter" and frozen(c, X, Y):
+                col = pick(ICE, 0.5 + (noise(X, Y, 3, 14) - 0.5) * 0.6, fx, fy)
+                if -e < 0.5 or noise(X, Y, 4, 615) > 0.8:
+                    col = ICE[4]
+                elif abs(noise(X, Y, 5, 616) - 0.5) < 0.025:
+                    col = "#7d97ab"
+                return col, "water"
+            # Bars of sand split a wide river into channels where its bed is shallow.
+            if r > 3 and abs(u) < r * 0.38 and noise(X, Y, 8, 630 + ci) > 0.8:
+                return pick(BAR, 0.6 + (noise(X, Y, 2, 631) - 0.5) * 0.5, fx, fy), "shore"
+            pal = WATERS[c.water]
+            thal = -(1 if k > 0 else -1) * bend * 0.45 * r  # the deepest water runs along the outside of a bend
+            deep = max(0.0, 1 - abs(u - thal) / (r + abs(thal)))
+            col = pick(pal, 0.12 + (1 - deep) * 0.7 + (noise(X, Y, 4, 640 + ci) - 0.5) * 0.2, fx, fy)
+            lane = int((u + 9) * 1.7)
+            run = i * 0.5 + hash2(lane, ci, 650) * 9
+            if run / 3.2 % 3 < 0.85 and hash2(int(run / 9.6), lane, 651) > 0.55:
+                col = light(pal[4], 0.14)
+            if -e < 0.55:
+                col = mix(pal[4], "#c9b07a", 0.3)
+            elif hash2(fx, fy, 652) > 0.996:
+                col = "#e6f2f0"
+            return col, "water"
+        snow = season in COVER and snowy(x, y, 0)
+        if e < 0.5:
+            return ("#b49a66" if inner else "#4e4230"), "shore"
+        if inner and e < bend * (1.2 + r * 0.9) * dry:
+            if snow:
+                return pick(SNOWFIELD, 0.6, fx, fy), "shore"
+            return pick(BAR, 0.45 + 0.3 * math.sin(d * 3.1 + noise(X, Y, 3, 660) * 2), fx, fy), "shore"
+        if not inner and bend > 0.25 and e < 0.4 + bend * 0.8:
+            return ("#5a4a2e" if dither(fx, fy, 0.5) else "#6a5836"), "shore"
+        if e < 0.5 + 2.8 * noise(X, Y, 5, 670 + ci) and noise(X, Y, 1.8, 671) > 0.45:
+            if snow and hash2(fx, fy, 673) > 0.5:
+                return SNOWFIELD[3], "shore"
+            return (reeds[2] if hash2(fx, fy // 3, 672) > 0.62 else reeds[int(hash2(fx, fy, 674) * 2)]), "shore"
+        room = (2 + 9 * noise(X, Y, 22, 680 + ci) + (2 if inner else 0)) * min(1.0, 0.4 + c.r[i] / 3)
+        if e < room:
+            if e > room - 1.6 and not dither(fx, fy, (room - e) / 1.6):
+                return None, None
+            if snow:
+                return pick(SNOWFIELD, 0.5 + (noise(X, Y, 3, 681) - 0.5) * 0.5, fx, fy), "plain"
+            pal = ground["grass"]
+            col = pick(pal[:5], 0.2 + 0.45 * e / room + (noise(X, Y, 3, 682) - 0.5) * 0.4, fx, fy)
+            if hash2(fx >> 1, fy >> 1, 690) > 0.982:
+                col = dark(col, 0.28)
+            return col, "plain"
+        return None, None
+
+    shore = [[False] * WW for _ in range(WH)]
+    riv = [[False] * WW for _ in range(WH)]
+    for key in zone:
+        y, x = divmod(key, WW)
+        if water[y][x] or sea(x, y) < 1.09:
+            continue
+        col, what = riverside(x + 0.5, y + 0.5, x * 2, y * 2)
+        if what:
+            rows[y][x], riv[y][x] = col, True
+            water[y][x], shore[y][x] = what == "water", what != "plain"
     for lx, ly, rx, ry in LAKES + OASES:
         iced = season == "winter" and cover(lx, ly) > 0.25
         for y in range(int(ly - ry - 3), int(ly + ry + 4)):
             for x in range(int(lx - rx - 3), int(lx + rx + 4)):
                 q = ((x - lx) / rx) ** 2 + ((y - ly) / ry) ** 2
+                riv[y][x] = riv[y][x] and q > 1.35
                 if q <= 1:
                     rows[y][x] = pick(ICE if iced else SEA, 0.75 - (1 - q) * 0.4 + (noise(x, y, 3, 17) - 0.5) * 0.3, x, y)
                     water[y][x] = True
@@ -652,10 +845,12 @@ def world(d_of, stop_d, season="summer"):
     towns = [(road[at[i]][0], road[at[i]][1]) for i, k in enumerate(keys) if k]
 
     def edge(x, y):
+        riv[y][x] = False
         if not water[y][x]:
             rows[y][x] = mix(rows[y][x], "#3a2410", 0.55)
 
     def fill(x, y):
+        riv[y][x] = False
         if water[y][x]:
             rows[y][x] = "#6e4426" if x % 3 == 0 else "#8a5a30"
             return
@@ -863,7 +1058,9 @@ def world(d_of, stop_d, season="summer"):
 
     def free(x, y, room):
         gx, gy = min(gw - 1, round(x / cells)), min(gh - 1, round(y / cells))
-        if dist[gy][gx] < room or water[min(WH - 1, int(y))][min(WW - 1, int(x))]:
+        # Nothing stands on the shore, nor so close in front of it that it would hide the water.
+        X = min(WW - 1, int(x))
+        if dist[gy][gx] < room or any(water[Y][X] or shore[Y][X] for Y in range(max(0, int(y) - 10), min(WH, int(y) + 1))):
             return False
         if any((x - kx) ** 2 + (y - ky) ** 2 < kr * kr for kx, ky, kr in keep_out):
             return False
@@ -991,6 +1188,19 @@ def world(d_of, stop_d, season="summer"):
     rows = [[col for col in row for _ in (0, 1)] for row in rows for _ in (0, 1)]
     lights = [[px for px in row for _ in (0, 1)] for row in lights for _ in (0, 1)]
     stood.sort(key=lambda o: o[0])
+    # The rivers again, at the fineness of the modelled things, wherever they lie open to view.
+    for key in zone:
+        y, x = divmod(key, WW)
+        if not riv[y][x] or depth[y][x] != y or owner[y][x] >= 0:
+            continue
+        shaded = cast[y][x] > Hm[y][x] + 0.6
+        for fy in (2 * y, 2 * y + 1):
+            for fx in (2 * x, 2 * x + 1):
+                col, what = riverside(fx / 2 + 0.25, fy / 2 + 0.25, fx, fy)
+                if what:
+                    if shaded and what != "water":
+                        col = mix(col, SHADOW, 0.26)
+                    rows[fy][fx] = finish(col, x, y)
 
     def clear(fx, fy, key, gy):
         """Whether a fine pixel is on the map, with no drawn thing nearer the viewer on it and no ridge in front."""
@@ -1020,6 +1230,67 @@ def world(d_of, stop_d, season="summer"):
                 rows[y0 + y][x0 + x] = finish(col, (x0 + x) >> 1, (y0 + y) >> 1)
                 held[(x0 + x, y0 + y)] = idx
     squares = festival_squares(sites, tops, villages, road, road_d, stop_d, water, Hm, held)
+
+    # Life on the rivers goes on along open stretches: away from bridges and landmarks, with nothing standing in front.
+    def hidden(x, y, w, up):
+        """Whether something modelled stands in front of a sprite w fine pixels wide and up map pixels tall at (x, y)."""
+        X, Y = int(x), int(y)
+        return any(stood[held[q]][0] > y + 0.5 for dx in range(-w, w + 1, 2) for dy in range(-2 * up, 3, 2)
+                   if (q := (2 * X + dx, 2 * Y + dy)) in held)
+
+    def open_at(x, y, wet):
+        X, Y = int(x), int(y)
+        return (8 < X < WW - 8 and 14 < Y < WH - 6 and wet in (None, water[Y][X]) and depth[Y][X] == Y and owner[Y][X] < 0
+                and (wet or riv[Y][X]) and dist[min(gh - 1, round(Y / cells))][min(gw - 1, round(X / cells))] > 14
+                and all((x - sx) ** 2 + (y - sy) ** 2 > 44 ** 2 for sx, sy in sites.values()))
+
+    runs = []
+    for ci, c in enumerate(courses):
+        if c.r[len(c.r) // 2] < 1.6:
+            continue
+        run, icy = [], None
+        for i in range(0, len(c.x), 4):
+            ok = open_at(c.x[i], c.y[i], None) and not hidden(c.x[i], c.y[i], 10, 8)
+            ice = frozen(c, c.x[i], c.y[i])
+            if run and (not ok or ice != icy or i + 4 >= len(c.x)):
+                if len(run) >= 12:
+                    runs.append((ci, run, icy))
+                run = []
+            if ok:
+                run.append(i)
+                icy = ice
+    life = {"reaches": [], "boats": [], "folk": [], "rings": []}
+    afloat = {"silt": ("raft", "skiff"), "clear": ("skiff",), "green": ("felucca", "guffa")}
+    ashore = {"silt": ("fisher", "washer", "heron"), "clear": ("fisher", "heron", "washer"), "green": ("buffalo", "fisher", "washer", "heron")}
+    rng, folk_at = random.Random(11), []
+    for n, (ci, run, icy) in enumerate(runs):
+        c = courses[ci]
+        life["reaches"].append({"pts": [[round(c.x[i], 1), round(c.y[i], 1)] for i in run], "ice": icy})
+        boats = 1 + len(run) // 45
+        for b in range(boats):
+            kinds = afloat[c.water]
+            life["boats"].append([n, kinds[(n + b) % len(kinds)], len(run) * 2 * 2600, round(b / boats, 2)])
+        if c.water != "green" and len(run) > 24:
+            life["boats"].append([n, "duck", len(run) * 2 * 6000, round(rng.random(), 2)])
+        here = 0
+        for j in range(5, len(run) - 5, 7):
+            i, side = run[j], 1 if (j // 7) % 2 else -1
+            a, b = max(0, i - 4), min(len(c.x) - 1, i + 4)
+            ln = math.hypot(c.x[b] - c.x[a], c.y[b] - c.y[a]) or 1
+            nx, ny = -(c.y[b] - c.y[a]) / ln * side, (c.x[b] - c.x[a]) / ln * side
+            kind = ashore[c.water][(n + here) % len(ashore[c.water])]
+            out = {"buffalo": c.r[i] * 0.35, "heron": c.r[i] - 0.7}.get(kind, c.r[i] + 1.3)
+            x, y = c.x[i] + nx * out, c.y[i] + ny * out
+            if rng.random() > 0.6 or any((x - fx) ** 2 + (y - fy) ** 2 < 22 ** 2 for fx, fy in folk_at):
+                continue
+            if not open_at(x, y, kind in ("buffalo", "heron")) or hidden(x, y, 8, 8):
+                continue
+            folk_at.append((x, y))
+            here += 1
+            life["folk"].append([kind, round(x, 1), round(y, 1), 1 if nx < 0 else 0, n, round(c.x[i], 1), round(c.y[i], 1)])
+        for _ in range(2):
+            i = rng.choice(run[2:-2])
+            life["rings"].append([round(c.x[i] + rng.uniform(-1, 1), 1), round(c.y[i] + rng.uniform(-0.5, 0.5), 1), n])
     at, (_, ox0, oy0, _, gy, _, _, _) = stood.index(wheel), wheel
     spin = {}
     for x, y in turning:
@@ -1055,7 +1326,8 @@ def world(d_of, stop_d, season="summer"):
               "wheel": [(ox0 + bx) / 2, (oy0 + by) / 2, bw / 2, bh / 2], "turns": turns,
               "flags": [(round(x, 1), round(y, 1), colour) for x, y, colour in marks["flags"]],
               "villages": [{"name": n, "x": round(x), "y": round(y), "d": round(stop_d[n], 4)} for n, x, y in villages],
-              "fireflies": banks, "road_px": round(px), "veil": veil, "lights": lights, "squares": squares}
+              "fireflies": banks, "road_px": round(px), "veil": veil, "lights": lights, "squares": squares,
+              "life": life}
     return rows, [(round(x, 1), round(y, 1), round(d, 4)) for (x, y), d in zip(road, road_d)], tops, extras
 
 
@@ -1400,6 +1672,12 @@ def profile(d):
 
 def effects(art):
     """The things that move over the map: clouds and their shadows, birds, smoke, sparkles, and the light."""
+    ring = Canvas(14, 6)
+    for y in range(6):
+        for x in range(14):
+            if 0.55 < ((x + 0.5 - 7) / 6.6) ** 2 + ((y + 0.5 - 3) / 2.7) ** 2 <= 1:
+                ring.set(x, y, "#e4f2f2")
+    (art / "ring.svg").write_text(ring.svg(opacity=0.75))
     for k in range(3):
         rng = random.Random(50 + k)
         cloud, shade = Canvas(64, 28), Canvas(64, 28)
@@ -1811,6 +2089,13 @@ def main():
             shots, _ = frames([way(make(f)) for f in steps])
             for f, rows in zip(steps, shots):
                 save(f"{name}-{f}{face}", rows, 0.65 / props.FINE, name)
+    # Boats and the people and animals at the water: two pictures each to move between, facing either way.
+    for name in ("skiff", "raft", "guffa", "felucca", "fisher", "washer", "heron", "duck", "buffalo", "icefisher"):
+        make = getattr(props, name)
+        for face, way in (("", lambda m: m), ("-r", lambda m: hd.turn(*m))):
+            shots, _ = frames([way(make(f)) for f in ("a", "b")])
+            for f, rows in zip("ab", shots):
+                save(f"{name}-{f}{face}", rows, 0.45 / props.FINE, name)
     for name, model, size in (("sheep", props.sheep(), 0.5), ("yak", props.yak(), 0.5), ("tent", props.tent(), 0.58), ("bales", props.bales(), 0.4)):
         save(name, frames([model])[0][0], size, name)
     vol, mats, (gate, *rooms) = props.caravanserai()
@@ -1851,6 +2136,7 @@ def main():
         "SEA": dict(zip("xywh", SEA_BOX)),
         "FOG": fog,
         "SQUARES": extras["squares"],
+        "RIVERLIFE": extras["life"],
     }
     js = "// Written by tools/build_art.py.\n" + "".join(
         f"export const {k} = {json.dumps(v)};\n" for k, v in scene.items())

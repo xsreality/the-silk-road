@@ -1,8 +1,8 @@
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, run, props, closeOverlay, setAgentOrder, settings, window, checking, setShared } from "herdr";
+import { agents, terminals, spaces, run, props, closeOverlay, setAgentOrder, settings, window, checking, setShared } from "herdr";
 import { WORLD, TOTAL_KM, LANDMARKS, SPRITES, ROAD, SPARKLES, SMOKE, SITES, WHEEL, FLAGS, VILLAGES, FIREFLIES, ROAD_PX, SEA, PROFILE,
-  FOG } from "./scene.js";
+  FOG, RIVERLIFE } from "./scene.js";
 import { advance, thousands, km, clock, metres, camped, fresh, duration, nameOf, stopAt, riseOf, groundY, PEAK, troubleOf, stormAt,
   charted, chartedShare, mapDraws, lodging } from "./journey.js";
 import { visitAt, nextVisitIn, herald } from "./famous.js";
@@ -270,7 +270,7 @@ const glide = (el) => el.transition("left", { duration: TICK, easing: "linear" }
 const fade = (el, ms = 2600) => el.transition("opacity", { duration: ms, easing: "ease-in-out" });
 
 // The modelled sprites are pictures; the rest are drawn as shapes.
-const MODELLED = /^(camel|horse|monk|packcamel|packhorse|hero-camel|hero-horse|folk-\d|sheep|yak|inn|tent|bales|wheel)\b/;
+const MODELLED = /^(camel|horse|monk|packcamel|packhorse|hero-camel|hero-horse|folk-\d|sheep|yak|inn|tent|bales|wheel|skiff|raft|guffa|felucca|fisher|washer|heron|duck|buffalo|icefisher)\b/;
 const art = (name) => `${ART}/${name}.${MODELLED.test(name) ? "png" : "svg"}`;
 
 function twoFrames(a, b, period, w, h) {
@@ -786,7 +786,7 @@ export default class SilkRoad extends View {
       rows.push(h_flex().gap(8).items_start()
         .child(div().w(34).flex_none().font_family(SERIF).italic().text_size(11.5).text_color(quill).child(clock(e.at)))
         .child(div().mt(5).child(dot(STATE[e.kind]?.color ?? BRONZE, 6)))
-        .child(div().flex_1().font_family(SERIF).text_size(12.5).line_height(1.3).text_color(INK).child(e.text)));
+        .child(div().flex_1().min_w(0).font_family(SERIF).text_size(12.5).line_height(1.3).text_color(INK).child(e.text)));
     }
     return v_flex().id("journal").absolute().left(10).top(10).w(330).h(mapH - 20).rounded(4).border(2).border_color(BRONZE).bg(PARCH)
       .shadow_lg().overflow_hidden()
@@ -873,7 +873,7 @@ export default class SilkRoad extends View {
   }
 
   // Everything alive on the map that is not one of your agents.
-  life(now, s, zk) {
+  life(now, s, zk, season) {
     const out = [];
     const walk = (id, x, y, w, h, opacity, kid) => fade(glide(div().id(`${id}-${zk}`).absolute().left(x - w / 2).top(y - h).opacity(opacity)), TICK)
       .child(kid);
@@ -906,6 +906,7 @@ export default class SilkRoad extends View {
       out.push(walk(`boat-${i}`, (x0 + (x1 - x0) * t) * s, (y0 + (y1 - y0) * t) * s, w, h, 1,
         image(`${ART}/boat${face}.svg`).w(w).h(h).loop("top", { from: 0, to: -0.8 * s, period: 1800 })));
     });
+    out.push(...this.riverside(now, s, zk, season));
     out.push(div().absolute().left(WHEEL[0] * s).top(WHEEL[1] * s).child(twoFrames("wheel-a", "wheel-b", 1400, WHEEL[2] * s, WHEEL[3] * s)));
     // Each flag flies from the top of a pole that stands on its landmark.
     for (const [x, y, color] of FLAGS) {
@@ -914,6 +915,50 @@ export default class SilkRoad extends View {
     const [cx, cy] = ROAD[0];
     out.push(image(`${ART}/fire.svg`).absolute().left((cx - 26) * s).top((cy - 24) * s).w(10 * s).h(10 * s)
       .loop("opacity", { from: 0.55, to: 1, period: 500 }));
+    return out;
+  }
+
+  // Life on the rivers: boats ply up and down the open stretches, people and animals keep to the banks,
+  // and where a river freezes the boats are gone and people fish through the ice instead.
+  riverside(now, s, zk, season) {
+    const icy = season.from === "winter" ? season.to === "winter" || season.t < 0.5 : season.to === "winter" && season.t >= 0.5;
+    const { reaches, boats, folk, rings } = RIVERLIFE;
+    const shut = (n) => icy && reaches[n].ice;
+    const size = (kind) => ({ w: SPRITES[kind].w * s, h: SPRITES[kind].h * s });
+    const at = (pts, t) => {
+      const f = Math.max(0, Math.min(pts.length - 1.001, t * (pts.length - 1))), i = Math.floor(f), k = f - i;
+      const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
+      return { x: x0 + (x1 - x0) * k, y: y0 + (y1 - y0) * k, east: x1 > x0 };
+    };
+    const ring = (x, y, period, w) => image(`${ART}/ring.svg`).absolute().left((x - w / 2) * s).top((y - w * 0.2) * s)
+      .w(w * s).h(w * 0.42 * s).loop("opacity", { from: -1.2, to: 0.9, period });
+    const out = [];
+    boats.forEach(([n, kind, period, phase], i) => {
+      if (shut(n)) return;
+      const a = 2 * Math.PI * (now / period + phase), t = 0.5 - 0.5 * Math.cos(a), down = Math.sin(a) > 0;
+      const { w, h } = size(kind);
+      const crew = kind === "duck" ? 3 : 1;
+      for (let j = 0; j < crew; j++) {
+        const p = at(reaches[n].pts, t - (down ? 1 : -1) * j * 0.035);
+        const face = p.east === down ? "-r" : "";
+        const kid = kind === "duck" || kind === "felucca"
+          ? image(art(`${kind}-a${face}`)).w(w).h(h).loop("top", { from: 0, to: -0.5 * s, period: 1700 + j * 200 })
+          : twoFrames(`${kind}-a${face}`, `${kind}-b${face}`, 1500, w, h);
+        out.push(fade(glide(div().id(`river-${i}-${j}-${zk}`).absolute().left(p.x * s - w / 2).top((p.y + 1.5) * s - h)), TICK).child(kid));
+      }
+    });
+    folk.forEach(([kind, x, y, right, n, cx, cy], i) => {
+      const frozen = shut(n);
+      if (frozen && kind !== "fisher") return;
+      const k = frozen ? "icefisher" : kind, [px, py] = frozen ? [cx, cy + 1] : [x, y];
+      const { w, h } = size(k), face = right ? "-r" : "";
+      const period = { fisher: 4200, icefisher: 3000, washer: 900, heron: 5200 }[k];
+      const kid = k === "buffalo" ? image(art(`buffalo-a${face}`)).w(w).h(h).loop("top", { from: 0, to: -0.4 * s, period: 2600 })
+        : twoFrames(`${k}-a${face}`, `${k}-b${face}`, period, w, h);
+      if (k === "buffalo" || k === "heron") out.push(ring(px, py, 2600 + i * 300, k === "buffalo" ? 11 : 6));
+      out.push(div().absolute().left(px * s - w / 2).top(py * s - h).child(kid));
+    });
+    rings.forEach(([x, y, n], i) => { if (!shut(n)) out.push(ring(x, y, 3800 + i * 610, 7)); });
     return out;
   }
 
@@ -1041,24 +1086,30 @@ export default class SilkRoad extends View {
     const family = new Map(sorted.map((a) => [a.address, kin(a.address)]));
     // A helper that is an agent itself rides under its leader, not in a row of its own.
     const nested = new Set([...family.values()].flatMap((ks) => ks.map((x) => x.k.address)));
-    const groups = new Map();
+    // Every space gets a block, numbered as ctrl-1 to ctrl-9 pick them, even with no travellers.
+    const groups = new Map(spaces().map((sp) => [sp.id, { sp, name: sp.name, members: [] }]));
     for (const a of sorted) {
       if (nested.has(a.address)) continue;
-      const key = a.space_name || "Herdr";
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(a);
+      if (!groups.has(a.space)) groups.set(a.space, { sp: null, name: a.space_name || "Herdr", members: [] });
+      groups.get(a.space).members.push(a);
     }
-    const blocks = [...groups.entries()].map(([space, members], gi) => {
+    const blocks = [...groups.values()].map(({ sp, name: space, members }, gi) => {
+      const here = !!sp?.active, n = sp?.index ?? gi + 1;
       const count = (st) => members.filter((a) => a.status === st).length;
       const chips = [["blocked", "need you"], ["working", "on the road"], ["done", "made camp"], ["idle", "resting"]]
         .filter(([st]) => count(st) > 0)
         .map(([st, word]) => h_flex().items_center().gap(5).px(6).py(1).rounded(3).bg("#00000040").border(1).border_color("#ffffff14")
           .child(dot(STATE[st].color, 7)).child(div().text_size(10.5).text_color(TEXT).child(`${count(st)} ${word}`)));
-      return v_flex().gap(4).p(8).rounded(3).border(1).border_color(BRONZE).bg("#161a28")
-        .child(h_flex().items_center().gap(8)
-          .child(div().w(12).h(9).flex_none().bg(this.banner(members[0])).border(1).border_color("#00000080"))
-          .child(div().font_family(SERIF).font_weight(700).text_size(14).text_color(GOLD).child(`${ROMAN[gi] ?? gi + 1} · ${space}`))
-          .child(div().flex_1())
+      return v_flex().gap(4).p(8).rounded(3).border(here ? 2 : 1).border_color(here ? GOLD : BRONZE).bg(here ? "#1d2236" : "#161a28")
+        .child(h_flex().id(`space-${sp?.id ?? space}`).items_center().gap(8).mx(-4).px(4).py(1).rounded(3)
+          .when(!!sp && !here, (el) => el.cursor_pointer().hover((h) => h.bg("#2a3048"))
+            .tooltip(n <= 9 ? `Go to this space · ctrl-${n}` : "Go to this space")
+            .on_click(() => run("space.select", { id: sp.id })))
+          .child(div().w(12).h(9).flex_none().border(1).border_color(members.length ? "#00000080" : BRONZE)
+            .when(members.length > 0, (el) => el.bg(this.banner(members[0]))))
+          .child(div().flex_1().min_w(0).truncate().font_family(SERIF).font_weight(700).text_size(14).text_color(GOLD)
+            .child(`${ROMAN[n - 1] ?? n} · ${space}`))
+          .when(here, (el) => el.child(div().flex_none().font_family(SERIF).italic().text_size(11).text_color(DIM).child("here")))
           .child(div().w(22).h(22).rounded(99).border(1).border_color(BRONZE).flex().items_center().justify_center()
             .font_family(SERIF).font_weight(700).text_size(11).text_color(GOLD).child(String(members.length))))
         .child(h_flex().flex_wrap().gap(4).children(chips))
@@ -1069,8 +1120,12 @@ export default class SilkRoad extends View {
           const row = h_flex().id(`row-${a.address}`).items_center().gap(8).px(8).py(4).rounded(3).cursor_pointer()
             .bg(on ? PARCH : lit ? "#2a3048" : "#00000000")
             .on_hover((v, cx) => this.setHover(a.address, v, cx))
-            .on_click((e, cx) => (e.click_count >= 2 ? this.ride(a.address, cx) : this.select(a.address, cx)))
-            .when(kids > 0, (el) => el.tooltip(`${kids} helper${kids > 1 ? "s" : ""} travelling with it`))
+            .on_click((e, cx) => {
+              if (e.click_count < 2) return this.select(a.address, cx);
+              if (this.follow !== a.address) this.ride(a.address, cx);
+              this.open(a);
+            })
+            .tooltip(`Click: light it up on the map · Double-click: follow it and open its terminal${kids > 0 ? ` · ${kids} helper${kids > 1 ? "s" : ""} travelling with it` : ""}`)
             .child(dot(STATE[a.status].color, 9))
             .child(v_flex().flex_1().min_w(0).gap(2)
               .child(div().truncate().font_family(SERIF).font_weight(700).text_size(13).text_color(on ? INK : TEXT).child(nameOf(a)))
@@ -1111,7 +1166,7 @@ export default class SilkRoad extends View {
       .children(lines.map((e, i) => h_flex().gap(7).items_start().opacity(1 - i * 0.13)
         .child(div().mt(4).child(dot(e.status === "famous" ? GOLD : e.status === "feast" ? FEAST : STATE[e.status]?.color ?? DIM, 6)))
         .child(v_flex().flex_1().min_w(0)
-          .child(div().truncate().font_family(SERIF).text_size(12).text_color(TEXT).child(e.text))
+          .child(div().font_family(SERIF).text_size(12).line_height(1.3).text_color(TEXT).child(e.text))
           .child(div().font_family(SERIF).italic().text_size(10.5).text_color(DIM).child(`${clock(e.at)} · ${e.place}`))))));
   }
 
@@ -1332,7 +1387,7 @@ export default class SilkRoad extends View {
       .child(fade(div().id("day").absolute().top(0).left(0).w(wW).h(wH).opacity(1 - sk.night))
         .child(image(`${ART}/atmosphere.svg`).absolute().top(0).left(0).w(wW).h(wH))
         .child(fx.shadows))
-      .children(this.measured ? this.life(now, s, zk) : [])
+      .children(this.measured ? this.life(now, s, zk, season) : [])
       .children(bodies)
       .children(fx.over)
       .children(this.nightfall(sk, s, wW, wH, season.from === "summer" || season.to === "summer"))

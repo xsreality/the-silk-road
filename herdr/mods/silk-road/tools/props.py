@@ -639,7 +639,7 @@ class Fine:
     def done(self, mats):
         """The finer Vol, with each texture stretched to keep its size in model units."""
         k = self.k
-        return self.v, {key: Mat(m.base, m.tex and (lambda P, n, t=m.tex: t((P[0] / k, P[1] / k, P[2] / k), n)), m.flat, m.glow)
+        return self.v, {key: Mat(m.base, m.tex and (lambda P, n, t=m.tex: t((P[0] / k, P[1] / k, P[2] / k), n)), m.flat, m.glow, m.outline)
                         for key, m in mats.items()}
 
 
@@ -870,3 +870,221 @@ def yak():
     for x in (-2.6, 2.6):
         v.limb((x, 6.6, 8.6), (x * 1.5, 7.2, 11), 0.6, HORN)
     return v, {COAT: Mat("#3d322a", mottle(2, 1.6, 0.6), flat=False), HORN: Mat("#e8dfcc"), LEG: Mat("#2a221c")}
+
+
+# ---------- life on the rivers: boats and the people and animals at the water ----------
+
+def _sitter(v, x, y, z, robe, skin, eye, hat, hands, straw=True):
+    """Someone seated or kneeling, facing down and left, with each hand at a point. Returns the top of the head."""
+    v.ball(x, y + 1.4, z + 1.2, 2.2, 2.4, 1.3, robe)
+    v.ball(x, y, z + 4.2, 2.1, 1.6, 3.4, robe)
+    for side, hand in zip((-1, 1), hands):
+        v.limb((x + side * 1.8, y, z + 6.2), hand, 0.6, robe, 0.5)
+        v.ball(*hand, 0.55, 0.55, 0.55, skin)
+    hr = 1.55
+    v.ball(x, y + 0.2, z + 9.0, hr, hr * 0.95, hr * 1.08, skin)
+    for ex in (-0.6, 0.6):
+        v.put(x + ex, y + 0.2 + hr * 0.92, z + 8.9, eye)
+    if straw:
+        v.cone(x, y + 0.1, 2.8, z + 9.9, z + 11.8, hat)
+    else:
+        v.ball(x, y + 0.1, z + 10.2, hr * 1.1, hr * 1.05, hr * 0.7, hat)
+    return z + 11.8
+
+
+def _hull(v, half_w, half_l, tall, mat, inside, rim):
+    """A boat's hull along y, pointed at both ends, flaring up to its rim, hollow inside."""
+    shape = lambda w, l: (lambda x, y, z: abs(x) <= w * max(0.0, 1 - (y / l) ** 2) ** 0.6 * (0.55 + 0.45 * z / tall))
+    v.fill(-half_w, half_w, -half_l, half_l, 0, tall, mat, shape(half_w, half_l))
+    v.fill(-half_w, half_w, -half_l, half_l, 1.2, tall + 1, inside, shape(half_w - 0.7, half_l - 1.4))
+    v.fill(-half_w, half_w, -half_l, half_l, tall + 1, tall + 2, 0)
+    v.paint(-half_w, half_w, -half_l, half_l, tall - 0.8, tall, rim, only=mat)
+
+
+def _river_mats(robe, hat):
+    ROBE, FACE, EYE, HAT = 1, 2, 3, 4
+    return {ROBE: Mat(robe, lambda P, n: -0.5 if P[0] % 2 < 0.3 else 0.0, flat=False), FACE: Mat(SKIN, flat=False),
+            EYE: Mat(INK), HAT: Mat(hat, lambda P, n: -0.8 if (P[0] + P[1]) % 1.4 < 0.3 else 0.0, flat=False)}
+
+
+def skiff(frame="a"):
+    """A fishing skiff, poled along by a boatman in a straw hat, its net heaped in the bow."""
+    ROBE, FACE, EYE, HAT, HULL, FLOOR, RIM, POLE, NET = range(1, 10)
+    mats = {**_river_mats("#3a5f8a", "#c9a24a"), HULL: Mat("#6e4426", planks(1.6, 3), flat=False), FLOOR: Mat("#4e2e16"),
+            RIM: Mat("#a8743e", flat=False), POLE: Mat("#8a6236", flat=False), NET: Mat("#9a8a6a", mottle(4, 1.2, 0.6), flat=False)}
+    v = Fine(-6, 6, -12, 12, 24)
+    _hull(v, 3.0, 11.0, 3.2, HULL, FLOOR, RIM)
+    v.ball(0, 6, 1.8, 1.5, 2.2, 0.9, NET)
+    top, low = ((2.6, -9.5, 18), (3.6, 0.5, 0.5)) if frame == "a" else ((2.4, -2.5, 18), (3.6, -11, 0.5))
+    v.limb(top, low, 0.32, POLE)
+    t = lambda k: tuple(top[q] + (low[q] - top[q]) * k for q in range(3))
+    v.ball(0, -6, 2.6, 1.7, 1.5, 1.2, ROBE)
+    v.limb((0, -6, 2.5), (0, -6, 8.5), 1.6, ROBE, 1.4)
+    for side, hand in ((-1, t(0.35)), (1, t(0.55))):
+        v.limb((side * 1.5, -6, 8.4), hand, 0.55, ROBE, 0.45)
+        v.ball(*hand, 0.55, 0.55, 0.55, FACE)
+    v.ball(0, -5.8, 11.2, 1.5, 1.45, 1.6, FACE)
+    for ex in (-0.6, 0.6):
+        v.put(ex, -4.4, 11.1, EYE)
+    v.cone(0, -5.9, 2.8, 12.1, 14.0, HAT)
+    return v.done(mats)
+
+
+def raft(frame="a"):
+    """A Yellow River raft: blown-up sheepskins under a lashed frame of poles, rowed with a long sweep."""
+    ROBE, FACE, EYE, HAT, BAG, POLE, OAR = range(1, 8)
+    mats = {**_river_mats("#6a4a7a", "#3a2a1a"), BAG: Mat("#c8a878", mottle(5, 1.4, 0.5), flat=False),
+            POLE: Mat("#7a5230", flat=False), OAR: Mat("#9a6a3a", flat=False)}
+    v = Fine(-9, 9, -10, 10, 18)
+    for x in (-3.8, 0, 3.8):
+        for y in (-6.3, -2.1, 2.1, 6.3):
+            v.ball(x, y, 1.4, 1.9, 2.0, 1.5, BAG)
+    for x in (-4.6, 0, 4.6):
+        v.limb((x, -8.2, 3.0), (x, 8.2, 3.0), 0.4, POLE)
+    for y in (-7.8, 0, 7.8):
+        v.limb((-5.6, y, 3.2), (5.6, y, 3.2), 0.4, POLE)
+    blade = (7.8, 7.5, 0.6) if frame == "a" else (7.8, -6.5, 0.6)
+    grip = (1.8, 0.8 if frame == "a" else -1.2, 6.8)
+    v.limb(grip, blade, 0.35, OAR)
+    v.ball(*blade, 0.6, 1.3, 0.4, OAR)
+    _sitter(v, 0, -1.2, 3.2, ROBE, FACE, EYE, HAT, ((-0.6, 1.0, 6.4), grip), straw=False)
+    return v.done(mats)
+
+
+def guffa(frame="a"):
+    """A round basket boat of the Tigris, sealed with bitumen, paddled by one man with a sack aboard."""
+    ROBE, FACE, EYE, HAT, BASKET, RIM, PADDLE, SACK = range(1, 9)
+    mats = {**_river_mats("#b07a48", "#efe6d0"), BASKET: Mat("#3a3028", lambda P, n: -0.6 if (P[0] * 1.3 + P[2] * 2) % 2 < 0.5 else 0.0, flat=False),
+            RIM: Mat("#a08050", flat=False), PADDLE: Mat("#8a6236", flat=False), SACK: Mat("#c8b088", flat=False)}
+    v = Fine(-8, 8, -8, 8, 18)
+    v.fill(-5, 5, -5, 5, 0, 3.4, BASKET, lambda x, y, z: x * x + y * y <= (3.6 + z * 0.4) ** 2)
+    v.fill(-5, 5, -5, 5, 1, 3.5, 0, lambda x, y, z: x * x + y * y <= (2.9 + z * 0.4) ** 2)
+    v.fill(-5, 5, -5, 5, 2.8, 3.4, RIM, lambda x, y, z: (2.9 + z * 0.4) ** 2 < x * x + y * y <= (3.6 + z * 0.4) ** 2)
+    v.ball(-1.6, 2.0, 2.2, 1.4, 1.3, 1.3, SACK)
+    blade = (5.6, 3.5, 0.8) if frame == "a" else (5.6, -3.5, 0.8)
+    grip = (2.4, 0.2, 7.6)
+    v.limb(grip, blade, 0.3, PADDLE)
+    v.ball(*blade, 0.5, 1.2, 0.9, PADDLE)
+    _sitter(v, 0.4, -1.0, 1.0, ROBE, FACE, EYE, HAT, ((2.0, 1.5, 5.0), grip), straw=False)
+    return v.done(mats)
+
+
+def felucca(frame="a"):
+    """A trading boat under a lateen sail: a long yard slung slantwise from a short mast."""
+    ROBE, FACE, EYE, HAT, HULL, FLOOR, RIM, MAST, SAIL, BAND = range(1, 11)
+    mats = {**_river_mats("#2f6fa8", "#efe6d0"), HULL: Mat("#5a3a20", planks(1.6, 5), flat=False), FLOOR: Mat("#3e2612"),
+            RIM: Mat("#e8dcc0", flat=False), MAST: Mat("#6e4426", flat=False),
+            SAIL: Mat("#f2ead6", lambda P, n: -0.4 if P[1] % 3 < 0.5 else 0.0, flat=False, outline=True), BAND: Mat("#b03a2a", flat=False)}
+    v = Fine(-6, 6, -15, 15, 36)
+    _hull(v, 3.4, 14.0, 3.8, HULL, FLOOR, RIM)
+    v.paint(-3.4, 3.4, -14, 14, 2.0, 2.6, BAND, only=HULL)
+    v.limb((0, -1, 1.5), (0, -1, 22), 0.45, MAST)
+    a, b, c = (-12.0, 11.0), (9.0, 33.0), (6.5, 4.5)
+    v.limb((0.3, a[0], a[1]), (0.3, b[0], b[1]), 0.35, MAST)
+
+    def inside(x, y, z):
+        d = lambda p, q: (q[0] - p[0]) * (z - p[1]) - (q[1] - p[1]) * (y - p[0])
+        s1, s2, s3 = d(a, b), d(b, c), d(c, a)
+        return (s1 <= 0 and s2 <= 0 and s3 <= 0) or (s1 >= 0 and s2 >= 0 and s3 >= 0)
+    v.fill(0.4, 1.2, -13, 10, 4, 33, SAIL, inside)
+    _sitter(v, 0, -10.5, 1.4, ROBE, FACE, EYE, HAT, ((-1.2, -8.6, 5.4), (1.4, -8.4, 5.2)), straw=False)
+    return v.done(mats)
+
+
+def fisher(frame="a"):
+    """An angler on the bank with a long rod, the line running down to the water, and his creel beside him."""
+    ROBE, FACE, EYE, HAT, ROD, LINE, CREEL, STONE = range(1, 9)
+    mats = {**_river_mats("#8a5a2a", "#c9a24a"), ROD: Mat("#6e4a26", flat=False), LINE: Mat("#e8e2d2", outline=False),
+            CREEL: Mat("#a8844a", lambda P, n: -0.7 if (P[0] + P[2]) % 1.2 < 0.4 else 0.0, flat=False), STONE: Mat("#8a8278", flat=False)}
+    v = Fine(-6, 6, -5, 17, 18)
+    v.ball(0, -0.5, 0.9, 2.4, 2.0, 1.0, STONE)
+    grip = (1.0, 2.2, 5.6)
+    tip = (1.4, 13.5, 13.0) if frame == "a" else (1.4, 14.5, 9.5)
+    v.limb(grip, tip, 0.3, ROD, 0.2)
+    v.limb(tip, (1.4, tip[1] + 1.2, 0.2), 0.16, LINE)
+    _sitter(v, 0, -0.2, 1.8, ROBE, FACE, EYE, HAT, ((-0.4, 2.0, 5.2), grip))
+    v.ball(-3.4, 0.6, 1.3, 1.3, 1.3, 1.3, CREEL)
+    return v.done(mats)
+
+
+def washer(frame="a"):
+    """A woman at the water's edge beating the washing on a flat stone, a basket of cloth beside her."""
+    ROBE, FACE, EYE, HAT, STONE, CLOTH, RED, BLUE, BASKET = range(1, 10)
+    mats = {**_river_mats("#a8322a", "#efe6d0"), STONE: Mat("#9a9288", flat=False), CLOTH: Mat("#f2ecdc", flat=False),
+            RED: Mat("#c84a2a", flat=False), BLUE: Mat("#3a6aa8", flat=False),
+            BASKET: Mat("#b08a4a", lambda P, n: -0.7 if (P[0] + P[2]) % 1.2 < 0.4 else 0.0, flat=False)}
+    v = Fine(-7, 6, -5, 9, 16)
+    v.box(-2.4, 2.4, 3.4, 7.0, 0, 1.2, STONE)
+    v.ball(0.4, 5.0, 1.5, 1.6, 1.3, 0.5, CLOTH)
+    hand = (0, 4.2, 3.6) if frame == "a" else (0, 4.8, 2.0)
+    _sitter(v, 0, -0.4, 0, ROBE, FACE, EYE, HAT, ((-0.9, hand[1], hand[2]), (0.9, hand[1], hand[2])), straw=False)
+    v.fill(-6, -2.6, -2, 1.6, 0, 2.6, BASKET, lambda x, y, z: (x + 4.3) ** 2 + (y + 0.2) ** 2 <= 2.9)
+    v.ball(-4.6, -0.6, 2.8, 1.0, 0.9, 0.6, RED)
+    v.ball(-3.8, 0.4, 2.9, 0.9, 0.9, 0.6, BLUE)
+    return v.done(mats)
+
+
+def heron(frame="a"):
+    """A grey heron standing in the shallows: upright and watching, or stabbing down at a fish."""
+    GREY, WHITE, BLACK, BILL, LEG = range(1, 6)
+    mats = {GREY: Mat("#7a8694", lambda P, n: -0.5 if P[1] % 1.6 < 0.4 else 0.0, flat=False), WHITE: Mat("#e8ecee", flat=False), BLACK: Mat("#2a2e36"),
+            BILL: Mat("#e0b040", flat=False), LEG: Mat("#b09040", flat=False)}
+    v = Fine(-4, 4, -5, 11, 18)
+    for x in (-0.5, 0.5):
+        v.limb((x, 0, 7.5), (x, 0.3, 0), 0.22, LEG)
+    v.ball(0, 0, 9.2, 1.9, 3.0, 2.0, GREY)
+    v.limb((0, -2.4, 9.4), (0, -4.0, 7.6), 1.0, GREY, 0.4)
+    v.limb((0, -2.8, 8.6), (0, -4.2, 7.2), 0.5, BLACK, 0.3)
+    if frame == "a":
+        neck, head, bill = [(0, 1.8, 9.6), (0, 2.6, 12.0), (0, 2.2, 14.0)], (0, 2.6, 14.6), (0, 5.4, 14.2)
+    else:
+        neck, head, bill = [(0, 1.8, 9.4), (0, 4.0, 8.4), (0, 5.4, 5.6)], (0, 5.8, 4.8), (0, 7.8, 2.2)
+    for p, q in zip(neck, neck[1:]):
+        v.limb(p, q, 0.55, WHITE, 0.45)
+    v.ball(*head, 0.75, 1.0, 0.7, WHITE)
+    v.limb(head, bill, 0.3, BILL, 0.12)
+    v.put(head[0] + 0.5, head[1] + 0.3, head[2] + 0.2, BLACK)
+    v.put(head[0] - 0.5, head[1] + 0.3, head[2] + 0.2, BLACK)
+    return v.done(mats)
+
+
+def duck(frame="a"):
+    """A mallard paddling: brown body, green head, yellow bill."""
+    BODY, HEAD, BILL, WING = range(1, 5)
+    mats = {BODY: Mat("#8a6a4a", flat=False), HEAD: Mat("#2e6a3a", flat=False), BILL: Mat("#e8b030"), WING: Mat("#d8d0c0", flat=False)}
+    v = Fine(-3, 3, -4, 5, 6)
+    v.ball(0, 0, 1.2, 1.3, 2.1, 1.1, BODY)
+    v.ball(0, -1.8, 1.8, 0.7, 0.8, 0.6, WING)
+    v.ball(0, 1.8, 2.7, 0.8, 0.8, 0.8, HEAD)
+    v.limb((0, 2.4, 2.5), (0, 3.4, 2.3), 0.3, BILL)
+    return v.done(mats)
+
+
+def buffalo(frame="a"):
+    """A water buffalo wallowing up to its back, its swept horns and nose above the water."""
+    HIDE, HORN, EYE = 1, 2, 3
+    mats = {HIDE: Mat("#3e3a3c", mottle(6, 1.6, 0.4), flat=False), HORN: Mat("#b8aa90", flat=False), EYE: Mat("#1a1414")}
+    v = Fine(-8, 8, -7, 10, 10)
+    v.ball(0, -1.0, 0, 3.0, 4.6, 2.0, HIDE)
+    v.limb((0, 2.4, 1.2), (0, 5.2, 2.6), 1.6, HIDE, 1.3)
+    v.ball(0, 6.4, 2.6, 1.4, 2.0, 1.4, HIDE)
+    for side in (-1, 1):
+        v.limb((side * 0.9, 5.4, 3.8), (side * 4.0, 4.8, 4.4), 0.6, HORN, 0.5)
+        v.limb((side * 4.0, 4.8, 4.4), (side * 4.2, 3.0, 5.6), 0.5, HORN, 0.25)
+        v.ball(side * 1.6, 5.6, 3.3, 0.7, 0.4, 0.5, HIDE)
+        v.put(side * 0.8, 7.6, 3.0, EYE)
+    return v.done(mats)
+
+
+def icefisher(frame="a"):
+    """Fishing through the ice in winter: a heavy coat and fur hat, on a stool by a hole in the ice."""
+    ROBE, FACE, EYE, HAT, HOLE, ROD, STOOL = range(1, 8)
+    mats = {**_river_mats("#5a4a3a", "#7a5a3a"), HOLE: Mat("#22303c"), ROD: Mat("#6e4a26", flat=False), STOOL: Mat("#8a6236", flat=False)}
+    v = Fine(-5, 5, -4, 9, 15)
+    v.fill(-2, 2, 4, 8, 0, 0.4, HOLE, lambda x, y, z: x * x + (y - 6) ** 2 <= 2.2)
+    v.box(-1.2, 1.2, -1.2, 1.2, 0, 1.8, STOOL)
+    grip = (0.6, 2.4, 5.0)
+    tip = (0.6, 5.2, 4.2) if frame == "a" else (0.6, 5.2, 3.0)
+    v.limb(grip, tip, 0.25, ROD)
+    _sitter(v, 0, -0.2, 1.8, ROBE, FACE, EYE, HAT, ((-0.5, 2.2, 4.8), grip), straw=False)
+    return v.done(mats)
