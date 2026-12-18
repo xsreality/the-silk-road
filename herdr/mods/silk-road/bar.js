@@ -1,8 +1,9 @@
 // The road in the status bar: a small cross-section with every agent on it, and word of famous travellers.
 import { div, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, theme, run, notify, window } from "herdr";
+import { agents, theme, run, notify, window, terminalRows } from "herdr";
 import { advance, nameOf, stopAt, troubleOf, duration, groundY, km, mapIsOpen } from "./journey.js";
+import { meetings } from "./encounters.js";
 import { visitAt, nextVisitIn, herald } from "./famous.js";
 import { heraldFeasts } from "./festivals.js";
 import { placeName, feastNews } from "./fete.js";
@@ -40,6 +41,7 @@ function announce(view, alerts, now) {
 export function renderBar(view) {
   const now = Date.now(), t = theme(), list = agents();
   const { trips, alerts } = advance(view, list, now);
+  meetings(view, list, now, screenOf);
   announce(view, alerts, now);
   const visit = visitAt(now), feast = feastNews(now);
   const glide = (el) => el.transition("left", { duration: BEAT, easing: "linear" }).transition("top", { duration: BEAT, easing: "linear" });
@@ -71,4 +73,11 @@ export function renderBar(view) {
         .children(dots)
         .when(!!visit, (el) => el.child(glide(div().id(`bar-famous-${visit.slot}`).absolute().left(x(visit.d) - 5).top(y(visit.d) - 13))
           .text_size(11).text_color("#ffd76a").child("★")))));
+}
+
+// The last lines on an agent's screen, read only to guess what kind of work it was just given. Null when it has no view.
+export function screenOf(address) {
+  const total = terminalRows(address, 0, 0)?.total;
+  if (!total) return null;
+  return terminalRows(address, Math.max(0, total - 14), 14)?.rows.map((r) => r.cells.map((c) => c.text).join("")).join("\n") ?? null;
 }

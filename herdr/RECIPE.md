@@ -47,6 +47,11 @@ The layout uses its own theme, `silk-road`, and has no title bar. From top to bo
 - **Seasons.** Set by today's date, each change fading over 20 days from 1 March, 5 May, 20 September and 20 November. Each region keeps its real climate: snow on the high passes, Persia and Anatolia in winter, bare trees and a frozen Yellow River in China, green Gandhara and Mesopotamia in the winter rains, blossom and tulips in spring, golden poplars in autumn.
 - **Rivers.** The rivers wind in meanders of uneven size and widen downstream, and side streams join them. Their banks have sand bars on the inside of bends, reeds, and a green floodplain. The water stands high in spring and low in autumn. In winter the Yellow River freezes, and the others freeze where snow falls.
 - **Life on the rivers.** Boats ply the open stretches: sheepskin rafts and skiffs on the Yellow River, a sailboat and a round basket boat on the Tigris. Ducks paddle, and fishers, washerwomen, herons and a water buffalo keep to the banks. On frozen stretches the boats are gone and people fish through the ice.
+- **Talk on the road.** Speech bubbles rise over whoever speaks. Each caravan says something now and then that fits where it is and how it is doing: about 250 lines, mostly real history with a joke, walked in turn so they rarely repeat.
+  - **Two caravans meet.** They greet each other in the local tongue ("Staray ma shay!" near the Khyber, "Kolay gelsin!" in Anatolia) and trade goods from the last towns they passed. The journals, the chronicle and the traveller card record it.
+  - **A traveller of history.** They say something they really wrote or are told to have said, and the first time give a keepsake, such as Marco Polo's golden paiza. The card collects them, 14 in all.
+  - **The people of the road.** Towns call out as a caravan passes, with what is on there today and word of the road ahead. Other caravans trade news, couriers want the road, pilgrims want alms, herders offer kumis, ferrymen and bridge keepers wait at the rivers, and innkeepers chat with their guests.
+  - **When you give an agent work,** its caravan answers at once, with a joke about the kind of work if its screen shows what that is.
 - **Festivals.** 31 festivals on their real dates, worked out from the sun and the moon: the Spring Festival in Chang'an, Nowruz from Merv to Kashgar, the Eids in Samarkand and Bukhara, Easter in Constantinople, Diwali in Taxila, and more. Ordinary days bring markets, weddings and great caravans. A festival shows lanterns, stalls, dancers and bonfires beside its town under a pink plate, with fireworks at night. The top bar, the status bar and the chronicle carry the news.
 - Everything that moves glides between 4-second ticks. Nothing is redrawn while the window is hidden.
 
@@ -57,12 +62,13 @@ The layout uses its own theme, `silk-road`, and has no title bar. From top to bo
   - `main.js`: the view. `props().role` `"map"` draws only the map, `"caravanserai"` only the panels; an overlay is the full dialog; otherwise it is the status-bar road.
   - `bar.js`: the status-bar road and its toasts.
   - `journey.js`: the shared bookkeeping (trips, chronicle, fog), one module-level record for every copy, saved to `localStorage`.
+  - `encounters.js`: the meetings and everything said on the road, recorded once in the shared record so every copy shows the same.
   - `famous.js`: the travellers of history. `calendar.js`: the seasons and the Chinese, Islamic and Persian calendars. `festivals.js` and `fete.js`: the festivals and how they are drawn.
-  - `scene.js`: generated data: positions, the road, sprite sizes, the profile, the fog grid, festival grounds and `RIVERLIFE` (the open river stretches, the boats on them, and the spots on the banks).
-  - `art/`: 422 generated files, about 9.8 MB. Modelled things are PNG; small effects are SVG.
+  - `scene.js`: generated data: positions, the road, sprite sizes, the profile, the fog grid, festival grounds, `RIVERLIFE` (the open river stretches, the boats on them, and the spots on the banks) and `CROSSINGS` (where the road meets a river).
+  - `art/`: 436 generated files, about 9.8 MB. Modelled things are PNG; small effects are SVG.
   - `tools/` (Python 3, standard library only): `python3 tools/build_art.py` rebuilds `art/` and `scene.js` in about 40 seconds. `hd.py` renders cube models, `landmarks.py` and `props.py` hold the models, and `build_art.py` lays out the map, the rivers and the seasons.
 - `layouts/silk-road.json` and `themes/silk-road.json`: the layout and its theme. It uses the shipped mods `tabs`, `pane`, `files`, `changes` and `workspace-status`.
-- `herdr` functions: `agents()`, `terminals()`, `spaces()`, `run()` (`pane.focus`, `space.select`, `mod.open`, `terminal.peek`, `layout.toggle`), `setShared()`, `notify()`, `closeOverlay()`, `setAgentOrder()`, `settings()`, `theme()`, `window()`, `checking()`, `localStorage`. No network, no programs, no files outside its folder.
+- `herdr` functions: `agents()`, `terminals()`, `spaces()`, `terminalRows()`, `run()` (`pane.focus`, `space.select`, `mod.open`, `terminal.peek`, `layout.toggle`), `setShared()`, `notify()`, `closeOverlay()`, `setAgentOrder()`, `settings()`, `theme()`, `window()`, `checking()`, `localStorage`. No network, no programs, no files outside its folder. It reads the last lines of an agent's screen only to pick a joke, and keeps nothing of them.
 
 ## Watch out
 
@@ -83,5 +89,6 @@ The layout uses its own theme, `silk-road`, and has no title bar. From top to bo
 - `m` switches the fog and `t` cycles the sky. A famous traveller appears within 40 minutes.
 - In the layout, clicking a space's heading switches space, and double-clicking an agent goes to its pane.
 - `seasonOn()` gives winter on 15 February, spring fading in on 10 March, summer on 1 July and autumn on 1 November.
+- Two working caravans that pass greet and trade, and both journals record it. Sending an agent a message makes its caravan answer.
 - In summer, boats move on the rivers. In winter, the Yellow River is frozen and people fish through the ice.
 - On a festival day the town shows its festival under a pink plate, and the chronicle has one line for it.

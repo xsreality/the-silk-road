@@ -278,11 +278,11 @@ ROAD_POINTS = [
 # Where each landmark stands, relative to its road point.
 SITE = {"karakoram": (44, -6), "persia": (-56, -4)}
 
-# Each river from source to mouth: its course, its half-width there and at the mouth, how far its bends swing, its water.
+# Each river from source to mouth: its course, its half-width there and at the mouth, how far its bends swing, its water, its name.
 RIVERS = [
-    ([(690, -10), (712, 60), (742, 132), (790, 196), (880, 222), (970, 232)], (2.6, 4.4), 8, "silt"),
-    ([(430, 196), (470, 240), (520, 300), (566, 360), (610, 392)], (1.9, 3.3), 7, "clear"),
-    ([(970, 404), (880, 420), (800, 466), (760, 510), (740, 550)], (3.0, 4.6), 8, "green"),
+    ([(690, -10), (712, 60), (742, 132), (790, 196), (880, 222), (970, 232)], (2.6, 4.4), 8, "silt", "Yellow River"),
+    ([(430, 196), (470, 240), (520, 300), (566, 360), (610, 392)], (1.9, 3.3), 7, "clear", "Oxus"),
+    ([(970, 404), (880, 420), (800, 466), (760, 510), (740, 550)], (3.0, 4.6), 8, "green", "Tigris"),
 ]
 # Side streams, from their spring to where they join a river (the last point is moved onto it).
 STREAMS = [
@@ -495,7 +495,7 @@ def rivers(road, sites):
         ds = min([((x - sx) ** 2 + (y - sy) ** 2) ** 0.5 for sx, sy in sites] + [1e9])
         return max(0.0, min(1.0, (dr - 8) / 16, (ds - 30) / 24))
 
-    for ri, (pts, width, swing, water) in enumerate(RIVERS):
+    for ri, (pts, width, swing, water, _) in enumerate(RIVERS):
         _courses.append(Course(winding(pts, swing, 700 + ri, calm, width), width, water, 700 + ri))
         _courses[-1].root = ri
     for si, (pts, into, width, swing) in enumerate(STREAMS):
@@ -1259,6 +1259,20 @@ def world(d_of, stop_d, season="summer"):
             if ok:
                 run.append(i)
                 icy = ice
+    # Where the road crosses each river, as a share of the road, and whether it freezes there in winter.
+    crossings = []
+    for ri, c in enumerate(courses[:len(RIVERS)]):
+        near = [k for k, (x, y) in enumerate(road)
+                if min((x - c.x[i]) ** 2 + (y - c.y[i]) ** 2 for i in range(0, len(c.x), 4)) < (max(c.r) + 2) ** 2]
+        spans = []
+        for k in near:
+            if spans and k - spans[-1][-1] <= 2:
+                spans[-1].append(k)
+            else:
+                spans.append([k])
+        for ks in spans:
+            x, y = road[ks[len(ks) // 2]]
+            crossings.append({"d": round(road_d[ks[len(ks) // 2]], 4), "river": RIVERS[ri][4], "ice": frozen(c, x, y)})
     life = {"reaches": [], "boats": [], "folk": [], "rings": []}
     afloat = {"silt": ("raft", "skiff"), "clear": ("skiff",), "green": ("felucca", "guffa")}
     ashore = {"silt": ("fisher", "washer", "heron"), "clear": ("fisher", "heron", "washer"), "green": ("buffalo", "fisher", "washer", "heron")}
@@ -1327,7 +1341,7 @@ def world(d_of, stop_d, season="summer"):
               "flags": [(round(x, 1), round(y, 1), colour) for x, y, colour in marks["flags"]],
               "villages": [{"name": n, "x": round(x), "y": round(y), "d": round(stop_d[n], 4)} for n, x, y in villages],
               "fireflies": banks, "road_px": round(px), "veil": veil, "lights": lights, "squares": squares,
-              "life": life}
+              "life": life, "crossings": sorted(crossings, key=lambda q: q["d"])}
     return rows, [(round(x, 1), round(y, 1), round(d, 4)) for (x, y), d in zip(road, road_d)], tops, extras
 
 
@@ -1820,6 +1834,81 @@ def effects(art):
         f'<rect width="{WW}" height="{WH}" fill="url(#sun)"/></svg>')
 
 
+def keepsakes(art):
+    """The gifts of the travellers of history, as small icons for the traveller's card."""
+    GOLD, GOLD_HI, SILVER, CREAM, PAPER_DARK = "#d9a336", "#f4d27a", "#b8bcc4", "#f0e4c0", "#c8b48a"
+    icons = {}
+    c = icons["zhangqian"] = Canvas(12, 12)
+    c.line(6, 1, 7, 3, "#5a7a30")
+    c.ellipse(9, 2.5, 1.8, 1, "#6a9a3a")
+    for x, y in ((4, 5), (7, 5), (5.5, 7.5), (3, 8), (8, 8), (5.5, 10)):
+        c.ellipse(x, y, 1.6, 1.6, "#6a2a7a")
+        c.set(x - 1, y - 1, "#a05ab8")
+    c = icons["ganying"] = Canvas(12, 12)
+    c.poly([(6, 10), (1, 4), (3, 2), (6, 1.5), (9, 2), (11, 4)], "#f0c8a8")
+    for x in (3, 5, 7, 9):
+        c.line(6, 10, x, 2, "#c88a70")
+    c.rect(5, 10, 3, 1, "#c88a70")
+    c = icons["faxian"] = Canvas(12, 12)
+    for y in (3, 5, 7):
+        c.rect(1, y, 10, 2, "#d8b878" if y != 5 else "#c8a868")
+    c.rect(3, 2, 1, 8, "#7a4a26")
+    c.rect(8, 2, 1, 8, "#7a4a26")
+    c = icons["kumarajiva"] = Canvas(12, 12)
+    c.line(2, 10, 8, 4, "#8a5a2a")
+    c.line(3, 10, 9, 4, "#6e4426")
+    c.ellipse(9.5, 2.8, 1.6, 1.6, "#1e1a18")
+    c.set(10, 1, "#1e1a18")
+    c = icons["xuanzang"] = Canvas(12, 12)
+    c.ellipse(6, 7.5, 4, 3.5, "#8a5a30")
+    c.ellipse(5, 6.5, 1.5, 1.2, "#b07a48")
+    c.rect(5, 1, 2, 3, "#6e4426")
+    c.rect(4, 1, 4, 1, "#4a2c16")
+    c = icons["silkmonks"] = Canvas(12, 12)
+    c.line(2, 11, 9, 2, "#9a6a3a", 2)
+    c.ellipse(9.5, 2, 1.5, 1.4, "#6e4426")
+    c.set(5, 7, "#f0e4c0")
+    c = icons["silkprincess"] = Canvas(12, 12)
+    c.ellipse(6, 6, 4.2, 3, "#f4f0e4")
+    for x, y in ((4, 5), (6, 6), (8, 5), (5, 7), (7, 7)):
+        c.set(x, y, "#d8d0bc")
+    c = icons["miwnay"] = Canvas(12, 12)
+    c.rect(1, 3, 10, 7, CREAM)
+    c.poly([(1, 3), (11, 3), (6, 7)], PAPER_DARK)
+    c.ellipse(6, 7, 1.6, 1.6, "#b03a2a")
+    c = icons["duhuan"] = Canvas(12, 12)
+    c.rect(2, 2, 7, 9, CREAM)
+    c.ellipse(9.5, 3.5, 1.5, 1.5, PAPER_DARK)
+    c.rect(9, 3, 1, 8, PAPER_DARK)
+    c.line(3, 4, 7, 4, "#a89878")
+    c.line(3, 6, 7, 6, "#a89878")
+    c = icons["marcopolo"] = Canvas(12, 12)
+    c.rect(2, 1, 8, 10, GOLD)
+    c.rect(3, 2, 2, 8, GOLD_HI)
+    c.ellipse(6, 2.5, 1, 1, "#4a3010")
+    for y in (5, 7, 9):
+        c.line(5, y, 8, y, "#8a5a10")
+    c = icons["barsauma"] = Canvas(12, 12)
+    c.rect(5, 1, 2, 10, GOLD)
+    c.rect(2, 4, 8, 2, GOLD)
+    c.set(5, 1, GOLD_HI)
+    c.set(2, 4, GOLD_HI)
+    c = icons["ibnbattuta"] = Canvas(12, 12)
+    c.poly([(1, 3), (4, 1), (8, 1), (11, 3), (10, 6), (9, 5), (9, 11), (3, 11), (3, 5), (2, 6)], "#3f8f4f")
+    c.rect(5, 1, 2, 10, GOLD)
+    c = icons["alexander"] = Canvas(12, 12)
+    c.ellipse(6, 6, 5, 5, SILVER)
+    c.ellipse(6, 6, 3.6, 3.6, "#d8dce2")
+    c.poly([(5, 3), (7, 3), (8, 5), (7.5, 6), (8, 7), (6, 9), (4.5, 8), (4.5, 4)], "#8a8e98")
+    c = icons["stein"] = Canvas(12, 12)
+    c.rect(1, 1, 10, 10, CREAM)
+    c.rect(2, 2, 4, 4, "#a8503a")
+    for y in (3, 5, 7, 9):
+        c.line(7 if y < 6 else 2, y, 9, y, "#3a2a1a")
+    for key, icon in icons.items():
+        (art / f"keepsake-{key}.svg").write_text(icon.outline(soft=True).svg())
+
+
 def festive(art):
     """The pieces festivals are built from: lanterns, lamps, bunting, fireworks, stalls, boats, kites and petals."""
     def sag(c, x0, x1, y, drop, col):
@@ -2067,6 +2156,7 @@ def main():
     for name, turn in zip(("wheel-a", "wheel-b"), extras.pop("turns")):
         write_rgba(art / f"{name}.png", turn, 2)
     effects(art)
+    keepsakes(art)
     festive(art)
     elev = profile(d)
     profile_art(art / "profile.png", elev, d)
@@ -2137,6 +2227,7 @@ def main():
         "FOG": fog,
         "SQUARES": extras["squares"],
         "RIVERLIFE": extras["life"],
+        "CROSSINGS": extras["crossings"],
     }
     js = "// Written by tools/build_art.py.\n" + "".join(
         f"export const {k} = {json.dumps(v)};\n" for k, v in scene.items())

@@ -279,3 +279,10 @@ export function noteOnce(keeper, id, now, place, text) {
   road.events.length = Math.min(road.events.length, 8);
   close(keeper, true, now);
 }
+
+// Lets another module change the shared record, for every copy at once. change(road) says whether it changed anything.
+export function amend(keeper, now, change) {
+  open(keeper);
+  close(keeper, change(road), now);
+  return road;
+}
