@@ -10,6 +10,7 @@ import math
 import random
 import struct
 import zlib
+from concurrent.futures import ProcessPoolExecutor
 
 import hd
 import landmarks
@@ -181,9 +182,87 @@ PALETTES = {  # five shades, dark to light, then a tint that drifts across in br
 }
 SEA = ("#1d4a6e", "#265b82", "#2f6d96", "#3f86a8", "#5aa2b8")
 FLOWERS = ("#f2e27a", "#f4f0e0", "#e89ab0")
-BIOME_BY_D = [(0.10, "loess"), (0.22, "desert"), (0.27, "red"), (0.37, "desert"), (0.43, "rock"), (0.47, "grass"),
-              (0.52, "rock"), (0.58, "steppe"), (0.66, "desert"), (0.79, "persia"), (0.83, "grass"), (0.91, "desert"),
-              (0.96, "steppe"), (1.01, "grass")]
+BIOME_BY_D = [(0.10, "loess"), (0.22, "desert"), (0.27, "red"), (0.37, "desert"), (0.43, "rock"), (0.47, "gandhara"),
+              (0.52, "rock"), (0.58, "steppe"), (0.66, "desert"), (0.79, "persia"), (0.83, "mesopotamia"), (0.91, "desert"),
+              (0.96, "plateau"), (1.01, "thrace")]
+# Regions that look alike in summer but not in every season: the land they are drawn like.
+LIKE = {"gandhara": "grass", "mesopotamia": "grass", "thrace": "grass", "plateau": "steppe"}
+PALETTES.update({"gandhara": PALETTES["grass"], "thrace": PALETTES["grass"], "plateau": PALETTES["steppe"],
+                 "mesopotamia": ("#8a7a48", "#9a8a52", "#aa9a5e", "#baa86a", "#c8b67a", "#a89050")})
+
+# ---------- the seasons: each region as its year really goes ----------
+
+SEASONS = ("spring", "summer", "autumn", "winter")
+LUSH = ("#3f7a2c", "#4c8e34", "#5ca23e", "#6eb64a", "#86ca5a", "#a8c050")
+DRY_STEPPE = ("#8a7e50", "#9a8e5a", "#aa9e66", "#baae74", "#cabe84", "#a89a60")
+GROUND = {  # the ground where it differs from summer
+    "spring": {"loess": ("#5a7a30", "#6a8c3a", "#7c9e46", "#90b254", "#a6c464", "#b8b050"),
+               "grass": LUSH, "gandhara": LUSH, "thrace": LUSH, "mesopotamia": LUSH,
+               "steppe": ("#6a8040", "#7a9048", "#8aa052", "#9ab05e", "#aac06c", "#a0a858"),
+               "plateau": ("#6a8040", "#7a9048", "#8aa052", "#9ab05e", "#aac06c", "#a0a858"),
+               "persia": ("#98905e", "#a69e68", "#b4ac74", "#c2b882", "#d0c690", "#b0a868")},
+    "autumn": {"loess": ("#7a6e34", "#8c7e3c", "#9e8e46", "#b09e52", "#c2ae60", "#c8a048"),
+               "grass": ("#6a6a2c", "#7c7a34", "#8e8a3e", "#a09a4a", "#b2aa58", "#b89a40"),
+               "gandhara": ("#5a6e2e", "#6a7e36", "#7a8e40", "#8a9e4a", "#9aae56", "#aaa040"),
+               "thrace": ("#6a6a2c", "#7c7a34", "#8e8a3e", "#a09a4a", "#b2aa58", "#b89a40"),
+               "steppe": ("#8e7a48", "#9e8a52", "#ae9a5e", "#beaa6c", "#ceba7c", "#b09058"),
+               "plateau": ("#8e7a48", "#9e8a52", "#ae9a5e", "#beaa6c", "#ceba7c", "#b09058")},
+    # Winter in China is cold and dry; Gandhara and Mesopotamia are green with the winter rains.
+    "winter": {"loess": ("#7a6a3e", "#8a7848", "#9a8854", "#ab9862", "#bcaa72", "#a89058"),
+               "grass": ("#5e6234", "#6a6c3a", "#787842", "#86864c", "#949458", "#8e8a48"),
+               "gandhara": ("#4a6a34", "#567a3c", "#648a44", "#729a50", "#82aa5c", "#98a050"),
+               "mesopotamia": ("#4a7a2e", "#588c36", "#68a040", "#7ab44c", "#8ec85c", "#a0b450"),
+               "thrace": ("#4e6638", "#5a7240", "#668048", "#748e52", "#829c5e", "#8c9450"),
+               "steppe": DRY_STEPPE, "plateau": DRY_STEPPE,
+               "persia": ("#9a8a66", "#a89872", "#b6a680", "#c2b28e", "#cebe9c", "#b4a07a")},
+}
+# How much snow lies on each region: the high passes and plateaus are white, the deserts stay bare.
+COVER = {"spring": {"rock": 0.3},
+         "winter": {"rock": 0.95, "plateau": 0.7, "persia": 0.55, "steppe": 0.4, "loess": 0.14, "thrace": 0.16}}
+SNOWFIELD = ("#a9b7c9", "#bfcad8", "#d3dce6", "#e5ebf1", "#f3f6f9")
+ICE = ("#8fa9bc", "#a6bccb", "#bccdd8", "#d0dde6", "#e6eef3")
+FROZEN = 0  # the Yellow River freezes even where little snow falls; the others freeze only in snowy country
+SNOWLINE = {"spring": 17, "summer": 26, "autumn": 22, "winter": 6}
+BLOOMS = {"spring": ("#f2e27a", "#f4f0e0", "#e8402c", "#f0a0c0"), "summer": FLOWERS, "autumn": ("#e8c860",), "winter": ()}
+WARM = ("gandhara", "mesopotamia")  # winters so mild that the trees keep their leaves
+
+
+def look(name, args, season, warm):
+    """A tree as it is in a season: the key of its picture and how to make it."""
+    key = (name, season if season != "summer" else "", *args)
+    if name in ("round", "autumn"):
+        size, seed = args
+        if season == "winter" and not warm:
+            return key, lambda: props.bare(size, seed)
+        # In spring one tree in three is a fruit tree in flower.
+        leaf = {"spring": ("#5aa03c", "#eaa6c0", "#62a840") if name == "round" else ("#f2e6ea", "#eaa6c0", "#f2e6ea"),
+                "autumn": ("#d4a22c", "#cc7a28", "#b8962c") if name == "round" else ("#a8301c", "#b8401e", "#a8301c")}.get(season)
+        return key, lambda: props.broadleaf("green" if name == "round" else "autumn", size, seed, leaf and leaf[(seed + size // 2) % 3])
+    if name == "olive":
+        return key, lambda: props.broadleaf("olive", *args)
+    if name == "pine":
+        return key, lambda: props.conifer(*args, snow=season == "winter")
+    if name == "snowpine":
+        return key, lambda: props.conifer(*args, snow=True)
+    if name in ("bush", "drybush"):
+        kind, (seed,) = ("green" if name == "bush" else "dry"), args
+        if season == "winter" and not warm:
+            return key, lambda: props.twiggy(seed)
+        leaf = {"spring": "#4e8e36" if name == "bush" else "#7e8a3a", "autumn": "#9a5a28" if name == "bush" else "#8a6a34"}.get(season)
+        return key, lambda: props.bush(kind, seed, leaf)
+    if name == "poplar":
+        (seed,) = args
+        if season == "winter":
+            return key, lambda: props.bare_poplar(seed)
+        return key, lambda: props.poplar(seed, {"spring": "#7aa83c", "autumn": "#e2b432"}.get(season))
+    if name == "fields":
+        (seed,) = args
+        colours = {"spring": ("#8cc050", "#5f9e3c"), "autumn": ("#d8c070", "#c4a858"), "winter": ("#80603e", "#94704a")}
+        a, b = colours.get(season, (("#a8b45a", "#7f9a48"), ("#c9b45a", "#6aa748"))[seed - 1])
+        return key, lambda: props.fields(a, b, seed)
+    if name == "palm":
+        return key, lambda: props.palm(*args)
+    return key, lambda: props.rock(*args)
 
 # The road's turning points; a name marks the landmark that stands beside it there.
 ROAD_POINTS = [
@@ -331,9 +410,11 @@ def sea(x, y):
 
 # ---------- painting the world ----------
 
-def world(d_of, stop_d):
-    """Paints the map. Returns the pixel rows, the road samples [(x, y, d)] and where each landmark stands."""
+def world(d_of, stop_d, season="summer"):
+    """Paints the map in a season. Returns the pixel rows, the road samples [(x, y, d)] and where each landmark stands."""
     cells = 6
+    ground = {**PALETTES, **GROUND.get(season, {})}
+    like = lambda b: LIKE.get(b, b)
     road, at = catmull([(x, y) for x, y, _ in ROAD_POINTS])
     keys = [k for _, _, k in ROAD_POINTS]
     anchors = [(at[i], d_of[k]) for i, k in enumerate(keys) if k]
@@ -366,6 +447,27 @@ def world(d_of, stop_d):
             if biome[gy][gx] == "red" and best > 60 ** 2:
                 biome[gy][gx] = "desert"
             dist[gy][gx] = math.sqrt(best)
+
+    # How deep the snow lies, blurred so that it thins out across a border instead of stopping at it.
+    snowc = [[COVER.get(season, {}).get(biome[gy][gx], 0.0) for gx in range(gw)] for gy in range(gh)]
+    for _ in range(3):
+        snowc = [[sum(snowc[min(gh - 1, max(0, gy + j))][gx] for j in (-2, -1, 0, 1, 2)) / 5 for gx in range(gw)] for gy in range(gh)]
+        snowc = [[sum(row[min(gw - 1, max(0, gx + j))] for j in (-2, -1, 0, 1, 2)) / 5 for gx in range(gw)] for row in snowc]
+
+    def cover(x, y):
+        fx, fy = max(0.0, min(gw - 1.001, x / cells)), max(0.0, min(gh - 1.001, y / cells))
+        x0, y0 = int(fx), int(fy)
+        tx, ty = fx - x0, fy - y0
+        top = snowc[y0][x0] * (1 - tx) + snowc[y0][x0 + 1] * tx
+        return top * (1 - ty) + (snowc[y0 + 1][x0] * (1 - tx) + snowc[y0 + 1][x0 + 1] * tx) * ty
+
+    def snowy(x, y, lean):
+        """Whether snow lies on a spot of open ground; slopes turned from the sun keep it longest."""
+        c = cover(x, y) if season in COVER else 0.0
+        if c < 0.01:
+            return False
+        k = c * (1.3 - lean * 0.8) - noise(x, y, 16, 71) * 0.65 - noise(x, y, 5, 72) * 0.35
+        return k > 0.05 or (k > -0.05 and dither(x, y, (k + 0.05) / 0.1))
 
     # How high the land may rise at each spot. The map is seen from the south, so a height hides what lies straight
     # behind it: nothing may rise in front of the road, a river or a landmark by more than its distance from it.
@@ -470,9 +572,9 @@ def world(d_of, stop_d):
             jx = x + (noise(x, y, 10, 5) - 0.5) * 22
             jy = y + (noise(x, y, 10, 6) - 0.5) * 22
             b = biome[max(0, min(gh - 1, round(jy / cells)))][max(0, min(gw - 1, round(jx / cells)))]
-            pal = PALETTES[b]
+            pal = ground[b]
             slope = (above[max(0, x - 2)] - below[min(WW - 1, x + 2)]) * 10
-            if b in ("desert", "red", "persia"):
+            if like(b) in ("desert", "red", "persia"):
                 slope += (dunes(x + 1, y + 1) - dunes(x - 1, y - 1)) * 0.8
             tex = noise(x, y, 6, 1) * 0.55 + noise(x, y, 2.2, 2) * 0.3 + hash2(x, y, 5) * 0.15
             col = pick(pal[:5], 0.5 + slope + (tex - 0.5) * 0.75, x, y)
@@ -481,14 +583,22 @@ def world(d_of, stop_d):
                 col = mix(col, pal[5], 0.2 if patch > 0.7 else 0.1)
             if b == "desert" and math.sin((x * 0.4 + y) * 0.55 + noise(x, y, 14, 3) * 7) > 0.88:
                 col = dark(col, 0.12)
+            if snowy(x, y, slope):
+                rows[y][x] = pick(SNOWFIELD, 0.55 + slope * 1.4 + (tex - 0.5) * 0.4, x, y)
+                continue
             rows[y][x] = col
-            if b in ("grass", "loess") and y > 0:
+            blooms = BLOOMS[season]
+            if like(b) in ("grass", "loess") and y > 0:
                 h = hash2(x, y, 7)
                 if h < 0.05:
                     rows[y][x] = light(col, 0.18)
                     rows[y - 1][x] = light(col, 0.12)
-                elif h > 0.997:
-                    rows[y][x] = FLOWERS[int(hash2(x, y, 8) * 3)]
+                elif h > 0.997 and blooms:
+                    rows[y][x] = blooms[int(hash2(x, y, 8) * len(blooms))]
+                elif season == "spring" and h > 0.99:
+                    rows[y][x] = blooms[int(hash2(x, y, 9) * len(blooms))]
+            elif season == "spring" and like(b) == "steppe" and hash2(x, y, 7) > 0.994:
+                rows[y][x] = ("#e8402c", "#f2e27a")[hash2(x, y, 8) > 0.7]
 
     def stamp(points, r, paint):
         done = set()
@@ -499,32 +609,41 @@ def world(d_of, stop_d):
                         done.add((xx, yy))
                         paint(xx, yy)
 
-    for river in RIVERS:
+    for ri, river in enumerate(RIVERS):
         pts, _ = catmull(river, 10)
+        frozen = season == "winter" and ri == FROZEN
         dense = [pts[0]]
         for a, b in zip(pts, pts[1:]):
             n = max(1, int(math.hypot(b[0] - a[0], b[1] - a[1])))
             dense += [(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) for k in range(1, n + 1)]
-        stamp(dense, 11, lambda x, y: rows[y].__setitem__(x, PALETTES["grass"][1 if noise(x, y, 4) > 0.5 else 0])
-              if not water[y][x] else None)
+        def bank(x, y):
+            if not water[y][x]:
+                rows[y][x] = pick(SNOWFIELD, 0.5, x, y) if snowy(x, y, 0) else ground["grass"][1 if noise(x, y, 4) > 0.5 else 0]
+        stamp(dense, 11, bank)
         stamp(dense, 5, lambda x, y: rows[y].__setitem__(x, "#c9b080"))
-        def wet(x, y):
-            rows[y][x] = pick(SEA, 0.55 + (noise(x, y, 3, 14) - 0.5) * 0.5, x, y)
-            if hash2(x, y, 15) < 0.04:
-                rows[y][x] = "#cfe8ee"
+        def wet(x, y, frozen=frozen):
+            if frozen or (season == "winter" and cover(x, y) > 0.3):
+                rows[y][x] = pick(ICE, 0.55 + (noise(x, y, 3, 14) - 0.5) * 0.7, x, y)
+                if hash2(x, y, 15) < 0.05:
+                    rows[y][x] = "#7d97ab"
+            else:
+                rows[y][x] = pick(SEA, 0.55 + (noise(x, y, 3, 14) - 0.5) * 0.5, x, y)
+                if hash2(x, y, 15) < 0.04:
+                    rows[y][x] = "#cfe8ee"
             water[y][x] = True
         stamp(dense, 3.6, wet)
     for lx, ly, rx, ry in LAKES + OASES:
+        iced = season == "winter" and cover(lx, ly) > 0.25
         for y in range(int(ly - ry - 3), int(ly + ry + 4)):
             for x in range(int(lx - rx - 3), int(lx + rx + 4)):
                 q = ((x - lx) / rx) ** 2 + ((y - ly) / ry) ** 2
                 if q <= 1:
-                    rows[y][x] = pick(SEA, 0.75 - (1 - q) * 0.4 + (noise(x, y, 3, 17) - 0.5) * 0.3, x, y)
+                    rows[y][x] = pick(ICE if iced else SEA, 0.75 - (1 - q) * 0.4 + (noise(x, y, 3, 17) - 0.5) * 0.3, x, y)
                     water[y][x] = True
                 elif q <= 1.35:
                     rows[y][x] = "#c9b080"
                 elif q <= 3.2 and (lx, ly, rx, ry) in OASES and noise(x, y, 3, 19) > q / 3.4 and not water[y][x]:
-                    rows[y][x] = PALETTES["grass"][1 + (hash2(x, y, 20) > 0.5)]
+                    rows[y][x] = ground["grass"][1 + (hash2(x, y, 20) > 0.5)]
 
     dense = [road[0]]
     for a, b in zip(road, road[1:]):
@@ -576,11 +695,16 @@ def world(d_of, stop_d):
             gully = math.sin(x * 1.15 + noise(x, y, 6, 33) * 5) * 0.13
             col = pick(REDROCK, lum + tex + gully + 0.04, x, sy)
         else:
-            b = biome[min(gh - 1, round(y / cells))][min(gw - 1, round(x / cells))]
-            if peak[y][x] >= 46 and h > 26 + (noise(x, y, 5, 34) - 0.5) * 12:
+            b = like(biome[min(gh - 1, round(y / cells))][min(gw - 1, round(x / cells))])
+            line = SNOWLINE[season] + (noise(x, y, 5, 34) - 0.5) * 12
+            if peak[y][x] >= (30 if season == "winter" else 46) and h > line:
                 col = pick(PEAK, lum + 0.2 + tex * 0.5, x, sy)
             elif h < 12 + (noise(x, y, 7, 35) - 0.5) * 12 and b in ("grass", "rock", "loess") and noise(x, y, 2.2, 36) > 0.34:
                 col = pick(TREE_PALETTES["pine"], lum * 0.8 + tex + 0.12, x, sy)
+                if season == "winter" and noise(x, y, 2, 37) > 0.75 - lum * 0.3:
+                    col = pick(PEAK, lum + tex * 0.5, x, sy)
+            elif season == "winter" and noise(x, y, 3, 37) > 0.78 - lum * 0.35:
+                col = pick(PEAK, lum + tex * 0.5, x, sy)
             else:
                 col = pick(CRAG, lum + tex, x, sy)
         if h < 3:
@@ -621,16 +745,21 @@ def world(d_of, stop_d):
     # Modelled things are twice as fine as the ground, so they are kept apart and painted once the map is doubled.
     stood, pics = [], {}
 
-    def pic(key, make, grow=1.0):
+    def pic(key, make, grow=1.0, snow=0.0):
         """A model's picture, rendered once: its solid pixels, where its origin falls, its lit pixels and its shadow."""
-        if key not in pics:
-            img, anchor, lit, shade = hd.render(*make(), scale=grow)
-            pics[key] = ([(x, y, c) for y, line in enumerate(img) for x, c in enumerate(line) if c], anchor, lit, shade)
-        return pics[key]
+        if (key, snow) not in pics:
+            img, anchor, lit, shade = hd.render(*make(), scale=grow, snow=snow)
+            pics[(key, snow)] = ([(x, y, c) for y, line in enumerate(img) for x, c in enumerate(line) if c], anchor, lit, shade)
+        return pics[(key, snow)]
 
-    def stand(x, y, key, make, depth=0, lift=True):
+    def snow_on(x, y):
+        """How much snow lies on what stands at a spot."""
+        c = cover(x, y) if season == "winter" else 0.0
+        return round(min(1.0, c * 1.1), 1) if c > 0.22 else 0.0
+
+    def stand(x, y, key, make, depth=0, lift=True, snow=None):
         """Stands a model on the ground at (x, y), lifted to the height of the land there."""
-        dots, (ax, ay), lit, shade = pic(key, make)
+        dots, (ax, ay), lit, shade = pic(key, make, 1.0, snow_on(x, y) if snow is None else snow)
         gy = min(WH - 1, max(0, int(y)))
         up = round(Hm[gy][min(WW - 1, max(0, int(x)))]) if lift else 0
         lamp = 0 if not lift else 1 if hash2(len(stood), 3, 77) < 0.8 else 2
@@ -645,17 +774,17 @@ def world(d_of, stop_d):
         dx, dy = SITE.get(k, (0, -30))
         sx, sy = rx + dx, ry + dy
         sites[k] = (sx, sy)
-        model, grow = landmarks.MODELS[k](), landmarks.SCALE.get(k, 1.0)
-        dots, (_, ay), _, _ = pic(k, lambda: model[:2], grow)
+        model, grow, snow = landmarks.MODELS[k](), landmarks.SCALE.get(k, 1.0), snow_on(sx, sy)
+        dots, (_, ay), _, _ = pic(k, lambda: model[:2], grow, snow)
         # A model drawn large is set back, so that its front still stops short of the road.
         back, mx = max(0, max(q[1] for q in dots) - ay - 50) / 2, sx + landmarks.NUDGE.get(k, 0)
-        stand(mx, sy - back, k, None, lift=False)
+        stand(mx, sy - back, k, None, lift=False, snow=snow)
         tops[k] = (round(sx), round(sy - back - (ay - min(q[1] for q in dots)) / 2))
         # A mark is a point on a model that the map animates: where it falls on the map, and what was noted with it.
         for name, spots in (model[2] if len(model) > 2 else {}).items():
             marks.setdefault(name, []).extend((mx + grow * (x - y) / 2, sy - back + grow * ((x + y) / 2 - z) / 2, *more) for x, y, z, *more in spots)
         if k == "lanzhou":
-            wheel = stood[-1]
+            wheel, wheel_snow = stood[-1], snow
     keep_out = [(x, y, 62) for x, y in sites.values()]
 
     # Waystations stand a little off the road, on whichever side has room.
@@ -740,22 +869,16 @@ def world(d_of, stop_d):
             return False
         return Hm[min(WH - 1, int(y))][min(WW - 1, int(x))] < 1.2
 
-    def kinds(name, makes):
-        return [((name, i), make) for i, make in enumerate(makes)]
+    # The kinds of tree, each in the sizes and seeds it comes in.
+    pools = {"round": [(s, k) for s in (10, 12, 14) for k in range(2)], "olive": [(s, k + 5) for s in (10, 12) for k in range(2)],
+             "autumn": [(s, k + 9) for s in (10, 12) for k in range(2)], "pine": [(s, k) for s in (8, 10) for k in range(2)],
+             "snowpine": [(s, s + 3) for s in (8, 10)], "palm": [(k,) for k in range(4)], "bush": [(k,) for k in range(3)],
+             "drybush": [(k,) for k in range(3)], "poplar": [(k,) for k in range(2)], "rock": [(k,) for k in range(3)],
+             "fields": [(1,), (2,)]}
 
-    pools = {
-        "round": kinds("round", [lambda s=s, k=k: props.broadleaf("green", s, k) for s in (10, 12, 14) for k in range(2)]),
-        "olive": kinds("olive", [lambda s=s, k=k: props.broadleaf("olive", s, k + 5) for s in (10, 12) for k in range(2)]),
-        "autumn": kinds("autumn", [lambda s=s, k=k: props.broadleaf("autumn", s, k + 9) for s in (10, 12) for k in range(2)]),
-        "pine": kinds("pine", [lambda s=s, k=k: props.conifer(s, k) for s in (8, 10) for k in range(2)]),
-        "snowpine": kinds("snowpine", [lambda s=s: props.conifer(s, s + 3, snow=True) for s in (8, 10)]),
-        "palm": kinds("palm", [lambda k=k: props.palm(k) for k in range(4)]),
-        "bush": kinds("bush", [lambda k=k: props.bush("green", k) for k in range(3)]),
-        "drybush": kinds("drybush", [lambda k=k: props.bush("dry", k) for k in range(3)]),
-        "poplar": kinds("poplar", [lambda k=k: props.poplar(k) for k in range(2)]),
-        "rock": kinds("rock", [lambda k=k: props.rock(k) for k in range(3)]),
-    }
-    pools["fields"] = kinds("fields", [lambda: props.fields("#a8b45a", "#7f9a48", 1), lambda: props.fields("#c9b45a", "#6aa748", 2)])
+    def plant(x, y, name, args):
+        b = biome[min(gh - 1, round(y / cells))][min(gw - 1, round(x / cells))]
+        stand(x, y, *look(name, args, season, b in WARM))
     dunes = [dune(k) for k in range(6)]
     trees = {
         "loess": [("round", 0.35), ("olive", 0.15), ("autumn", 0.06), ("fields", 0.04)],
@@ -772,21 +895,22 @@ def world(d_of, stop_d):
             x, y = gx + rng.uniform(-4, 4), gy + rng.uniform(-4, 4)
             b = biome[min(gh - 1, round(y / cells))][min(gw - 1, round(x / cells))]
             hh = Hm[min(WH - 1, int(y))][min(WW - 1, int(x))]
-            if 2.5 < hh < 22 and kind[int(y)][int(x)] == "rock" and b in ("grass", "rock", "loess") and rng.random() < 0.5:
-                stand(x, y, *rng.choice(pools["snowpine" if hh > 14 else "pine"]))
+            if 2.5 < hh < 22 and kind[int(y)][int(x)] == "rock" and like(b) in ("grass", "rock", "loess") and rng.random() < 0.5:
+                name = "snowpine" if hh > 14 else "pine"
+                plant(x, y, name, rng.choice(pools[name]))
                 continue
-            for name, chance in trees.get(b, []):
+            for name, chance in trees.get(like(b), []):
                 if rng.random() < chance and free(x, y, 16):
                     if name == "dune":
                         spr = rng.choice(dunes)
                         place(x, y, spr, spr.ax, spr.ay)
                     else:
-                        stand(x, y, *rng.choice(pools[name]))
+                        plant(x, y, name, rng.choice(pools[name]))
                     break
     for ox, oy, rx, _ in OASES:
         for k in range(5):
             a = k * 1.3 + ox
-            stand(ox + math.cos(a) * (rx + 7), oy + math.sin(a) * 7 + 3, *pools["palm"][k % 4])
+            plant(ox + math.cos(a) * (rx + 7), oy + math.sin(a) * 7 + 3, "palm", pools["palm"][k % 4])
         stand(ox + rx + 16, oy + 8, "tent", lambda: props.tent(1.15, "#e8dcc0", "#2f6fa8"))
 
     for k, cloth in (("samarkand", "#b03a3a"), ("kashgar", "#2f6fa8"), ("constantinople", "#b03a3a"), ("bukhara", "#2f8a6a")):
@@ -795,7 +919,7 @@ def world(d_of, stop_d):
             cloth = cloth if j == 0 else "#2f6fa8"
             stand(sx + dx, sy + dy, ("stall", cloth), lambda: props.stall(cloth))
     bx, by = sites["cappadocia"]
-    stand(bx - 46, by - 30, "balloon", props.balloon, depth=40)
+    stand(bx - 46, by - 30, "balloon", props.balloon, depth=40, snow=0.0)
     cx, cy = road[0]
     for dx, dy in ((-30, -26), (-6, -30)):
         stand(cx + dx, cy + dy, "camp", lambda: props.tent(1.15, "#e8dcc0"))
@@ -884,7 +1008,7 @@ def world(d_of, stop_d):
         rows[y][x] = mix(rows[y][x], SHADOW, 0.3)
     # The waterwheels turn: a second picture of Lanzhou with them moved on, and the pixels where the two differ.
     first = {(x, y): c for x, y, c in wheel[3]}
-    moved = hd.render(*landmarks.lanzhou(0.5)[:2], ground=False, scale=landmarks.SCALE.get("lanzhou", 1.0))[0]
+    moved = hd.render(*landmarks.lanzhou(0.5)[:2], ground=False, scale=landmarks.SCALE.get("lanzhou", 1.0), snow=wheel_snow)[0]
     second = {(x, y): c for y, line in enumerate(moved) for x, c in enumerate(line) if c}
     turning = {q for q in first.keys() | second.keys() if first.get(q) != second.get(q)}
     held, under = {}, {}
@@ -1629,6 +1753,14 @@ LANDMARKS = [
 ]
 
 
+def paint(art, season, d_of, stop_d):
+    """Writes the map in one season. The seasons share everything but their colours, so only summer's extras are kept."""
+    rows, road, tops, extras = world(d_of, stop_d, season)
+    write_png(art / f"world-{season}.png", rows, 1)
+    write_png(art / f"world-{season}-4x.png", rows, 2)
+    return (road, tops, extras) if season == "summer" else None
+
+
 def main():
     root = Path(__file__).resolve().parent.parent
     art = root / "art"
@@ -1646,9 +1778,12 @@ def main():
     def where(stop):
         return (d[stop[0]] + d[stop[1]]) / 2 if isinstance(stop, tuple) else d[stop]
 
-    rows, road, tops, extras = world({k: where(s) for k, _, _, s in LANDMARKS}, d)
-    write_png(art / "world.png", rows, 1)
-    write_png(art / "world-4x.png", rows, 2)
+    d_of = {k: where(s) for k, _, _, s in LANDMARKS}
+    with ProcessPoolExecutor(3) as pool:
+        others = [pool.submit(paint, art, season, d_of, d) for season in SEASONS if season != "summer"]
+        road, tops, extras = paint(art, "summer", d_of, d)
+        for job in others:
+            job.result()
     write_rgba(art / "night.png", extras.pop("veil"), SCALE)
     write_rgba(art / "lights.png", extras.pop("lights"), 1)
     for name, turn in zip(("wheel-a", "wheel-b"), extras.pop("turns")):

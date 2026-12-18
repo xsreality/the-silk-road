@@ -9,6 +9,7 @@ import { visitAt, nextVisitIn, herald } from "./famous.js";
 import { initBar, renderBar, warn } from "./bar.js";
 import { fete, gatherings, spotOf, placeName, title, feastNews } from "./fete.js";
 import { heraldFeasts } from "./festivals.js";
+import { seasonOn, today } from "./calendar.js";
 
 const ART = "mods/silk-road/art";
 const SERIF = "Palatino";
@@ -916,8 +917,18 @@ export default class SilkRoad extends View {
     return out;
   }
 
+  // The land in its season. While one season turns into the next, the next is laid over it and grows clearer day by day.
+  ground(season, z, wW, wH) {
+    const layer = (name, opacity) => {
+      const fine = z > 1.2 ? [image(`${ART}/world-${name}-4x.png`).absolute().top(0).left(0).w(wW).h(wH)] : [];
+      return div().id(`ground-${name}`).absolute().top(0).left(0).w(wW).h(wH).opacity(opacity)
+        .child(image(`${ART}/world-${name}.png`).absolute().top(0).left(0).w(wW).h(wH)).children(fine);
+    };
+    return season.from === season.to ? [layer(season.to, 1)] : [layer(season.from, 1), layer(season.to, season.t)];
+  }
+
   // What only the dark shows: lamplight in doors and windows, the camp's fire, fireflies along the rivers.
-  nightfall(sk, s, wW, wH) {
+  nightfall(sk, s, wW, wH, summer) {
     const veil = sk.night * (0.8 - 0.1 * sk.moonlight);
     const lamps = Math.min(1, sk.night * 1.8);
     const [cx, cy] = ROAD[0];
@@ -929,7 +940,7 @@ export default class SilkRoad extends View {
         .child(image(`${ART}/lights.png`).absolute().top(0).left(0).w(wW).h(wH).loop("opacity", { from: 0.86, to: 1, period: 2300 }))
         .child(image(`${ART}/glow.svg`).absolute().left((cx - 21 - 22) * s).top((cy - 19 - 20) * s).w(44 * s).h(40 * s)
           .loop("opacity", { from: 0.55, to: 1, period: 700 }))
-        .children(sk.night > 0.3 ? FIREFLIES.map(([x, y], i) => image(`${ART}/firefly.svg`).absolute().w(4.5 * s).h(4.5 * s)
+        .children(sk.night > 0.3 && summer ? FIREFLIES.map(([x, y], i) => image(`${ART}/firefly.svg`).absolute().w(4.5 * s).h(4.5 * s)
           .loop("left", { from: x * s, to: (x + 5 + (i % 3) * 2) * s, period: 5200 + i * 430 })
           .loop("top", { from: y * s, to: (y - 4 - (i % 4)) * s, period: 3700 + i * 290 })
           .loop("opacity", { from: -0.8, to: 1, period: 1900 + ((i * 577) % 1700) })) : []),
@@ -1244,6 +1255,7 @@ export default class SilkRoad extends View {
     }
     const sk = sky(now, this.mode);
     const dark = sk.night > 0.5;
+    const season = seasonOn(today(now));
 
     const pad = 12, gap = 10, topH = 50, ratio = PROFILE.h / PROFILE.w;
     let mapW, mapH, base;
@@ -1315,8 +1327,7 @@ export default class SilkRoad extends View {
 
     const world = div().id(`world-${zk}-${this.follow ? "ride" : "free"}`).absolute().left(-ox).top(-oy).w(wW).h(wH)
       .when(!!this.follow, glide)
-      .child(image(`${ART}/world.png`).absolute().top(0).left(0).w(wW).h(wH))
-      .when(z > 1.2, (el) => el.child(image(`${ART}/world-4x.png`).absolute().top(0).left(0).w(wW).h(wH)))
+      .children(this.ground(season, z, wW, wH))
       .children(fx.water)
       .child(fade(div().id("day").absolute().top(0).left(0).w(wW).h(wH).opacity(1 - sk.night))
         .child(image(`${ART}/atmosphere.svg`).absolute().top(0).left(0).w(wW).h(wH))
@@ -1324,7 +1335,7 @@ export default class SilkRoad extends View {
       .children(this.measured ? this.life(now, s, zk) : [])
       .children(bodies)
       .children(fx.over)
-      .children(this.nightfall(sk, s, wW, wH))
+      .children(this.nightfall(sk, s, wW, wH, season.from === "summer" || season.to === "summer"))
       .children(party.glow)
       .children(this.measured ? this.fogTiles(now, s, held) : [])
       .children(party.sky)

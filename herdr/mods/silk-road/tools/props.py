@@ -50,10 +50,10 @@ def sheen(P, n):
 LEAF = {"green": "#3d7632", "olive": "#607836", "autumn": "#b8721e", "pine": "#2c5a34", "dry": "#7f7c3a"}
 
 
-def broadleaf(kind, size, seed):
+def broadleaf(kind, size, seed, leaf=None):
     """A round tree: a trunk and four clumps of leaf."""
     BARK, LEAVES = 1, 2
-    mats = {BARK: Mat("#6a4526", rings(3, seed)), LEAVES: Mat(LEAF[kind], leaves(seed), flat=False)}
+    mats = {BARK: Mat("#6a4526", rings(3, seed)), LEAVES: Mat(leaf or LEAF[kind], leaves(seed), flat=False)}
     r, reach = size * 0.5, math.ceil(size * 1.15) + 2
     v = Vol(-reach, reach, -reach, reach, math.ceil(size * 2.4) + 3)
     v.cyl(0, 0, 1.5, 0, size * 1.2, BARK)
@@ -111,22 +111,84 @@ def palm(seed):
     return v, mats
 
 
-def poplar(seed):
+def poplar(seed, leaf=None):
     """A poplar: tall and narrow, the tree that lines the roads of the oases."""
     BARK, LEAVES = 1, 2
-    mats = {BARK: Mat("#6a4a2a"), LEAVES: Mat(LEAF["olive"], leaves(seed), flat=False)}
+    mats = {BARK: Mat("#6a4a2a"), LEAVES: Mat(leaf or LEAF["olive"], leaves(seed), flat=False)}
     v = Vol(-7, 7, -7, 7, 48)
     v.cyl(0, 0, 1.2, 0, 9, BARK)
     v.blob(0, 0, 25.5, 4.0, 4.0, 19, LEAVES, seed, rough=0.32, cell=2.6)
     return v, mats
 
 
-def bush(kind, seed):
+def bush(kind, seed, leaf=None):
     LEAVES = 1
     v = Vol(-9, 9, -9, 9, 10)
     v.blob(-1.5, 1, 2.6, 4.6, 4.6, 4.2, LEAVES, seed + 40)
     v.blob(2.6, -1.6, 2.2, 3.6, 3.6, 3.4, LEAVES, seed + 41)
-    return v, {LEAVES: Mat(LEAF[kind], leaves(seed + 3), flat=False)}
+    return v, {LEAVES: Mat(leaf or LEAF[kind], leaves(seed + 3), flat=False)}
+
+
+# ---------- the same trees in winter ----------
+
+BARE = "#5a4636"
+TWIGS = "#8a7562"
+
+
+def _twigs(v, cx, cy, cz, rx, ry, rz, mat, seed, dense):
+    """The fine twigs of a crown seen from afar: a thin haze of wood where the leaves were."""
+    v.fill(cx - rx, cx + rx, cy - ry, cy + ry, cz - rz, cz + rz, mat,
+           lambda x, y, z: ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 + ((z - cz) / rz) ** 2 <= 1
+           and not v.at(x, y, z) and hash3(math.floor(x), math.floor(y), math.floor(z), seed) < dense)
+
+
+def bare(size, seed):
+    """A broadleaf tree in winter: the trunk forks into limbs, the limbs into branches, and the twigs show as a haze."""
+    BARK, TWIG = 1, 2
+    mats = {BARK: Mat(BARE, rings(3, seed)), TWIG: Mat(TWIGS, outline=False)}
+    reach = math.ceil(size * 1.15) + 2
+    v = Vol(-reach, reach, -reach, reach, math.ceil(size * 2.4) + 3)
+    fork = (0.0, 0.0, size * 0.95)
+    v.limb((0.0, 0.0, 0.0), fork, 1.5, BARK, 1.1)
+    start = hash3(seed, 1, 0) * 6.28
+    for k in range(3):
+        a = start + k * 2.1 + (hash3(seed, k, 2) - 0.5) * 0.6
+        tip = (math.cos(a) * size * 0.6, math.sin(a) * size * 0.6, size * (1.8 + 0.25 * hash3(seed, k, 3)))
+        v.limb(fork, tip, 1.0, BARK, 0.6)
+        mid = tuple(fork[q] + (tip[q] - fork[q]) * 0.55 for q in range(3))
+        for j in (-1, 1):
+            b = a + j * 0.9
+            v.limb(mid, (mid[0] + math.cos(b) * size * 0.4, mid[1] + math.sin(b) * size * 0.4, mid[2] + size * 0.5), 0.7, BARK, 0.6)
+    r = size * 0.5
+    for k in range(3):
+        a = start + k * 2.1
+        _twigs(v, math.cos(a) * size * 0.42, math.sin(a) * size * 0.42, size * (1.15 + 0.12 * k), r * 1.1, r * 1.1, r, TWIG, seed + k, 0.06)
+    _twigs(v, 0, 0, size * 1.72, r * 1.2, r * 1.2, r, TWIG, seed + 5, 0.06)
+    return v, mats
+
+
+def bare_poplar(seed):
+    """A poplar in winter: a broom of thin branches that all reach straight up."""
+    BARK, TWIG = 1, 2
+    mats = {BARK: Mat(BARE), TWIG: Mat(TWIGS, outline=False)}
+    v = Vol(-7, 7, -7, 7, 48)
+    v.limb((0.0, 0.0, 0.0), (0.0, 0.0, 30.0), 1.3, BARK, 0.6)
+    for k in range(9):
+        a = k * 2.4 + hash3(seed, k, 1) * 0.8
+        z0 = 8 + k * 2.4
+        reach = 2.4 + 1.4 * math.sin(math.pi * (k + 1) / 10)
+        v.limb((0.0, 0.0, z0), (math.cos(a) * reach, math.sin(a) * reach, min(44.0, z0 + 14 + hash3(seed, k, 2) * 6)), 0.65, BARK, 0.6)
+    _twigs(v, 0, 0, 26, 4.2, 4.2, 18, TWIG, seed, 0.06)
+    return v, mats
+
+
+def twiggy(seed, tint=TWIGS):
+    """A bush in winter: bare stems in a tangle, thick enough to still hold the snow."""
+    STEM = 1
+    v = Vol(-9, 9, -9, 9, 10)
+    _twigs(v, -1.5, 1, 2.6, 4.6, 4.6, 4.2, STEM, seed + 40, 0.3)
+    _twigs(v, 2.6, -1.6, 2.2, 3.6, 3.6, 3.4, STEM, seed + 41, 0.3)
+    return v, {STEM: Mat(tint, outline=False)}
 
 
 def rock(seed):

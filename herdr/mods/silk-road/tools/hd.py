@@ -44,17 +44,17 @@ def noise3(x, y, z, cell, seed=0):
 
 class Mat:
     """A material: seven tones from one colour, a texture, and whether its faces are flat or rounded.
-    One that glows keeps a fixed tone by day and is lit after dark."""
+    One that glows keeps a fixed tone by day and is lit after dark. A fine one, like twigs, gets no outline."""
 
-    def __init__(self, base, tex=None, flat=True, glow=None):
+    def __init__(self, base, tex=None, flat=True, glow=None, outline=True):
         self.ramp = [tone(base, t) for t in (-1, -0.7, -0.38, 0, 0.3, 0.6, 0.9)]
-        self.base, self.tex, self.flat, self.glow = base, tex, flat, glow
+        self.base, self.tex, self.flat, self.glow, self.outline = base, tex, flat, glow, outline
         self.edge, self.rim = tone(base, -1.45), tone(base, -1.15)
 
     def turned(self):
         """The same material for a model whose x and y have changed over."""
         tex = self.tex
-        return Mat(self.base, tex and (lambda P, n: tex((P[1], P[0], P[2]), (n[1], n[0], n[2]))), self.flat, self.glow)
+        return Mat(self.base, tex and (lambda P, n: tex((P[1], P[0], P[2]), (n[1], n[0], n[2]))), self.flat, self.glow, self.outline)
 
 
 class Vol:
@@ -197,10 +197,13 @@ def turn(vol, mats):
     return vol.turned(), {k: m.turned() for k, m in mats.items()}
 
 
-def render(vol, mats, dither=0.45, amb=0.34, ground=True, scale=1.0):
+SNOW = Mat("#dfe7f0")
+
+
+def render(vol, mats, dither=0.45, amb=0.34, ground=True, scale=1.0, snow=0.0):
     """The model as pixels: rows of colours (None where empty), where its origin falls in them,
     the pixels that glow after dark with their material, and the ground pixels its shadow falls on.
-    A scale above 1 draws every cube larger than a pixel."""
+    A scale above 1 draws every cube larger than a pixel. Snow from 0 to 1 settles on what faces up."""
     ox, oy, X, Y, Z, m = vol.ox, vol.oy, vol.X, vol.Y, vol.Z, vol.m
     umin, umax = ox - (oy + Y) - 3, ox + X - oy + 3 + int(Z * 0.6)
     vmin, vmax = math.floor((ox + oy) / 2 - Z) - 3, math.ceil((ox + X + oy + Y) / 2) + 3
@@ -311,7 +314,7 @@ def render(vol, mats, dither=0.45, amb=0.34, ground=True, scale=1.0):
             if tone_at[y][x] < 0:
                 # The outline takes the colour of what it borders, lighter where the light falls on the edge.
                 for k, (dx, dy) in enumerate(around):
-                    if 0 <= y + dy < H and 0 <= x + dx < W and tone_at[y + dy][x + dx] >= 0:
+                    if 0 <= y + dy < H and 0 <= x + dx < W and tone_at[y + dy][x + dx] >= 0 and mats[who[y + dy][x + dx]].outline:
                         mat = mats[who[y + dy][x + dx]]
                         out[y][x] = mat.rim if k < 2 else mat.edge
                         break
@@ -324,7 +327,10 @@ def render(vol, mats, dither=0.45, amb=0.34, ground=True, scale=1.0):
                 level = 0
             elif (y == 0 or tone_at[y - 1][x] < 0 or x == 0 or tone_at[y][x - 1] < 0) and up[y][x] > -0.2:
                 level = min(6, level + 1)
-            out[y][x] = mat.ramp[level]
+            if snow and mat.glow is None and up[y][x] > 0.92 - 0.45 * snow and hash3(x, y, 0, 61) < 0.55 + snow:
+                out[y][x] = SNOW.ramp[min(6, level + 1)]
+            else:
+                out[y][x] = mat.ramp[level]
     return out, (round(-umin * scale), round(-vmin * scale)), lit, shade
 
 

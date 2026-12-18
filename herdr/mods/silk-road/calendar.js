@@ -12,6 +12,22 @@ export const today = (now) => {
 };
 export const weekday = (day) => (((day + 4) % 7) + 7) % 7;
 export const yearOf = (day) => new Date(day * 864e5).getUTCFullYear();
+
+// The map's seasons turn over twenty days from these dates; spring starts as the orchards flower.
+const TURNS = [[3, 1, "winter", "spring"], [5, 5, "spring", "summer"], [9, 20, "summer", "autumn"], [11, 20, "autumn", "winter"]];
+const TURNING = 20;
+
+// The season a day is in: `from` fading into `to`, `t` of the way there. Outside a turn both are the same.
+export function seasonOn(day) {
+  const y = yearOf(day);
+  let now = { from: "winter", to: "winter", t: 1 };
+  for (const [m, d, from, to] of TURNS) {
+    const since = day - dayOf(y, m, d);
+    if (since < 0) break;
+    now = since < TURNING ? { from, to, t: (since + 1) / (TURNING + 1) } : { from: to, to, t: 1 };
+  }
+  return now;
+}
 // The local day at an instant, for a place `zone` hours ahead of UTC, and the hour there.
 const localDay = (jd, zone) => Math.floor(jd - UNIX_JD + zone / 24);
 const localHour = (jd, zone) => (((jd - UNIX_JD + zone / 24) % 1) + 1) % 1 * 24;
