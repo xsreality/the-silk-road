@@ -11,7 +11,7 @@ import { fete, gatherings, spotOf, placeName, title, feastNews } from "./fete.js
 import { heraldFeasts } from "./festivals.js";
 import { seasonOn, today } from "./calendar.js";
 import { meetings, speech, hash, KEEPSAKES, NPCS, HERDS, npcAt } from "./encounters.js";
-import { tuneIn, listen, air, sound, toggleSound, toggleAmbience } from "./sounds.js";
+import { tuneIn, listen, air, sound, toggleSound, toggleAmbience, option } from "./sounds.js";
 
 const ART = "mods/silk-road/art";
 const SERIF = "Palatino";
@@ -331,6 +331,7 @@ export default class SilkRoad extends View {
     this.fog = {};
     this.fogShown = new Set();
     this.whole = localStorage.getItem("whole") === "1";
+    this.fogSeen = localStorage.getItem("fogSeen");
     this.visit = null;
     try { this.bannerOf = JSON.parse(localStorage.getItem("banners") ?? "{}") ?? {}; } catch { this.bannerOf = {}; }
     try { this.told = JSON.parse(localStorage.getItem("told") ?? "{}") ?? {}; } catch { this.told = {}; }
@@ -1444,6 +1445,15 @@ export default class SilkRoad extends View {
       if (this.follow && this.zoom < this.closeUp()) this.zoom = this.closeUp();
       this.seenFollow = this.follow;
       this.cut++;
+    }
+    // The layout's Map option switches the fog when it changes, as m does.
+    const fogOption = option("fog");
+    if (fogOption && fogOption !== this.fogSeen) {
+      if (this.fogSeen != null) {
+        this.whole = fogOption === "whole";
+        localStorage.setItem("whole", this.whole ? "1" : "0");
+      }
+      localStorage.setItem("fogSeen", this.fogSeen = fogOption);
     }
     const sk = sky(now, this.mode);
     shadeNow = sk.night * (0.8 - 0.1 * sk.moonlight) * 0.6;

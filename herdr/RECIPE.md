@@ -29,6 +29,8 @@ The layout uses its own theme, `silk-road`, and has no title bar. From top to bo
 2. **The camp:** the caravanserai sidebar (the same three panels) and your work: Herdr's tabs, the active tab's panes, and a hidden files/changes panel.
 3. **Status row:** Herdr's `workspace-status` and the Silk Road road strip.
 
+**Options** in Settings > Look: Pane gaps, Road in the status bar, Sounds, Ambience and Map (only what is charted, or the whole map). The map's buttons and keys switch the last three as well, and the latest change wins.
+
 **In the status bar,** the mod shows a small road profile with a dot for each agent, and one line of news: the famous traveller, the agent that has waited longest, or the festivals.
 
 ## How it behaves
@@ -72,7 +74,7 @@ The layout uses its own theme, `silk-road`, and has no title bar. From top to bo
   - `sounds/`: 19 generated MP3s, about 0.9 MB.
   - `tools/` (Python 3, standard library only): `python3 tools/build_art.py` rebuilds `art/` and `scene.js` in about 40 seconds. `python3 tools/build_sounds.py` rebuilds `sounds/` in about 10 seconds; it needs `lame`. `hd.py` renders cube models, `landmarks.py` and `props.py` hold the models, and `build_art.py` lays out the map, the rivers and the seasons. `build_sounds.py` makes each sound from noise, ringing partials and filters.
 - `layouts/silk-road.json` and `themes/silk-road.json`: the layout and its theme. It uses the shipped mods `tabs`, `pane`, `files`, `changes` and `workspace-status`.
-- `herdr` functions: `agents()`, `terminals()`, `spaces()`, `terminalRows()`, `playSound()`, `run()` (`pane.focus`, `space.select`, `mod.open`, `terminal.peek`, `layout.toggle`), `setShared()`, `notify()`, `closeOverlay()`, `setAgentOrder()`, `settings()`, `theme()`, `window()`, `checking()`, `localStorage`. No network, no programs, no files outside its folder. It reads the last lines of an agent's screen only to pick a joke, and keeps nothing of them.
+- `herdr` functions: `agents()`, `terminals()`, `spaces()`, `terminalRows()`, `playSound()`, `layoutOptions()`, `run()` (`pane.focus`, `space.select`, `mod.open`, `terminal.peek`, `layout.toggle`), `setShared()`, `notify()`, `closeOverlay()`, `setAgentOrder()`, `settings()`, `theme()`, `window()`, `checking()`, `localStorage`. No network, no programs, no files outside its folder. It reads the last lines of an agent's screen only to pick a joke, and keeps nothing of them.
 
 ## Watch out
 
@@ -92,7 +94,7 @@ The layout uses its own theme, `silk-road`, and has no title bar. From top to bo
 - `cmd-shift-a` opens the map and `esc` closes it.
 - A working agent walks west. A blocked one shows a broken wheel, vultures after 10 minutes, and a storm and a toast after 30.
 - `m` switches the fog and `t` cycles the sky. A famous traveller appears within 40 minutes.
-- In the layout, clicking a space's heading switches space, and double-clicking an agent goes to its pane.
+- In the layout, clicking a space's heading switches space, and double-clicking an agent goes to its pane. Hiding the road in Settings hides the status-bar road.
 - `seasonOn()` gives winter on 15 February, spring fading in on 10 March, summer on 1 July and autumn on 1 November.
 - Two working caravans that pass greet and trade, and both journals record it. Sending an agent a message makes its caravan answer.
 - A blocked agent plays the breaking wheel once. `s` mutes every sound.

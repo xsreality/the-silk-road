@@ -1,5 +1,5 @@
 // The sounds of the road: a short cue when the chronicle has news, and now and then, if wanted, the place a caravan is in.
-import { playSound, settings, window, checking } from "herdr";
+import { playSound, settings, window, checking, layoutOptions } from "herdr";
 import { STOPS, CROSSINGS } from "./scene.js";
 import { altAt } from "./journey.js";
 import { seasonOn, today } from "./calendar.js";
@@ -27,7 +27,8 @@ const CUES = [
 const URGENT = new Set(["crack", "vultures", "sandstorm", "snowstorm"]);
 
 // One state for every copy of the mod, so a sound is heard once. Each copy saves the choice; the newest wins at start.
-const audio = { on: true, ambience: false, at: 0 };
+// `seen` is what the layout's options said last time we looked.
+const audio = { on: true, ambience: false, at: 0, seen: null };
 let heard = null, lastCue = 0, nextAir = 0;
 
 const key = (e) => `${e.at}|${e.text}`;
@@ -42,7 +43,28 @@ export function tuneIn() {
   return audio;
 }
 
-export const sound = () => audio;
+// A layout option, or null when the shown layout does not have it.
+export function option(key) {
+  try {
+    const value = layoutOptions()?.[key];
+    return typeof value === "string" ? value : null;
+  } catch { return null; }
+}
+
+// The latest change wins: an option changed in Settings switches the sounds, as the map's buttons do.
+function follow() {
+  const now = { sounds: option("sounds"), ambience: option("ambience") };
+  if (now.sounds == null && now.ambience == null) return;
+  const was = audio.seen;
+  if (was && (now.sounds !== was.sounds || now.ambience !== was.ambience)) {
+    const change = { seen: now };
+    if (now.sounds !== was.sounds && now.sounds) change.on = now.sounds === "on";
+    if (now.ambience !== was.ambience && now.ambience) change.ambience = now.ambience === "on";
+    choose(change, Date.now());
+  } else if (!was) choose({ seen: now }, audio.at);
+}
+
+export const sound = () => { follow(); return audio; };
 
 function choose(change, now) {
   Object.assign(audio, change, { at: now });
@@ -64,6 +86,7 @@ export function toggleAmbience(where, now = Date.now()) {
 
 // Plays the most urgent cue among chronicle lines no copy has sounded yet. Lines already there at start stay quiet.
 export function listen(events, now) {
+  follow();
   const newest = events[0] ? key(events[0]) : null;
   if (heard === null || newest === heard) { heard = newest ?? heard ?? ""; return; }
   const fresh = [];

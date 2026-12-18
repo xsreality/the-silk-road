@@ -19,6 +19,166 @@
     "color": "#8a6a32",
     "hover": "accent"
   },
+  "options": {
+    "pane_gaps": {
+      "kind": "choice",
+      "label": "Pane gaps",
+      "description": "Space between split panes, and around them.",
+      "default": "8",
+      "choices": [
+        {
+          "value": "0",
+          "label": "Off"
+        },
+        {
+          "value": "4",
+          "label": "4"
+        },
+        {
+          "value": "8",
+          "label": "8"
+        },
+        {
+          "value": "12",
+          "label": "12"
+        }
+      ],
+      "set": {
+        "0": {
+          "work-body": {
+            "padding": 0,
+            "gap": 0
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "gap": 0,
+                "radius": 0
+              }
+            }
+          }
+        },
+        "4": {
+          "work-body": {
+            "padding": 4,
+            "gap": 4
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "gap": 4,
+                "radius": 6
+              }
+            }
+          }
+        },
+        "8": {
+          "work-body": {
+            "padding": 8,
+            "gap": 8
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "gap": 8,
+                "radius": 6
+              }
+            }
+          }
+        },
+        "12": {
+          "work-body": {
+            "padding": 12,
+            "gap": 12
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "gap": 12,
+                "radius": 6
+              }
+            }
+          }
+        }
+      }
+    },
+    "status_road": {
+      "kind": "choice",
+      "label": "Road in the status bar",
+      "description": "The small road with a dot for each agent, at the bottom right.",
+      "default": "show",
+      "choices": [
+        {
+          "value": "show",
+          "label": "Show"
+        },
+        {
+          "value": "hide",
+          "label": "Hide"
+        }
+      ],
+      "set": {
+        "show": {
+          "silk-road": {
+            "hidden": false
+          }
+        },
+        "hide": {
+          "silk-road": {
+            "hidden": true
+          }
+        }
+      }
+    },
+    "sounds": {
+      "kind": "choice",
+      "label": "Sounds",
+      "description": "A short sound when something happens on the road. The ♪ button on the map (or s) also switches it.",
+      "default": "on",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On"
+        },
+        {
+          "value": "off",
+          "label": "Off"
+        }
+      ]
+    },
+    "ambience": {
+      "kind": "choice",
+      "label": "Ambience",
+      "description": "Every few minutes, a few seconds of the place your caravan is in. The ≋ button on the map (or a) also switches it.",
+      "default": "off",
+      "choices": [
+        {
+          "value": "on",
+          "label": "On"
+        },
+        {
+          "value": "off",
+          "label": "Off"
+        }
+      ]
+    },
+    "fog": {
+      "kind": "choice",
+      "label": "Map",
+      "description": "Show only the land your caravans have passed lately, or all of it. M on the map also switches it.",
+      "default": "charted",
+      "choices": [
+        {
+          "value": "charted",
+          "label": "Only what is charted"
+        },
+        {
+          "value": "whole",
+          "label": "The whole map"
+        }
+      ]
+    }
+  },
   "children": [
     {
       "id": "upper",
