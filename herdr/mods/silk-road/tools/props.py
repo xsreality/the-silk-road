@@ -539,30 +539,74 @@ def great_wall(path, towers=()):
 # ---------- animals and people: they face down and left; turn() faces them down and right ----------
 
 GAIT = {"a": (1, -1, -1, 1), "b": (-1, 1, 1, -1), "still": (0, 0, 0, 0)}
+FINE = 2
 
 
-def _legs(v, spots, tall, frame, reach, mat, foot, half=1.0):
-    """Four legs, or two: each swings from the hip, forward on one frame and back on the other."""
+class Fine:
+    """A model written in the usual units but filled into a Vol FINE times finer, so a slim leg is more than its outline."""
+
+    def __init__(self, x0, x1, y0, y1, z1, k=FINE):
+        self.k = k
+        self.v = Vol(math.floor(x0 * k), math.ceil(x1 * k), math.floor(y0 * k), math.ceil(y1 * k), math.ceil(z1 * k))
+
+    def _s(self, *c):
+        return [q * self.k for q in c]
+
+    def fill(self, x0, x1, y0, y1, z0, z1, mat, test=None):
+        k = self.k
+        self.v.fill(*self._s(x0, x1, y0, y1, z0, z1), mat, test and (lambda x, y, z: test(x / k, y / k, z / k)))
+
+    def box(self, x0, x1, y0, y1, z0, z1, mat):
+        self.fill(x0, x1, y0, y1, z0, z1, mat)
+
+    def put(self, x, y, z, mat):
+        self.v.put(*self._s(x, y, z), mat)
+
+    def ball(self, cx, cy, cz, rx, ry, rz, mat):
+        self.v.ball(*self._s(cx, cy, cz, rx, ry, rz), mat)
+
+    def limb(self, a, b, r, mat, r1=None):
+        self.v.limb(tuple(self._s(*a)), tuple(self._s(*b)), r * self.k, mat, None if r1 is None else r1 * self.k)
+
+    def cone(self, cx, cy, r, z0, z1, mat):
+        self.v.cone(*self._s(cx, cy, r, z0, z1), mat)
+
+    def paint(self, x0, x1, y0, y1, z0, z1, mat, only=None):
+        self.v.paint(*self._s(x0, x1, y0, y1, z0, z1), mat, only=only)
+
+    def done(self, mats):
+        """The finer Vol, with each texture stretched to keep its size in model units."""
+        k = self.k
+        return self.v, {key: Mat(m.base, m.tex and (lambda P, n, t=m.tex: t((P[0] / k, P[1] / k, P[2] / k), n)), m.flat, m.glow)
+                        for key, m in mats.items()}
+
+
+def _hooves(v, spots, tall, frame, reach, mat, hoof, r_top, r_knee, r_low, knee=0.5, knob=0.0):
+    """Four legs that bend at the knee: the swinging foot lifts and the knee leads it."""
     for (x, y), g in zip(spots, GAIT[frame]):
-        for z in range(tall):
-            off = round(g * reach * (1 - z / tall) ** 1.2)
-            v.box(x - half, x + half, y + off - half, y + off + half, z, z + 1, foot if z == 0 else mat)
+        lift = 1.5 if g > 0 else 0.0
+        kz, ky, fy = tall * knee + lift * 0.6, y + g * reach * (0.55 if g > 0 else 0.35), y + g * reach
+        v.limb((x, y, tall), (x, ky, kz), r_top, mat, r_knee)
+        v.limb((x, ky, kz), (x, fy, lift + 1.4), r_knee, mat, r_low)
+        if knob:
+            v.ball(x, ky, kz, knob, knob, knob, mat)
+        v.box(x - r_low - 0.2, x + r_low + 0.2, fy - r_low - 0.2, fy + r_low + 0.5, lift, lift + 1, hoof)
 
 
 def _rider(v, y, seat, robe, skin, hat, eye, pointed):
     """Someone in the saddle: robe to the knee on both flanks, head up, a turban or a pointed cap."""
-    v.box(-2.5, 2.5, y - 1.5, y + 1.5, seat, seat + 7, robe)
-    for x in (-4, 3):
-        v.box(x, x + 1, y - 1, y + 2, seat - 6, seat + 1, robe)
-        v.box(x, x + 1, y - 0.5, y + 1.5, seat + 2, seat + 6, robe)
-    v.box(-2, 2, y - 2, y + 2, seat + 7, seat + 11, skin)
-    for x in (-1.5, 1.5):
-        v.put(x, y + 1.5, seat + 9.2, eye)
+    v.box(-1.9, 1.9, y - 1.2, y + 1.2, seat, seat + 6.5, robe)
+    for x in (-3, 2.2):
+        v.box(x, x + 0.8, y - 0.7, y + 1.3, seat - 5.5, seat + 1, robe)
+        v.box(x, x + 0.8, y - 0.4, y + 1.0, seat + 2, seat + 5.5, robe)
+    v.box(-1.6, 1.6, y - 1.6, y + 1.6, seat + 6.5, seat + 10, skin)
+    for x in (-1.1, 0.6):
+        v.put(x, y + 1.55, seat + 8.3, eye)
     if pointed:
-        v.cone(0, y, 3.0, seat + 11, seat + 16, hat)
+        v.cone(0, y, 2.4, seat + 9.8, seat + 14.5, hat)
     else:
-        v.box(-2, 2, y - 2, y + 2, seat + 10.6, seat + 13, hat)
-        v.box(-1, 1, y - 1, y + 1, seat + 13, seat + 14, hat)
+        v.box(-1.8, 1.8, y - 1.8, y + 1.8, seat + 9.6, seat + 11.8, hat)
+        v.box(-0.9, 0.9, y - 0.9, y + 0.9, seat + 11.8, seat + 12.8, hat)
 
 
 def _load(v, bales):
@@ -574,98 +618,173 @@ def _cloth(col):
     return Mat(col, lambda P, n: -1.1 if P[1] % 4 < 0.8 else 0.0)
 
 
+def _stripes(col):
+    return Mat(col, lambda P, n: 1.0 if P[0] % 3 < 1 else 0.0, flat=False)
+
+
 def camel(frame="still", load="rider", hero=False):
-    """A two-humped camel under a rider or under bales."""
-    HIDE, FOOT, RUG, TRIM, ROBE, FACE, HAT, EYE, B1, B2, B3 = range(1, 12)
-    mats = {HIDE: Mat("#c48e52", mottle(3, 3, 0.3), flat=False), FOOT: Mat("#6a4526"), RUG: Mat("#2f5f9a", flat=False), TRIM: Mat("#e0b040", flat=False),
-            ROBE: Mat("#6a3aa0" if hero else "#a8322a"), FACE: Mat(SKIN), HAT: Mat("#e9c25a" if hero else "#efe6d0"), EYE: Mat(INK),
-            B1: _cloth("#b03a3a"), B2: _cloth("#d9a336"), B3: _cloth("#3f7a5a")}
-    v = Vol(-9, 9, -16, 23, 40)
-    _legs(v, ((-2.6, 7), (2.6, 7), (-2.6, -7), (2.6, -7)), 12, frame, 3, HIDE, FOOT)
-    v.ball(0, 0, 15.5, 4.1, 10.5, 4.4, HIDE)
-    for y in (4.2, -4.6):
-        v.ball(0, y, 19.4, 2.8, 3.3, 3.9, HIDE)
-    v.limb((0, 9, 16), (0, 13, 19.5), 2.1, HIDE, 1.8)
-    v.limb((0, 13, 19.5), (0, 13.6, 26.5), 1.8, HIDE, 1.5)
-    v.ball(0, 16, 27.6, 1.7, 3.2, 1.8, HIDE)
-    for x in (-1.6, 1.2):
-        v.put(x, 16.2, 28.2, EYE)
-        v.put(x, 13.8, 29.6, HIDE)
-    v.limb((0, -10.4, 16), (0, -11.6, 10), 0.8, HIDE)
-    v.paint(-9, 9, -3.6, 3.2, 12.5, 24, RUG, only=HIDE)
-    v.paint(-9, 9, -3.6, 3.2, 12.5, 13.5, TRIM, only=RUG)
+    """A two-humped camel with a halter and tassels, under a rider between its humps or under bales."""
+    HIDE, FOOT, RUG, TRIM, ROBE, FACE, HAT, EYE, B1, B2, B3, SHAG, TAS, GOLD, MUZ = range(1, 16)
+    mats = {HIDE: Mat("#a0683a", mottle(3, 3, 0.25), flat=False), FOOT: Mat("#5a3a20"), RUG: _stripes("#2f5f9a"),
+            TRIM: Mat("#e0b040", flat=False), ROBE: Mat("#6a3aa0" if hero else "#a8322a"), FACE: Mat(SKIN),
+            HAT: Mat("#e9c25a" if hero else "#efe6d0"), EYE: Mat(INK), B1: _cloth("#b03a3a"), B2: _cloth("#d9a336"), B3: _cloth("#3f7a5a"),
+            SHAG: Mat("#6e4422", mottle(7, 1.4, 0.6), flat=False), TAS: Mat("#c8302a", flat=False), GOLD: Mat("#f0c040"),
+            MUZ: Mat("#e2b98a", flat=False)}
+    v = Fine(-9, 9, -16, 24, 42)
+    _hooves(v, ((-2.1, 7), (2.1, 7), (-2.1, -7), (2.1, -7)), 13.5, frame, 3.2, HIDE, FOOT, 1.05, 0.65, 0.55, knob=0.85)
+    v.ball(0, 0, 17, 3.3, 8.8, 3.4, HIDE)
+    v.ball(0, 6, 16.3, 2.8, 3.0, 3.2, HIDE)
+    for y in (4.9, -5.1):
+        v.ball(0, y, 21.6, 2.4, 2.6, 4.6, HIDE)
+    # The neck dips forward from the chest before it rises to the head.
+    v.limb((0, 8.2, 17), (0, 12.2, 15), 1.75, HIDE, 1.35)
+    v.limb((0, 12.2, 15), (0, 15.2, 23), 1.35, HIDE, 1.0)
+    v.limb((0, 15.2, 23), (0, 15.6, 26.4), 1.0, HIDE, 1.15)
+    v.limb((0, 15.4, 27.4), (0, 20, 26.6), 1.45, HIDE, 0.95)
+    v.paint(-9, 9, 18.6, 22, 23, 30, MUZ, only=HIDE)
+    for x in (-0.9, 0.9):
+        v.box(x - 0.4, x + 0.4, 14.4, 15.2, 28.6, 30.2, HIDE)
+        v.put(x * 1.3, 16.6, 27.8, EYE)
+    v.paint(-9, 9, 10.5, 15.5, 11, 19, SHAG, only=HIDE)
+    v.paint(-9, 9, -9, 9, 23.6, 27, SHAG, only=HIDE)
+    v.limb((0, -9, 17.5), (0, -10, 11.5), 0.45, HIDE)
+    v.ball(0, -10, 11, 0.7, 0.7, 1.2, SHAG)
+    v.paint(-9, 9, -1.8, 1.8, 13, 22, RUG, only=HIDE)
+    v.paint(-9, 9, -1.8, 1.8, 13, 14, TRIM, only=RUG)
+    v.paint(-9, 9, -1.8, 1.8, 15.6, 16.4, TRIM, only=RUG)
+    v.paint(-9, 9, 17.8, 18.6, 24, 30, TAS, only=MUZ)
+    v.paint(-9, 9, 17.8, 18.6, 24, 30, TAS, only=HIDE)
+    for y, z in ((12.6, 13.2), (13.8, 16), (11.4, 14.2)):
+        v.ball(0, y, z, 0.7, 0.7, 0.9, TAS)
+    v.ball(0, 13, 11.8, 0.65, 0.65, 0.75, GOLD)
+    for y in (4.9, -5.1):
+        for x in (-2.4, 2.4):
+            v.box(x - 0.4, x + 0.4, y - 0.4, y + 0.4, 18.5, 21, TAS)
     if load == "rider":
-        _rider(v, -0.2, 20, ROBE, FACE, HAT, EYE, pointed=False)
+        _rider(v, 0, 21, ROBE, FACE, HAT, EYE, pointed=False)
     else:
-        _load(v, (((4, 7, -4, 4, 14, 19), B1), ((-7, -4, -4, 4, 14, 19), B2), ((-3, 3, -3.4, 3.4, 20, 25), B3)))
-    return v, mats
+        _load(v, (((3.3, 5.8, -3, 3, 14.5, 19.5), B1), ((-5.8, -3.3, -3, 3, 14.5, 19.5), B2), ((-2.4, 2.4, -1.9, 1.9, 21, 24.5), B3)))
+    return v.done(mats)
 
 
 def horse(frame="still", load="rider", hero=False):
-    HIDE, FOOT, RUG, MANE, ROBE, FACE, HAT, EYE, B1, B2 = range(1, 11)
-    mats = {HIDE: Mat("#8a5632", mottle(5, 3, 0.25), flat=False), FOOT: Mat("#2e1c10"), RUG: Mat("#b03a2a", flat=False), MANE: Mat("#2e1c10", flat=False),
-            ROBE: Mat("#6a3aa0" if hero else "#4f7a3a"), FACE: Mat(SKIN), HAT: Mat("#e9c25a" if hero else "#b03a2a"), EYE: Mat(INK),
-            B1: _cloth("#2f5f9a"), B2: _cloth("#d9a336")}
-    v = Vol(-8, 8, -15, 22, 40)
-    _legs(v, ((-2.2, 6.5), (2.2, 6.5), (-2.2, -6.5), (2.2, -6.5)), 11, frame, 3, HIDE, FOOT)
-    v.ball(0, 0, 14.5, 3.7, 9.5, 3.9, HIDE)
-    v.limb((0, 7.5, 16), (0, 11.5, 24), 2.2, HIDE, 1.6)
-    v.limb((0, 11.5, 24.5), (0, 17, 20.5), 1.7, HIDE, 1.2)
-    v.limb((0, 6.4, 19.5), (0, 10.2, 26.2), 0.9, MANE)
-    for x in (-1.5, 1.1):
-        v.put(x, 10.8, 26.6, HIDE)
-        v.put(x * 1.3, 13.4, 24.2, EYE)
-    v.limb((0, -9.6, 16.5), (0, -12, 8), 1.2, MANE, 0.9)
-    v.paint(-9, 9, -3.2, 3.2, 12, 20, RUG, only=HIDE)
+    """A bay with white socks, a blaze and a red bridle, under a rider or under bales."""
+    HIDE, HOOF, RUG, MANE, ROBE, FACE, HAT, EYE, B1, B2, SOCK, TAS, GOLD, TRIM = range(1, 15)
+    mats = {HIDE: Mat("#6e3620", mottle(5, 3, 0.2), flat=False), HOOF: Mat("#2e1c10"), RUG: _stripes("#b03a2a"),
+            MANE: Mat("#2a1a10", flat=False), ROBE: Mat("#6a3aa0" if hero else "#4f7a3a"), FACE: Mat(SKIN),
+            HAT: Mat("#e9c25a" if hero else "#b03a2a"), EYE: Mat(INK), B1: _cloth("#2f5f9a"), B2: _cloth("#d9a336"),
+            SOCK: Mat("#efe6d6", flat=False), TAS: Mat("#c8302a", flat=False), GOLD: Mat("#f0c040"), TRIM: Mat("#e0b040", flat=False)}
+    v = Fine(-8, 8, -15, 22, 42)
+    _hooves(v, ((-1.9, 5.8), (1.9, 5.8), (-1.9, -6), (1.9, -6)), 12, frame, 3.2, HIDE, HOOF, 1.15, 0.65, 0.55, knee=0.45)
+    v.ball(0, 0, 14.8, 3.0, 7.6, 3.1, HIDE)
+    v.ball(0, 5.6, 15.4, 2.7, 2.7, 3.1, HIDE)
+    v.ball(0, -5.6, 16, 2.9, 2.9, 3.1, HIDE)
+    v.limb((0, 6.6, 16.8), (0, 10, 24.2), 2.0, HIDE, 1.25)
+    v.limb((0, 10.4, 25.4), (0, 14.2, 21.8), 1.5, HIDE, 1.0)
+    for x in (-0.8, 0.8):
+        v.box(x - 0.4, x + 0.4, 9.4, 10.2, 26.6, 28.6, HIDE)
+        v.put(x * 1.5, 12, 24.6, EYE)
+    v.limb((0, 5.2, 19.6), (0, 9, 26.4), 0.7, MANE)
+    v.ball(0, 10.8, 26.8, 0.6, 0.6, 0.6, MANE)
+    v.limb((0, -8.6, 17.8), (0, -10.8, 15.5), 0.9, MANE, 1.0)
+    v.limb((0, -10.8, 15.5), (0, -11.2, 8.5), 1.0, MANE, 0.55)
+    v.paint(-9, 9, -2.6, 2.6, 12.5, 19, RUG, only=HIDE)
+    v.paint(-9, 9, -2.6, 2.6, 12.5, 13.3, TRIM, only=RUG)
+    v.paint(-9, 9, -2.6, 2.6, 15.2, 15.9, TRIM, only=RUG)
+    v.paint(-9, 9, -12, 12, 0, 4.5, SOCK, only=HIDE)
+    v.paint(-0.5, 0.5, 11.5, 16, 21, 26.5, SOCK, only=HIDE)
+    v.paint(-9, 9, 11.4, 12.1, 21.5, 26.5, TAS, only=HIDE)
+    v.paint(-9, 9, 12.4, 16, 23.2, 23.9, TAS, only=HIDE)
+    v.ball(0, 10.8, 20, 0.7, 0.7, 1.0, TAS)
+    for x in (-1.5, 1.5):
+        v.put(x, 12.4, 22.6, GOLD)
     if load == "rider":
-        _rider(v, 0, 17.5, ROBE, FACE, HAT, EYE, pointed=True)
+        _rider(v, 0.3, 18, ROBE, FACE, HAT, EYE, pointed=True)
     else:
-        _load(v, (((3.6, 6.6, -4, 4, 12.5, 18), B1), ((-6.6, -3.6, -4, 4, 12.5, 18), B2), ((-3, 3, -3, 3, 18.5, 22.5), B1)))
-    return v, mats
+        _load(v, (((3.0, 5.4, -3.2, 3.2, 12.5, 17.5), B1), ((-5.4, -3.0, -3.2, 3.2, 12.5, 17.5), B2), ((-2.4, 2.4, -2.3, 2.3, 18, 21.5), B1)))
+    return v.done(mats)
 
 
-def _person(v, frame, hem, shoulder, half, robe, fold, skin, eye, foot):
-    """Two legs under a robe that narrows to the shoulder, arms at the sides, and a square head with eyes."""
-    _legs(v, ((-half * 0.5, 0), (half * 0.5, 0)), hem + 1, frame, 2, skin, foot, half=1.0 if half > 3 else 0.5)
-    v.fill(-half, half, -half * 0.62, half * 0.62, hem, shoulder, robe,
-           lambda x, y, z: abs(x) <= half * (1 - 0.22 * (z - hem) / (shoulder - hem)))
-    v.box(-0.5, 0.5, half * 0.62 - 1, half * 0.62, hem, shoulder - 1, fold)
-    for x in (-half - 0.2, half - 0.8):
-        v.box(x, x + 1, -1, 1, hem + (shoulder - hem) * 0.45, shoulder - 1, fold)
-    head = half * 0.66
-    v.box(-head, head, -head * 0.9, head * 0.9, shoulder, shoulder + head * 2, skin)
-    for x in (-head * 0.55, head * 0.55):
-        v.put(x, math.ceil(head * 0.9) - 0.5, shoulder + head * 1.05, eye)
-    return shoulder + head * 2
+def _dome(v, cx, cy, cz, rx, ry, rz, mat):
+    v.fill(cx - rx, cx + rx, cy - ry, cy + ry, cz, cz + rz, mat,
+           lambda x, y, z: ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 + ((z - cz) / rz) ** 2 <= 1)
 
 
-def monk(frame="still"):
-    """A pilgrim on foot: saffron robe, straw hat, a staff, and on his back a tall frame of scrolls."""
-    ROBE, FACE, EYE, FOOT, STRAW, FRAME, ROLL, STAFF, GOLD, FOLD = range(1, 11)
-    mats = {ROBE: Mat("#d98a2b"), FACE: Mat(SKIN), EYE: Mat(INK), FOOT: Mat("#4a2c16"), STRAW: Mat("#c9a24a", flat=False),
-            FRAME: Mat("#8a5a30", lambda P, n: -1.1 if P[2] % 4 < 0.9 else 0.0), ROLL: Mat("#efe6d0"), STAFF: Mat("#6e4426"),
-            GOLD: Mat("#e0b040"), FOLD: Mat("#b86f1e")}
-    v = Vol(-8, 10, -9, 8, 42)
-    top = _person(v, frame, 6, 20, 3.6, ROBE, FOLD, FACE, EYE, FOOT)
-    v.cone(0, 0, 3.6, top - 0.4, top + 3.6, STRAW)
-    v.box(-3, 3, -6, -2.6, 8, top + 3, FRAME)
-    for z in (11, 17, 23):
-        v.box(3, 3.6, -5.5, -3, z, z + 3, ROLL)
-    v.box(7, 8, -1, 0, 0, 31, STAFF)
-    v.box(7, 8, -1, 0, 31, 33, GOLD)
-    v.box(4, 7, -1, 0, 14, 15, FACE)
-    return v, mats
+def _person(v, frame, hem, sh, half, robe, sash, skin, eye, foot, hold=None):
+    """A robed walker: legs below a flared hem, a sash at the waist, round shoulders, swinging arms and a round head.
+    Returns the height of the middle of the head, and its radius."""
+    g = GAIT[frame][0]
+    for x, s in ((-half * 0.36, g), (half * 0.36, -g)):
+        fy = s * 1.4
+        v.limb((x, 0, hem + 1.5), (x, fy * 0.6, 1.4), half * 0.2, skin, half * 0.17)
+        v.ball(x, fy * 0.6 + 0.35, 0.7, half * 0.24, half * 0.36, 0.7, foot)
+    waist = hem + (sh - hem) * 0.5
+
+    def rx(z):
+        t = (z - hem) / (sh - hem)
+        return half * (1.0 - 0.3 * t / 0.5) if t < 0.5 else half * (0.7 + 0.2 * math.sin((t - 0.5) / 0.5 * math.pi * 0.6))
+
+    v.fill(-half * 1.1, half * 1.1, -half, half, hem, sh, robe,
+           lambda x, y, z: (x / rx(z)) ** 2 + (y / (rx(z) * 0.68)) ** 2 <= 1)
+    v.ball(0, 0, sh - 0.4, half * 0.92, half * 0.6, half * 0.42, robe)
+    v.paint(-half * 1.2, half * 1.2, -half, half, waist - half * 0.16, waist + half * 0.2, sash, only=robe)
+    for side, s in ((-1, -g), (1, g)):
+        top = (side * half * 0.84, 0, sh - 0.7)
+        hand = (side * half * 0.98, s * half * 0.32, waist - half * 0.2)
+        if hold and side == 1:
+            hand = hold
+        v.limb(top, hand, half * 0.26, robe, half * 0.22)
+        v.ball(*hand, half * 0.2, half * 0.2, half * 0.2, skin)
+    hr = half * 0.68
+    v.limb((0, 0, sh - 0.2), (0, 0, sh + 0.8), half * 0.24, skin)
+    cz = sh + 0.6 + hr
+    v.ball(0, 0, cz, hr, hr * 0.95, hr * 1.08, skin)
+    for x in (-hr * 0.42, hr * 0.42):
+        v.put(x, hr * 0.95 - 0.15, cz - hr * 0.1, eye)
+    return cz, hr
 
 
 def folk(look, frame="a"):
-    """Someone of the town, walking about their business."""
-    ROBE, FACE, EYE, FOOT, HAT, FOLD = range(1, 7)
-    robe, hat = (("#2f6fa8", "#efe6d0"), ("#a8322a", "#3a2a1a"), ("#5f8a3a", "#d9a336"))[look]
-    mats = {ROBE: Mat(robe), FACE: Mat(SKIN), EYE: Mat(INK), FOOT: Mat("#4a2c16"), HAT: Mat(hat), FOLD: Mat(tone(robe, -0.3))}
-    v = Vol(-6, 6, -6, 6, 24)
-    top = _person(v, frame, 4, 13, 2.6, ROBE, FOLD, FACE, EYE, FOOT)
-    v.box(-1.8, 1.8, -1.8, 1.8, top - 0.4, top + 1.6, HAT)
-    return v, mats
+    """Someone of the town, walking about their business: a turban, a skullcap or a straw hat."""
+    ROBE, FACE, EYE, FOOT, HAT, SASH = range(1, 7)
+    robe, hat, sash = (("#2f6fa8", "#efe6d0", "#d9a336"), ("#a8322a", "#3a2a1a", "#efe6d0"), ("#5f8a3a", "#d9a336", "#7a4a26"))[look]
+    mats = {ROBE: Mat(robe, lambda P, n: -0.6 if P[0] % 2 < 0.3 else 0.0, flat=False), FACE: Mat(SKIN, flat=False), EYE: Mat(INK),
+            FOOT: Mat("#4a2c16", flat=False), HAT: Mat(hat, flat=False), SASH: Mat(sash, flat=False)}
+    v = Fine(-6, 6, -6, 6, 26)
+    cz, hr = _person(v, frame, 4, 13, 2.4, ROBE, SASH, FACE, EYE, FOOT)
+    if look == 0:
+        v.ball(0, -0.2, cz + hr * 0.72, hr * 1.1, hr * 1.04, hr * 0.5, HAT)
+        v.ball(0, -0.2, cz + hr * 1.15, hr * 0.72, hr * 0.7, hr * 0.36, HAT)
+    elif look == 1:
+        _dome(v, 0, -0.15, cz + hr * 0.35, hr * 1.05, hr * 1.02, hr * 0.78, HAT)
+    else:
+        v.cone(0, -0.1, hr * 1.5, cz + hr * 0.82, cz + hr * 1.9, HAT)
+    return v.done(mats)
+
+
+def monk(frame="still"):
+    """A pilgrim on foot: saffron robe, straw hat, a staff, and on his back a frame of scrolls."""
+    ROBE, FACE, EYE, FOOT, STRAW, FRAME, ROLL, STAFF, GOLD, SASH, TASSEL = range(1, 12)
+    mats = {ROBE: Mat("#d98a2b", lambda P, n: -0.6 if P[0] % 2.2 < 0.3 else 0.0, flat=False), FACE: Mat(SKIN, flat=False), EYE: Mat(INK),
+            FOOT: Mat("#4a2c16", flat=False), STRAW: Mat("#c9a24a", lambda P, n: -0.8 if (P[0] + P[1]) % 1.4 < 0.3 else 0.0, flat=False),
+            FRAME: Mat("#7a4a26", flat=False), ROLL: Mat("#efe6d0", flat=False), STAFF: Mat("#6e4426", flat=False),
+            GOLD: Mat("#e0b040", flat=False), SASH: Mat("#9a3a22", flat=False), TASSEL: Mat("#b03a2a", flat=False)}
+    v = Fine(-9, 10, -10, 8, 42)
+    cz, hr = _person(v, frame, 6, 20, 3.0, ROBE, SASH, FACE, EYE, FOOT, hold=(6.6, 0.4, 14.5))
+    v.cone(0, -0.1, hr * 1.5, cz + hr * 0.82, cz + hr * 1.8, STRAW)
+    # The book frame on his back: two posts, a board on top, and rolled scrolls on shelves.
+    for x in (-2.4, 2.4):
+        v.limb((x, -3.6, 6.5), (x, -3.6, cz + 1.2), 0.35, FRAME)
+    for z in (9, 14.5, 20):
+        v.limb((-2.6, -3.6, z), (2.6, -3.6, z), 0.3, FRAME)
+        for x in (-1.3, 1.3):
+            v.limb((x, -2.9, z + 1.4), (x, -4.4, z + 1.4), 1.05, ROLL)
+            v.put(x, -2.6, z + 1.4, GOLD)
+    v.box(-2.9, 2.9, -4.6, -2.6, cz + 1.2, cz + 1.8, FRAME)
+    v.limb((7, 0.4, 0.3), (6.6, 0.4, 30.5), 0.38, STAFF)
+    v.ball(6.6, 0.4, 31.3, 0.75, 0.75, 0.75, GOLD)
+    v.limb((6.6, 0.4, 30.5), (7.3, 0.9, 28), 0.25, TASSEL)
+    return v.done(mats)
 
 
 def sheep():

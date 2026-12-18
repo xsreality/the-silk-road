@@ -1675,7 +1675,7 @@ def main():
         for face, way in (("", lambda m: m), ("-r", lambda m: hd.turn(*m))):
             shots, _ = frames([way(make(f)) for f in steps])
             for f, rows in zip(steps, shots):
-                save(f"{name}-{f}{face}", rows, 0.65, name)
+                save(f"{name}-{f}{face}", rows, 0.65 / props.FINE, name)
     for name, model, size in (("sheep", props.sheep(), 0.5), ("yak", props.yak(), 0.5), ("tent", props.tent(), 0.58), ("bales", props.bales(), 0.4)):
         save(name, frames([model])[0][0], size, name)
     vol, mats, (gate, *rooms) = props.caravanserai()
