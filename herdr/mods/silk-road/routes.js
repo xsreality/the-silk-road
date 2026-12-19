@@ -81,12 +81,13 @@ export function plan(address, home, lap) {
 }
 
 // A path laid out as one line: its points (x, y, height, km from the start, hidden behind a ridge), its length, the
-// places on it and how far along each lies, where it crosses rivers, and the roads it is made of.
+// places on it and how far along each lies, where it crosses rivers, the roads it is made of and the colour of the land
+// beside it in each season.
 const routes = new Map();
 export function routeOf(path) {
   const key = path.join(">");
   if (routes.has(key)) return routes.get(key);
-  const pts = [], stops = [], cross = [], segs = [];
+  const pts = [], stops = [], cross = [], segs = [], tints = [];
   let km = 0;
   stops.push({ id: path[0], km: 0 });
   for (let i = 1; i < path.length; i++) {
@@ -95,11 +96,12 @@ export function routeOf(path) {
     const e = EDGES[edge], line = rev ? [...e.pts].reverse() : e.pts, len = e.km;
     for (const [x, y, z, k, hid] of line.slice(pts.length ? 1 : 0)) pts.push([x, y, z, km + (rev ? len - k : k), hid]);
     for (const [k, river, ice] of e.cross ?? []) cross.push({ km: km + (rev ? len - k : k), river, ice });
+    for (const [k, ...colours] of rev ? [...(e.tint ?? [])].reverse() : e.tint ?? []) tints.push([km + (rev ? len - k : k), colours]);
     segs.push({ edge, rev, k0: km, k1: km + len });
     km += len;
     stops.push({ id: path[i], km });
   }
-  const r = { key, path, km: Math.max(km, 1), pts, segs };
+  const r = { key, path, km: Math.max(km, 1), pts, segs, tints };
   r.stops = stops.map((s) => ({ ...PLACE[s.id], d: s.km / r.km, leg: LEGS[s.id] }));
   r.cross = cross.map((c) => ({ ...c, d: c.km / r.km }));
   const high = r.stops.filter((s) => s.kind === "pass").sort((a, b) => b.alt - a.alt)[0];

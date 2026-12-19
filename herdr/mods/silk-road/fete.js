@@ -13,7 +13,8 @@ const RIVER = [[748, 146], [786, 192]];
 const SEA_PATH = [[34, 492], [108, 520]];
 const FIREWORKS = ["gold", "red", "green", "blue"];
 
-const glide = (el) => el.transition("left", { duration: TICK, easing: "linear" }).transition("top", { duration: TICK, easing: "linear" });
+// Drawn afresh each step of the map rather than glided: see main.js.
+const glide = (el) => el;
 const png = (name) => `${ART}/${name}.png`;
 const svg = (name) => `${ART}/${name}.svg`;
 
@@ -97,7 +98,7 @@ export function fete(now, s, zk, night) {
       // They dance in a ring: round the fire if there is one, in front of the stalls if there are any.
       const n = 6, rx = kit.has("fire") ? 13 : 18, ry = 3.5, cy = kit.has("stalls") ? y + 2 : y - 3;
       for (let i = 0; i < n; i++) {
-        const a = 2 * Math.PI * (i / n + now / 36000) + (TICK / 36000) * 2 * Math.PI;
+        const a = 2 * Math.PI * (i / n + now / 36000);
         const fx = x + Math.cos(a) * rx, fy = cy + Math.sin(a) * ry;
         const look = i % 3, spr = SPRITES[`folk-${look}`], w = spr.w * s * 0.85, h = spr.h * s * 0.85, face = -Math.sin(a) > 0 ? "-r" : "";
         ground.push([fy, glide(div().id(`${id}-folk-${i}-${zk}`).absolute().left(fx * s - w / 2).top(fy * s - h))
@@ -123,7 +124,7 @@ export function fete(now, s, zk, night) {
     }
     if (kit.has("races")) {
       for (let i = 0; i < 3; i++) {
-        const period = 24000 + i * 2000, a = 2 * Math.PI * (now / period + i / 3) + (TICK / period) * 2 * Math.PI;
+        const period = 24000 + i * 2000, a = 2 * Math.PI * (now / period + i / 3);
         const hx = x + Math.cos(a) * 24, hy = y - 4 + Math.sin(a) * 5, face = -Math.sin(a) > 0 ? "-r" : "";
         const spr = SPRITES.horse, w = spr.w * s * 0.6, h = spr.h * s * 0.6;
         ground.push([hy, glide(div().id(`${id}-race-${i}-${zk}`).absolute().left(hx * s - w / 2).top(hy * s - h))
@@ -155,7 +156,7 @@ export function fete(now, s, zk, night) {
       const [[x0, y0], [x1, y1]] = kit.has("boats") ? SEA_PATH : RIVER;
       const n = kit.has("floats") ? 6 : 2, period = kit.has("floats") ? 60000 : kit.has("boats") ? 70000 : 16000;
       for (let i = 0; i < n; i++) {
-        const cyc = now / period + i / n, lap = Math.floor(cyc), t = Math.min(1, cyc - lap + TICK / period);
+        const cyc = now / period + i / n, lap = Math.floor(cyc), t = cyc - lap;
         const seen = cyc - lap < TICK / period || t >= 1 ? 0 : 1;
         const bx = x0 + (x1 - x0) * t, by = y0 + (y1 - y0) * t;
         if (kit.has("floats")) {

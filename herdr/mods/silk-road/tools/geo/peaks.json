@@ -1,0 +1,192 @@
+{
+ "Mount Everest": {
+  "lat": 27.98833333,
+  "lon": 86.92527778,
+  "about": "Earth's highest mountain"
+ },
+ "K2": {
+  "lat": 35.8825,
+  "lon": 76.51333333,
+  "about": "Second highest mountain on Earth"
+ },
+ "Kangchenjunga": {
+  "lat": 27.7025,
+  "lon": 88.14666667,
+  "about": "3rd-highest mountain on Earth"
+ },
+ "Nanga Parbat": {
+  "lat": 35.2375,
+  "lon": 74.58916667,
+  "about": "9th-highest mountain on Earth"
+ },
+ "Mount Ararat": {
+  "lat": 39.7019,
+  "lon": 44.2983,
+  "about": "Highest mountain in Turkey"
+ },
+ "Mount Elbrus": {
+  "lat": 43.355,
+  "lon": 42.43916667,
+  "about": "Highest mountain of Russia and Europe"
+ },
+ "Makalu": {
+  "lat": 27.88972222,
+  "lon": 87.08888889,
+  "about": "5th-highest mountain on Earth"
+ },
+ "Cho Oyu": {
+  "lat": 28.09416667,
+  "lon": 86.66083333,
+  "about": "6th-highest mountain on Earth"
+ },
+ "Dhaulagiri": {
+  "lat": 28.69611111,
+  "lon": 83.49527778,
+  "about": "7th-highest mountain on Earth"
+ },
+ "Manaslu": {
+  "lat": 28.54944444,
+  "lon": 84.56194444,
+  "about": "8th-highest mountain on Earth"
+ },
+ "Annapurna": {
+  "lat": 28.59611111,
+  "lon": 83.82027778,
+  "about": "10th-highest mountain on Earth"
+ },
+ "Shishapangma": {
+  "lat": 28.35222222,
+  "lon": 85.77972222,
+  "about": "14th highest mountain on Earth"
+ },
+ "Mount Gongga": {
+  "lat": 29.59583333,
+  "lon": 101.87916667,
+  "about": "Mountain in Sichuan, China"
+ },
+ "Jengish Chokusu": {
+  "lat": 42.0375,
+  "lon": 80.125,
+  "about": "Highest point in Kyrgyzstan"
+ },
+ "Khan Tengri": {
+  "lat": 42.21083333,
+  "lon": 80.175,
+  "about": "Mountain on the China–Kazakhstan–Kyrgyzstan tripoint"
+ },
+ "Ismoil Somoni Peak": {
+  "lat": 38.94333333,
+  "lon": 72.01611111,
+  "about": "Highest mountain in Tajikistan"
+ },
+ "Amne Machin": {
+  "lat": 34.79833333,
+  "lon": 99.4625,
+  "about": "Mountain in Qinghai, Tibet, China"
+ },
+ "Ulugh Muztagh": {
+  "lat": 36.4125,
+  "lon": 87.385,
+  "about": "Mountain in China"
+ },
+ "Nyenchen Tanglha": {
+  "lat": 30.37083333,
+  "lon": 90.58444444,
+  "about": "Mountain range in China"
+ },
+ "Jomolhari": {
+  "lat": 27.82416667,
+  "lon": 89.27,
+  "about": "Mountain in Bhutan/China"
+ },
+ "Noshaq": {
+  "lat": 36.43166667,
+  "lon": 71.82833333,
+  "about": "Mountain in Afghanistan and Pakistan"
+ },
+ "Mount Kazbek": {
+  "lat": 42.69916667,
+  "lon": 44.51833333,
+  "about": "Volcanic mountain in Georgia"
+ },
+ "Mount Sabalan": {
+  "lat": 38.26694444,
+  "lon": 47.83694444,
+  "about": "Mountain peak in northwestern Iran"
+ },
+ "Mount Erciyes": {
+  "lat": 38.531,
+  "lon": 35.447,
+  "about": "Volcano in Turkey"
+ },
+ "Mount Sinai": {
+  "lat": 28.53941667,
+  "lon": 33.97541667,
+  "about": "Mountain in the Sinai Peninsula"
+ },
+ "Mount Hermon": {
+  "lat": 33.41611111,
+  "lon": 35.8575,
+  "about": "Mountain range in Syria and Lebanon"
+ },
+ "Mount Emei": {
+  "lat": 29.51972222,
+  "lon": 103.3325,
+  "about": "Buddhist mountain in Sichuan, China"
+ },
+ "Mount Hua": {
+  "lat": 34.48333333,
+  "lon": 110.08333333,
+  "about": "Mountain in Shaanxi, China"
+ },
+ "Mount Wutai": {
+  "lat": 39.07916667,
+  "lon": 113.56472222,
+  "about": "Sacred Buddhist site in Shanxi, China"
+ },
+ "Mount Song": {
+  "lat": 34.472416,
+  "lon": 112.934647,
+  "about": "Mountain range in Henan, China"
+ },
+ "Mount Kailash": {
+  "lat": 31.06666667,
+  "lon": 81.3125,
+  "about": "Religious mountain in Tibet Autonomous Region in China"
+ },
+ "Mount Damavand": {
+  "lat": 35.951,
+  "lon": 52.109,
+  "about": "Highest volcano in Asia"
+ },
+ "Nanda Devi": {
+  "lat": 30.37583333,
+  "lon": 79.97083333,
+  "about": "Second-highest mountain in India"
+ },
+ "Namcha Barwa": {
+  "lat": 29.62916667,
+  "lon": 95.05583333,
+  "about": "Mountain in Tibet"
+ },
+ "Muztagh Ata": {
+  "lat": 38.27833333,
+  "lon": 75.11583333,
+  "about": "Mountain in the Pamir range, located in China"
+ },
+ "Kongur Tagh": {
+  "lat": 38.59416667,
+  "lon": 75.31333333,
+  "about": "Mountain in China"
+ },
+ "Tirich Mir": {
+  "lat": 36.25416667,
+  "lon": 71.84333333,
+  "about": "Highest mountain of the Hindu Kush range, located in Pakistan"
+ },
+ "Rakaposhi": {
+  "lat": 36.1425,
+  "lon": 74.48916667,
+  "about": "Mountain in Pakistan"
+ }
+}

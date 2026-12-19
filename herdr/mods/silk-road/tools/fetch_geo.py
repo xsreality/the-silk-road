@@ -6,6 +6,7 @@ Coasts, lakes, rivers, regions, modern roads: Natural Earth 1:10m vectors. Groun
 raster. Roman roads: Itiner-e (de Soto et al. 2025, CC BY 4.0), as simplified in Zenodo record 24136590.
 The build reads only tools/geo/, so it never needs the network. Run: tools/.venv/bin/python tools/fetch_geo.py"""
 import json
+import urllib.parse
 import urllib.request
 import zipfile
 
@@ -23,6 +24,11 @@ ETOPO = ("https://coastwatch.pfeg.noaa.gov/erddap/griddap/etopo180.nc?"
          "altitude%5B({}):1:({})%5D%5B({}):1:({})%5D").format(BOX[2], BOX[3], BOX[0], BOX[1])
 NE2 = "https://naciscdn.org/naturalearth/50m/raster/NE2_50M_SR_W.zip"
 ITINERE = "https://zenodo.org/api/records/24136590/files/roads.geojson/content"
+OVERPASS = "https://overpass-api.de/api/interpreter"
+# The Great Wall in OpenStreetMap, every dynasty's, inside the frame.
+WALL_QUERY = ('[out:json][timeout:170];(way["historic"~"citywalls|wall|fortification"]["name"~"长城|Great Wall"]'
+              '(35,90,43,115.5);way["barrier"="wall"]["name"~"长城|Great Wall"](35,90,43,115.5););out geom;')
+GPCC = "https://downloads.psl.noaa.gov/Datasets/gpcc/full_v2020/precip.mon.ltm.0.25x0.25.v2020.nc"
 LAYERS = ("ne_10m_land", "ne_10m_lakes", "ne_10m_lakes_historic", "ne_10m_rivers_lake_centerlines_scale_rank",
           "ne_10m_geography_regions_polys", "ne_10m_roads")
 
@@ -123,8 +129,41 @@ def clipped_polys(features, keep=lambda p: True):
     return out
 
 
+def rainfall():
+    """Mean rain of each month in mm (GPCC 1991-2020, 0.25°), cut to the frame: what keeps a desert a desert."""
+    import h5py
+    fetch(GPCC, RAW / "gpcc-ltm.nc")
+    with h5py.File(RAW / "gpcc-ltm.nc", "r") as f:
+        lat, lon, rain = f["lat"][:], f["lon"][:], f["precip"][:]
+    lon = np.where(lon > 180, lon - 360, lon)
+    rows = np.nonzero((lat >= BOX[2]) & (lat <= BOX[3]))[0]
+    cols = np.nonzero((lon >= BOX[0]) & (lon <= BOX[1]))[0]
+    rain = rain[:, rows][:, :, cols].astype(np.float32)
+    rain[~np.isfinite(rain) | (rain < 0) | (rain > 5000)] = np.nan
+    np.savez_compressed(GEO / "rain.npz", rain=rain, lat=lat[rows], lon=lon[cols])
+
+
+def great_wall():
+    """The Han, Qin and Ming walls from OpenStreetMap, as lines of lon, lat. The Jin walls far out in the steppe are left out."""
+    path = RAW / "greatwall.json"
+    if not path.exists():
+        body = urllib.parse.urlencode({"data": WALL_QUERY}).encode()
+        req = urllib.request.Request(OVERPASS, data=body, headers={"User-Agent": "silk-road-map-build"})
+        with urllib.request.urlopen(req, timeout=200) as r:
+            path.write_bytes(r.read())
+    lines = []
+    for way in json.loads(path.read_text())["elements"]:
+        name = way.get("tags", {}).get("name", "")
+        if "Jin" in name or "金" in name or len(way.get("geometry", [])) < 2:
+            continue
+        lines.append([[round(p["lon"], 4), round(p["lat"], 4)] for p in way["geometry"]])
+    (GEO / "walls.json").write_text(json.dumps(lines, separators=(",", ":")))
+
+
 def main():
     RAW.mkdir(parents=True, exist_ok=True)
+    rainfall()
+    great_wall()
     for layer in LAYERS:
         fetch(f"{NE}/{layer}.geojson", RAW / f"{layer}.geojson")
     fetch(ETOPO, RAW / "etopo.nc")

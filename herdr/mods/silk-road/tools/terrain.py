@@ -59,12 +59,12 @@ def ramp(base, n=7, dark=0.62, bright=0.5):
 
 # Each ground's base colour, in summer and where a season changes it.
 GROUNDS = ("sand", "desert", "gobi", "salt", "steppe", "grass", "forest", "alpine", "rock", "snow", "sea", "lake", "river",
-           "shore", "farm", "evergreen", "road", "verge")
+           "shore", "farm", "evergreen", "road", "verge", "wall", "ice", "marsh")
 BASE = {
     "sand": "#e6c890", "desert": "#d6b67e", "gobi": "#c0a77c", "salt": "#e2dccb", "steppe": "#b4ac6c",
     "grass": "#5f9a40", "forest": "#3c7232", "alpine": "#8c9264", "rock": "#8a8072", "snow": "#dfe6ee",
     "sea": "#2f6d96", "lake": "#33789e", "river": "#3f7e9a", "shore": "#dcc896", "farm": "#86a84a",
-    "evergreen": "#3a6e34", "road": "#e2c896", "verge": "#7a5c3a",
+    "evergreen": "#3a6e34", "road": "#e2c896", "verge": "#7a5c3a", "wall": "#c4bcaa", "ice": "#dde9f0", "marsh": "#6c8a4c",
 }
 SEASON_BASE = {
     "spring": {"steppe": "#94a45c", "grass": "#5ca83e", "forest": "#3e7a32", "alpine": "#88925e", "farm": "#7cb850"},
@@ -230,6 +230,8 @@ class Ground:
         self.E = E
         self.river, self.rwidth = self.rivers(shape, v["rivers"])
         self.road = self.roads(shape)
+        self.walls = self.great_wall(shape)
+        self.rain = None
         self.verge = ndimage.binary_dilation(self.road, iterations=max(1, S // 2)) & ~self.road
         # Rivers water a green strip through dry country: the oases of the Tarim, the Oxus and the Nile.
         self.banks = ndimage.gaussian_filter(self.river.astype(np.float32), 3 * S) * 6
@@ -255,6 +257,14 @@ class Ground:
         s = env.sum(2) + 1
         self.wet = env[..., 1] / s - env[..., 0] / s
         self.arid = np.clip((-self.wet - 0.006) / 0.018, 0, 1)
+        # Where the rain gauges say desert, the ground is desert, whatever colour the satellite picture gave it. Only
+        # below the mountains: the gauges stand in valleys and would call the high ranges dry.
+        rain, rlat, rlon = geo.rainfall()
+        year = np.nansum(rain, axis=0)
+        year[~np.isfinite(rain).all(axis=0)] = np.nan
+        near = ndimage.distance_transform_edt(np.isnan(year), return_distances=False, return_indices=True)
+        year = resample(year[tuple(near)], rlon[0], rlon[-1], rlat[0], rlat[-1], lon, lat)
+        self.dry = np.maximum(self.arid, np.clip((260 - year) / 200, 0, 1) * np.clip((2500 - self.E) / 800, 0, 1))
         self.humid = np.clip((self.wet - 0.004) / 0.03, 0, 1)
         self.mild = self.mild_winters()
         print(f"  light and climate in {time.time() - t0:.1f}s")
@@ -288,6 +298,45 @@ class Ground:
                            width=max(2, round(2.4 * S)), joint="curve")
         return np.asarray(img) > 0
 
+    def great_wall(self, shape):
+        """The Great Wall from OpenStreetMap, drawn into the ground so it climbs the hills."""
+        path = geo.GEO / "walls.json"
+        img = Image.new("L", (shape[1], shape[0]), 0)
+        if path.exists():
+            d = ImageDraw.Draw(img)
+            S, (ox, oy) = self.S, self.window[:2]
+            for line in json.loads(path.read_text()):
+                x, y = geo.to_map([p[0] for p in line], [p[1] for p in line])
+                d.line(list(zip(((x - ox) * S).tolist(), ((y - oy) * S).tolist())), fill=255, width=max(2, round(1.4 * S)), joint="curve")
+        return np.asarray(img) > 0
+
+    def season_rain(self, months):
+        """Rain in mm over the given months (1-12), at every spot."""
+        rain, rlat, rlon = geo.rainfall()
+        part = np.nansum(rain[[m - 1 for m in months]], axis=0)
+        part[~np.isfinite(rain).all(axis=0)] = np.nan
+        near = ndimage.distance_transform_edt(np.isnan(part), return_distances=False, return_indices=True)
+        return resample(part[tuple(near)], rlon[0], rlon[-1], rlat[0], rlat[-1], self.lon, self.lat)
+
+    def fields(self, shape):
+        """A patchwork of fields round every town on low, gentle ground: (where, which of three crops)."""
+        nodes = json.loads((geo.GEO / "network.json").read_text())["nodes"].values()
+        S, (ox, oy) = self.S, self.window[:2]
+        img = Image.new("L", (shape[1], shape[0]), 0)
+        d = ImageDraw.Draw(img)
+        for n in nodes:
+            if n["kind"] not in ("city", "town", "port"):
+                continue
+            r = (10 if n["kind"] == "city" or n.get("home") else 6) * S
+            cx, cy = (n["x"] - ox) * S, (n["y"] - oy) * S
+            d.ellipse((cx - r, cy - r * 0.7, cx + r, cy + r * 0.7), fill=255)
+        near = ndimage.gaussian_filter(np.asarray(img, np.float32) / 255, 2 * S)
+        rough = self.fbm(shape, 4 * S, 31)
+        where = (near + (rough - 0.5) * 0.5 > 0.45) & (self.E < 3000) & (self.slope < 0.08) & ~self.water
+        rows, cols = np.arange(shape[0])[:, None], np.arange(shape[1])[None, :]
+        cell = lattice((rows + self.origin[1]) // (2 * S), (cols + self.origin[0]) // (3 * S), 33)
+        return where, np.digitize(cell, [0.45, 0.8])
+
     def rivers(self, shape, rivers):
         """River lines, wider for bigger rivers. Natural Earth ranks rivers 0 (greatest) to 9."""
         img = Image.new("L", (shape[1], shape[0]), 0)
@@ -309,7 +358,7 @@ class Ground:
         lat = self.lat[:, None]
         warm = np.clip((34.5 - lat) / 6, 0, 1) * np.clip((1200 - self.E) / 800, 0, 1)
         coast = np.clip((38.5 - lat) / 3, 0, 1) * (self.lon[None, :] < 37) * np.clip((600 - self.E) / 400, 0, 1)
-        return np.clip(np.maximum(warm * (1 - self.arid * 0.6), coast), 0, 1)
+        return np.clip(np.maximum(warm * (1 - self.dry * 0.6), coast), 0, 1)
 
     def snowline(self, season):
         """Metres above which snow lies: higher toward the tropics and in dry country, lower in winter."""
@@ -337,7 +386,7 @@ class Ground:
                  (self.E < 3600 - 60 * (lat - 28))
         k[forest] = g["forest"]
         k[forest & (lat + jitter * 3 < 31)] = g["evergreen"]  # the broadleaf forests of the south keep their leaves
-        desert = self.arid + jitter * 0.45 - np.clip(self.banks - 0.15, 0, 1) > 0.7
+        desert = self.dry + jitter * 0.45 - np.clip(self.banks - 0.15, 0, 1) > 0.7
         k[desert] = g["desert"]
         k[desert & (self.gobi + jitter > 0.5)] = g["gobi"]
         k[desert & (self.sand + jitter > 0.5) & (self.slope < 0.03)] = g["sand"]
@@ -345,8 +394,34 @@ class Ground:
         alpine = 3500 - 70 * (lat - 30) + 600 * self.arid
         k[self.E > alpine + jitter * 700] = g["alpine"]
         k[self.slope > 0.22 + jitter * 0.12] = g["rock"]
+        # The rain of the season decides how green the grass is: India browns before the monsoon and greens in it, and
+        # the lands of winter rain green in spring and burn gold by midsummer.
+        months = {"spring": (3, 4), "summer": (6, 7, 8), "autumn": (9, 10), "winter": (12, 1, 2)}[season]
+        wet = self.season_rain(months)
+        year = self.season_rain(range(1, 13))
+        watered = np.clip(self.banks, 0, 1) > 0.3
+        if season == "spring":
+            k[(k == g["steppe"]) & (wet > 90 + jitter * 60) & (self.dry < 0.6)] = g["grass"]
+            k[(k == g["grass"]) & (wet < 40) & (year > 450) & (lat < 31) & ~watered & ~forest] = g["steppe"]
+        elif season == "summer":
+            k[(k == g["grass"]) & (wet < 25 + jitter * 30) & (year < 900) & ~watered & ~forest] = g["steppe"]
+            k[(k == g["steppe"]) & (wet > 320 + jitter * 120) & (self.E < 3000)] = g["grass"]
+        elif season == "autumn":
+            # After the monsoon the south stays green while the north turns.
+            k[np.isin(k, [g["steppe"], g["grass"]]) & (wet > 140 + jitter * 80) & (lat < 32) & (self.E < 2500)] = len(GROUNDS)
+        rough = self.fbm(shape, 4 * self.S, 32)
+        farmed, crop = self.fields(shape)
+        farmed &= ~np.isin(k, [g["snow"], g["rock"], g["alpine"]])
+        k[farmed & (crop == 0)] = g["farm"]
+        k[farmed & (crop == 1)] = g["grass"] if season != "winter" else g["farm"]
+        k[farmed & (crop == 2) & (self.dry > 0.4)] = g["steppe"]
+        # The marshes of lower Mesopotamia, between the Tigris and the Euphrates.
+        lon = self.lon[None, :]
+        marsh = ((lat - 31.2) / 0.7) ** 2 + ((lon - 47.1) / 0.8) ** 2 + (rough - 0.5) * 1.2 + jitter < 1
+        marsh &= (self.E < 12) & (rough + jitter * 0.4 > 0.38)
+        k[marsh & ~self.water] = g["marsh"]
         if season == "winter":
-            k[(self.mild + jitter * 0.6 > 0.6) & np.isin(k, [g["steppe"], g["grass"], g["desert"]]) & (self.arid < 0.75)] = len(GROUNDS)
+            k[(self.mild + jitter * 0.6 > 0.6) & np.isin(k, [g["steppe"], g["grass"], g["desert"]]) & (self.dry < 0.6)] = len(GROUNDS)
         # The elevation data rounds peaks off by a kilometre or more, so a peak counts higher than its grid height.
         peak = self.E + 1.1 * np.clip(self.E - self.Eb, 0, None)
         line = self.snowline(season)
@@ -355,13 +430,21 @@ class Ground:
         k[snow & (self.slope < 0.5 + jitter + high * 1.5)] = g["snow"]
         coast = ndimage.binary_dilation(self.sea, iterations=max(1, self.S // 2)) & ~self.sea & (self.E < 60)
         k[coast & (n2 > 0.35)] = g["shore"]
-        bank = ndimage.binary_dilation(self.river, iterations=1) & ~self.river & ~self.water & (self.arid > 0.4)
+        bank = ndimage.binary_dilation(self.river, iterations=1) & ~self.river & ~self.water & (self.dry > 0.4)
         k[bank & (n2 > 0.45)] = g["shore"]
         k[self.river & ~self.water] = g["river"]
+        k[ndimage.binary_dilation(self.walls, iterations=1) & ~self.walls & ~self.water & ~self.road] = g["verge"]
+        k[self.walls & ~self.water & ~self.road] = g["wall"]
         k[self.verge & ~self.water & ~self.road] = g["verge"]
         k[self.road & ~self.water] = g["road"]
         k[self.lake] = g["lake"]
         k[self.sea] = g["sea"]
+        if season == "winter":
+            # High and northern lakes freeze, and the shallow north of the Caspian; Issyk-Kul, warm and deep, never does.
+            lon = self.lon[None, :]
+            issyk = (lat > 41.9) & (lat < 43.0) & (lon > 75.9) & (lon < 78.6)
+            k[self.lake & ((self.E > 2400) | (lat > 42.6)) & ~issyk] = g["ice"]
+            k[self.sea & (lat > 45.2) & (lon > 46.4) & (lon < 53.6)] = g["ice"]
         return k
 
     def tone(self, kinds):
@@ -386,6 +469,10 @@ class Ground:
         v[sea] = (0.8 - 0.55 * np.sqrt(np.clip(self.depth[sea] / 2500, 0, 1)) + (self.fbm(shape, 6 * S, 23)[sea] - 0.5) * 0.1)
         surf = sea & ndimage.binary_dilation(~self.sea, iterations=1)
         v[surf] = 0.99
+        # Wave lines along the coasts, as on old engraved charts.
+        off = ndimage.distance_transform_edt(self.sea) / S
+        crest = sea & (np.abs(((off + (self.fbm(shape, 10 * S, 34) - 0.5) * 2.2) % 4.2) - 2.1) < 0.22) & (off > 1.5) & (off < 13)
+        v[crest & (self.fbm(shape, 6 * S, 35) > 0.42)] += 0.13
         lake = kinds == g["lake"]
         v[lake] = 0.58 + (self.fbm(shape, 6 * self.S, 24)[lake] - 0.5) * 0.15
         river = kinds == g["river"]
@@ -396,6 +483,15 @@ class Ground:
         stone = lattice((cy + self.origin[1]) * 2 // S, (cx + self.origin[0]) * 2 // S, 41)
         v[road] = 0.62 + 0.3 * (self.light[road] - 0.55) + (stone - 0.5) * 0.22
         v[kinds == g["verge"]] = 0.45
+        # The wall's courses of stone, a little lighter or darker block by block.
+        wall = kinds == g["wall"]
+        wy, wx = np.nonzero(wall)
+        block = lattice((wy + self.origin[1]) * 3 // S, (wx + self.origin[0]) * 3 // S, 42)
+        v[wall] = 0.6 + 0.35 * (self.light[wall] - 0.55) + (block - 0.5) * 0.24
+        ice = kinds == g["ice"]
+        v[ice] = 0.6 + (self.fbm(shape, 5 * S, 36)[ice] - 0.5) * 0.25
+        marsh = kinds == g["marsh"]
+        v[marsh & (self.fbm(shape, 2 * S, 37) > 0.66)] -= 0.18
         snow = kinds == g["snow"]
         v[snow] = 0.55 + 0.65 * (self.light[snow] - 0.55)
         return np.clip(v, 0, 1)

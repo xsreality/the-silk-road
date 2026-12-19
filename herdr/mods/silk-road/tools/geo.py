@@ -48,5 +48,11 @@ def environment():
     return z["rgb"], tuple(z["box"])
 
 
+def rainfall():
+    """Mean rain of each month in mm, [month, lat, lon], with the latitudes and longitudes of its rows and columns."""
+    z = np.load(GEO / "rain.npz")
+    return z["rain"], z["lat"], z["lon"]
+
+
 def vectors():
     return json.loads((GEO / "vectors.json").read_text())

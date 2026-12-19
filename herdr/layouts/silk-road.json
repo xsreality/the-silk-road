@@ -1,7 +1,7 @@
 {
   "id": "root",
   "type": "column",
-  "title": "The Silk Road",
+  "title": "The Silk Roads",
   "preview": "layouts/silk-road.png",
   "theme": "silk-road",
   "titlebar": "none",

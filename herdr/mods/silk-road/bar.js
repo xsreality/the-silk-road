@@ -47,7 +47,8 @@ export function renderBar(view) {
   listen(events, now);
   announce(view, alerts, now);
   const visit = visitAt(now), feast = feastNews(now);
-  const glide = (el) => el.transition("left", { duration: BEAT, easing: "linear" }).transition("top", { duration: BEAT, easing: "linear" });
+  // The dots move far less than a pixel a beat, so they step rather than glide, which would redraw the window nonstop.
+  const glide = (el) => el;
   // The small road is the classic one; a caravan elsewhere on the network shows at the point of it nearest to where it is.
   const x = (d) => Math.max(0, Math.min(ROAD_W, d * ROAD_W)), y = (d) => TOP + groundY(CLASSIC_ROUTE, d, ROAD_H);
   const star = visit ? classicD(along(visit.route, visit.d)) : 0;

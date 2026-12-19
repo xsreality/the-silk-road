@@ -1,0 +1,27 @@
+{
+ "at": "2026-12-19T16:22:00",
+ "mod": "silk-road",
+ "label": "after CPU fixes",
+ "views": {
+  "band": {
+   "cost": 19.2,
+   "floor": 10.7
+  },
+  "whole": {
+   "cost": 31.6,
+   "floor": 10.7
+  },
+  "close": {
+   "cost": 27.0,
+   "floor": 11.0
+  },
+  "west": {
+   "cost": 30.5,
+   "floor": 11.2
+  },
+  "still": {
+   "cost": 6.8,
+   "floor": 11.0
+  }
+ }
+}

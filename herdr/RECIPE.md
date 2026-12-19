@@ -1,11 +1,11 @@
-# The Silk Road
+# The Silk Roads
 
 Your agents travel the Silk Road. Each agent is a caravan on a pixel-art map of the real land, from the Aegean to Luoyang and the Ganges delta. Each space has a home city; its caravans ride the network of real roads while their agents work, make camp when they are done, and halt with a broken wheel when they need you. The map stays dark until your caravans travel through it. Travellers from history ride their real routes and tell their stories. The land turns through the seasons, and the towns hold 35 festivals on their real dates. There are two ways to use it:
 
-- **As a mod in your own layout.** Open the map with `cmd-shift-a` or "The Silk Road" in the command palette. In a status-bar block it becomes a small road.
-- **As the layout "The Silk Road".** The map runs as a band across the top of the window. A sidebar called the caravanserai lists your caravans, and your terminals sit beside it.
+- **As a mod in your own layout.** Open the map with `cmd-shift-a` or "The Silk Roads" in the command palette. In a status-bar block it becomes a small road.
+- **As the layout "The Silk Roads".** The map runs as a band across the top of the window. A sidebar called the caravanserai lists your caravans, and your terminals sit beside it.
 
-![The Silk Road](preview.png)
+![The Silk Roads](preview.png)
 
 ## What you see
 
@@ -19,9 +19,9 @@ The map opens as a dialog that fills most of the window, styled in Palatino with
 3. **Map.** The real land, 2900 × 1063 map pixels in Mercator, drawn from elevation data and stood up so mountains rise in front of what lies behind them, with cast shadows and snow on the high ranges. It fills the room beside the panels; drag to see the rest. Seas, lakes (with the old Aral Sea and Lop Nur) and about a hundred rivers are in their real places, and the 187 roads and sea lanes are drawn into the ground. About 156 places are marked by kind (home city, city, town, pass, port, ruin, the edge of the map) with their names, which give way to each other and appear as you zoom in; clicking one opens its card: what it is today, its story, what it traded, its height and its roads. 53 landmarks modelled in small cubes stand beside their towns. A minimap in the corner shows the whole land and every caravan; click it to look there.
 4. **Road profile** under the map: the selected caravan's route as a mountain cross-section, with its towns, landmarks, passes and a pin for each caravan on that route.
 
-### The layout "The Silk Road"
+### The layout "The Silk Roads"
 
-![The Silk Road layout](layouts/silk-road.png)
+![The Silk Roads layout](layouts/silk-road.png)
 
 The layout uses its own theme, `silk-road`, and has no title bar. From top to bottom:
 
@@ -72,7 +72,8 @@ The layout uses its own theme, `silk-road`, and has no title bar. From top to bo
   - `scene.js`: generated data: the places and roads, the classic road, landmark sizes, the ground tiles, the fog grid, river life and festival grounds.
   - `art/`: generated pictures, about 55 MB: the ground of each season in 2× and 4× tiles (palette PNGs), the 53 landmarks (by day, in snow, at night and their lit windows), and the sprites. Caravan sprites have a silhouette (`mask-*.svg`).
   - `sounds/`: 19 generated MP3s, about 0.9 MB.
-  - `tools/` (Python 3 with numpy, scipy and Pillow): `build_art.py` draws the sprites, `scene_build.py . --terrain` the land (`terrain.py`), roads, landmarks (`landmarks.py`, `landmarks_new.py`) and `scene.js`, and `build_sounds.py` the sounds (it needs `lame`). `tools/geo/` holds the prepared data; `fetch_geo.py` (elevation, coasts, rivers, ground colour, Roman roads), `gazetteer.py` (each place's coordinates and description from Wikipedia) and `roads.py` (each road traced over the land) make it again. `places.py` lists the places and roads, `place_notes.py` their stories. `geo/SOURCES.md` credits the data.
+  - `tools/` (Python 3 with numpy, scipy and Pillow): `build_art.py` draws the sprites, `scene_build.py . --terrain` the land (`terrain.py`), roads, landmarks (`landmarks.py`, `landmarks_new.py`) and `scene.js`, and `build_sounds.py` the sounds (it needs `lame`). `tools/geo/` holds the prepared data; `fetch_geo.py` (elevation, coasts, rivers, ground colour, Roman roads), `gazetteer.py` (each place's coordinates and description from Wikipedia) and `roads.py` (each road traced over the land) make it again. `places.py` lists the places and roads, `place_notes.py` their stories, `features.py` the peaks, lakes, lands of old and the river and range cards. `fetch_geo.py` also fetches the rainfall that decides deserts and seasons, and the Great Wall. `geo/SOURCES.md` credits the data.
+  - `tools/cpu_check.py`: measures what the map costs Herdr in five views and compares it with `tools/cpu-baseline.json`. `--profile band` shows what each layer costs alone. The map reads the view to open at, and layers to leave out, from `bench.js`, which is otherwise `null`.
 - `layouts/silk-road.json` and `themes/silk-road.json`: the layout and its theme. It uses the shipped mods `tabs`, `pane`, `files`, `changes` and `workspace-status`.
 - `herdr` functions: `agents()`, `terminals()`, `spaces()`, `terminalRows()`, `playSound()`, `layoutOptions()`, `run()` (`pane.focus`, `space.select`, `mod.open`, `terminal.peek`, `layout.toggle`), `setShared()`, `notify()`, `closeOverlay()`, `setAgentOrder()`, `settings()`, `theme()`, `window()`, `checking()`, `localStorage`. No network, no programs, no files outside its folder. It reads the last lines of an agent's screen only to pick a joke, and keeps nothing of them.
 
@@ -80,19 +81,21 @@ The layout uses its own theme, `silk-road`, and has no title bar. From top to bo
 
 - Image paths are relative to the Herdr home. If you rename the folder, change `ART` in `main.js`, `bar.js` and `fete.js`, `DIR` in `sounds.js`, and the `mod.open` names.
 - Copies of a mod share module state but not `localStorage`. Keep shared state in the module, or the map and the status bar disagree.
-- Hold moving things back until the first `on_size_change`, or they glide across the map on the first resize.
+- Nothing glides or fades for long. A `transition` redraws the whole window at the display's rate, up to 120 times a second; a `loop` at about 30. Slow movers are drawn afresh every `STEP` (0.4 s), a fraction of a pixel on; things that go to and fro use loops.
+- Run `tools/cpu_check.py` after any change that draws more. It fails when a view costs more than 20% and 3 points above the baseline. Save a new baseline with `--save` only after a change meant to cost less.
 - A new PNG sprite needs its name in `MODELLED` in `main.js`. One drawn above the night's lamplight also needs its name in `SHADED` in `build_art.py`.
 - An SVG drawn with `svg()` keeps its proportions, so a shape that must fit a box needs a file in that box's proportions.
 - Festival and season dates are day numbers on the local calendar. Compare them with `today(now)`, not `Date.now()`.
 - Pick daily doings from the day number, not `Math.random()`, so every copy shows the same.
 - The sidebar block must have the id `sidebar` for `cmd-b`.
 - The map needs about 1000 × 700 px to read well.
-- The element functions (`loop`, `transition`, `spring`) are shared with other mods. The still switch wraps them only while this mod draws.
+- The element functions (`loop`, `transition`, `spring`) are shared with other mods. The still switch wraps them only while this mod draws, and each load wraps the originals again.
+- While Herdr is not the front window, the map stands still and looks again every 32 seconds. While the map is open as a dialog, the band behind it keeps only its ground.
 - Journeys are kept in a record with a version (`RECORD` in `journey.js`). A record of another shape is set aside, and every caravan starts again at home.
 
 ## Done when
 
-- `herdr-app check mods/silk-road` passes, the tools give the same `art/`, `scene.js` and `sounds/`, and `python3 tools/preview.py` draws labelled previews of the map.
+- `tools/cpu_check.py` passes. `herdr-app check mods/silk-road` passes, the tools give the same `art/`, `scene.js` and `sounds/`, and `python3 tools/preview.py` draws labelled previews of the map.
 - `cmd-shift-a` opens the map and `esc` closes it.
 - A working agent rides from its space's home city toward another, and its card says where it is bound. A blocked one shows a broken wheel, vultures after 10 minutes, and a storm and a toast after 30.
 - `m` switches the fog and `t` cycles the sky. A famous traveller appears within 40 minutes.

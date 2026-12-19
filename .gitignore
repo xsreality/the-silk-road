@@ -3,3 +3,4 @@ gpui-kit.d.ts
 jsconfig.json
 tools/.venv/
 tools/geo/raw/
+herdr/mods/silk-road/tools/cpu-history.jsonl

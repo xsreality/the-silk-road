@@ -1,15 +1,17 @@
-import { View, div, image, svg } from "gpui-kit";
+import { View, div, image, svg, Background, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, spaces, run, props, closeOverlay, setAgentOrder, settings, window, checking, setShared } from "herdr";
-import { WORLD, LANDMARKS, SPRITES, SPARKLES, SMOKE, SITES, WHEEL, FLAGS, VILLAGES, FIREFLIES, PROFILE, EDGES,
-  FOG, RIVERLIFE, TILES, LMS, LM, PLACES as NETWORK, REGION_NAMES, GUSTS, SNOWFALL, CLOUDS, MINIMAP } from "./scene.js";
-import { advance, thousands, kms, kmFrom, homeName, routeFor, placeOf, clock, metres, camped, fresh, duration, nameOf, stopAt, riseOf,
+import { WORLD, LANDMARKS, SPRITES, SPARKLES, SMOKE, SITES, WHEEL, FLAGS, VILLAGES, FIREFLIES, PROFILE, EDGES, ALT_TOP,
+  FOG, RIVERLIFE, TILES, LMS, LM, PLACES as NETWORK, REGION_NAMES, GUSTS, SNOWFALL, CLOUDS, MINIMAP, PEAKS, RANGE_LINES, RIVER_LINES,
+  LAKE_NAMES, KINGDOMS, RIVER_NOTES, RANGE_NOTES } from "./scene.js";
+import { advance, thousands, kms, kmFrom, homeName, routeFor, placeOf, clock, metres, camped, fresh, duration, nameOf as realName, stopAt, riseOf,
   groundY, troubleOf, stormAt, innAt,
   charted, chartedShare, mapDraws, lodging } from "./journey.js";
 import { FAMOUS, visitAt, nextVisitIn, herald } from "./famous.js";
 import { initBar, renderBar, warn, screenOf } from "./bar.js";
 import { fete, gatherings, spotOf, placeName, title, feastNews } from "./fete.js";
 import { PLACE, CLASSIC_ROUTE, along as alongRoute, stopAt as stopOn, homeOf } from "./routes.js";
+import { BENCH } from "./bench.js";
 import { heraldFeasts } from "./festivals.js";
 import { seasonOn, today } from "./calendar.js";
 import { meetings, speech, hash, KEEPSAKES, NPCS, HERDS, npcAt } from "./encounters.js";
@@ -19,7 +21,7 @@ const ART = "mods/silk-road/art";
 const SERIF = "Palatino";
 const BACK = "#120f0d", PANEL = "#1c2132", HEAD = "#252b40", GOLD = "#e2bf6a", BRONZE = "#8a6a32", EDGE = "#3b2a14";
 const TEXT = "#ece0c4", DIM = "#9d97ab", PARCH = "#ead7a8", INK = "#2b1a10", FEAST = "#e89ab0";
-const TICK = 4000;
+const TICK = 4000, STEP = 400;
 const LEFT_W = 300;
 const TYPES = ["camel", "horse", "monk"];
 const KIND = { camel: "Camel merchant", horse: "Horse rider", monk: "Pilgrim monk" };
@@ -199,6 +201,11 @@ function typeOf(a) {
 const hm = (h) => `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.floor((h % 1) * 60)).padStart(2, "0")}`;
 const spaced = (s) => s.split("").join(" ");
 
+// Screenshots for the public repo swap real agent names for made-up ones, on screen only.
+const masked = (s) => (BENCH?.names ? String(s).replace(new RegExp(Object.keys(BENCH.names).join("|"), "g"), (m) => BENCH.names[m]) : s);
+const nameOf = (a) => masked(realName(a));
+const titled = (s) => s.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (m) => m.toUpperCase());
+
 function story(a, trip, now) {
   const { leg, near } = stopAt(trip), from = kmFrom(trip), bound = routeFor(trip).stops.at(-1).name;
   if (camped(a) && fresh(trip)) return { line: `Camped at the gates of ${homeName(trip)}`, sub: "Waiting for its first journey" };
@@ -237,15 +244,19 @@ function sky(now, mode) {
 // The point d (0 at Chang'an, 1 at Constantinople) along the classic road: where the merchants who are not yours ride.
 const along = (d) => alongRoute(CLASSIC_ROUTE, d);
 
-// Something that moves one way for ever, in laps. Its target is where it will be a tick from now, so it glides there;
-// it is unseen on the first tick of a lap and fades on the last, so the restart never shows.
-function lapOf(now, period, phase) {
-  const cyc = now / period + phase, lap = Math.floor(cyc), t = cyc - lap, ahead = t + TICK / period;
-  return { lap, t: Math.min(1, ahead), show: t * period < TICK || ahead >= 1 ? 0 : 1 };
-}
+// Nothing glides: a glide makes Herdr redraw the window at the display's full rate. Slow movers are drawn afresh every STEP
+// instead, a fraction of a pixel on, and what goes to and fro is a native loop, drawn at about 30 frames a second.
+const glide = (el) => el;
+// Nor does anything fade: values that change are drawn afresh each STEP, and a fade restarted every step never ends.
+const fade = (el) => el;
 
-const glide = (el) => el.transition("left", { duration: TICK, easing: "linear" }).transition("top", { duration: TICK, easing: "linear" });
-const fade = (el, ms = 2600) => el.transition("opacity", { duration: ms, easing: "ease-in-out" });
+// The light of the hour: [angle, colour, from %, alpha, to %, alpha] for each wash laid over the view.
+const RECT = () => PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
+const HAZE = {
+  "atmosphere.svg": [[180, "#f4ecd8", 0, 0.3, 30, 0], [180, "#140a04", 66, 0, 100, 0.32], [225, "#ffe2a0", 0, 0.38, 45, 0]],
+  "dawn.svg": [[270, "#ff9e7a", 0, 0, 100, 0.26], [270, "#ffc98a", 0, 0.62, 75, 0]],
+  "dusk.svg": [[90, "#7a3a8a", 0, 0, 100, 0.26], [90, "#ff8a4a", 0, 0.62, 75, 0]],
+};
 
 // The modelled sprites are pictures; the rest are drawn as shapes.
 const MODELLED = /^(camel|horse|monk|packcamel|packhorse|hero-camel|hero-horse|folk-\d|sheep|yak|inn|tent|bales|wheel|skiff|raft|guffa|felucca|fisher|washer|heron|duck|buffalo|icefisher)\b/;
@@ -273,18 +284,150 @@ function still(name, w, h) {
     .when(shadeNow > 0.02, (el) => el.child(shadow(name, w, h).opacity(shadeNow)));
 }
 
+// The road in cross-section, drawn as shapes so it stays sharp: two far ranges behind, snow on their tops, then the
+// land in the colours of the ground beside the road, darker with depth. Each piece is [left, top, w, h, path, fill].
+// The strip's land for each road, built by a timer since it is too slow for a render; shared by every copy of the mod.
+const RELIEF = { job: null, done: new Map() };
+const SEASONS = ["spring", "summer", "autumn", "winter"], SNOWLINE = [4300, 4900, 4400, 3300];
+function relief(route, inner, top, plotH, which) {
+  const step = Math.max(2, inner / 700), n = Math.ceil(inner / step) + 1;
+  const yOf = (alt) => top + plotH - riseOf(alt, plotH), floor = top + plotH + 2;
+  const xs = [], alts = [], kms = [];
+  for (let i = 0; i < n; i++) {
+    const x = Math.min(inner, i * step);
+    xs.push(x); alts.push(alongRoute(route, x / inner).alt); kms.push((x / inner) * route.km);
+  }
+  const rand = (k, seed) => {
+    let v = Math.imul(k ^ Math.imul(seed, 374761393), 668265263);
+    v = Math.imul(v ^ (v >>> 13), 1274126177);
+    return ((v ^ (v >>> 16)) >>> 0) / 4294967296;
+  };
+  const noise = (t, seed) => { const i = Math.floor(t), f = t - i, u = f * f * (3 - 2 * f); return rand(i, seed) * (1 - u) + rand(i + 1, seed) * u; };
+  const ridge = (t, seed) => 1 - Math.abs(2 * noise(t, seed) - 1);
+  const sum = [0];
+  for (const a of alts) sum.push(sum[sum.length - 1] + a);
+  const reach = Math.round(44 / step), near = alts.map((_, i) => {
+    const lo = Math.max(0, i - reach), hi = Math.min(n, i + reach + 1);
+    return (sum[hi] - sum[lo]) / (hi - lo);
+  });
+  const range = (lift, seed) => alts.map((_, i) => {
+    const a = near[i] * 0.8 + lift + ridge(kms[i] / 430, seed) * 1100 + ridge(kms[i] / 120, seed + 1) * 520 + ridge(kms[i] / 32, seed + 2) * 190;
+    return yOf((ALT_TOP * (1 - Math.exp((-a / ALT_TOP) * 1.5))) / 0.78);
+  });
+  const farther = range(900, 91), far = range(250, 81), land = alts.map(yOf);
+  const shape = (upper, lower, i0 = 0, i1 = n - 1, dx = 0) => {
+    const pts = [];
+    for (let i = i0; i <= i1; i++) pts.push([xs[i] - dx, upper[i]]);
+    for (let i = i1; i >= i0; i--) pts.push([xs[i] - dx, lower(i)]);
+    return PathBuilder.fill().add_polygon(pts, true).build();
+  };
+  const H = floor + 2, whole = (upper, lower, fill) => [0, 0, inner, H, shape(upper, lower), fill];
+  const grad = (angle, a, b) => Background.linear_gradient(angle, Background.stop(a, 0), Background.stop(b, 1));
+  const snowFar = far.map((y, i) => Math.max(y, yOf(3800 + (noise(kms[i] / 60, 84) - 0.5) * 700)));
+  const snowLand = land.map((y, i) => Math.max(y, yOf(SNOWLINE[which] + (noise(kms[i] / 40, 86) - 0.5) * 500)));
+  const pieces = [
+    whole(farther, () => floor, "#4c568452"),
+    whole(far, () => floor, grad(180, "#5c668ed0", "#5c668e40")),
+    whole(far, (i) => snowFar[i], "#d4dbeec0"),
+    whole(land, () => floor, grad(180, "#5e4a3a", "#18131a")),
+  ];
+  // The ground's own colours along the road, blended from one sample to the next.
+  const hex = (c) => [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16));
+  const css = (rgb, a = 1) => `#${rgb.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}${Math.round(a * 255).toString(16).padStart(2, "0")}`;
+  const marks = [], span = Math.max(14, route.km * 12 / inner);
+  for (const [km, colours] of route.tints) {
+    const last = marks[marks.length - 1], rgb = hex(colours[which]);
+    if (last && km - last.km0 < span) { last.sum = last.sum.map((v, k) => v + rgb[k]); last.n++; last.km = km; }
+    else marks.push({ km0: km, km, sum: rgb, n: 1 });
+  }
+  const stops = marks.map((m) => ({ x: Math.min(inner, ((m.km0 + m.km) / 2 / route.km) * inner), rgb: m.sum.map((v) => v / m.n) }));
+  if (stops.length) stops.unshift({ x: 0, rgb: stops[0].rgb }), stops.push({ x: inner, rgb: stops[stops.length - 1].rgb });
+  const body = [94, 74, 58], mix = (rgb, t) => rgb.map((v, k) => v * (1 - t) + body[k] * t);
+  for (let k = 1; k < stops.length; k++) {
+    const a = stops[k - 1], b = stops[k];
+    const i0 = Math.max(0, Math.floor(a.x / step)), i1 = Math.min(n - 1, Math.ceil(b.x / step));
+    if (i1 <= i0) continue;
+    const left = xs[i0], w = Math.max(1, xs[i1] - left);
+    pieces.push([left, 0, w, H, shape(land, (i) => Math.min(floor, land[i] + 16), i0, i1, left), grad(90, css(mix(a.rgb, 0.55), 0.85), css(mix(b.rgb, 0.55), 0.85))]);
+    pieces.push([left, 0, w, H, shape(land, (i) => Math.min(floor, land[i] + 6), i0, i1, left), grad(90, css(a.rgb), css(b.rgb))]);
+  }
+  pieces.push(whole(land, (i) => snowLand[i], "#eef2f8e6"));
+  pieces.push([0, 0, inner, H, PathBuilder.stroke(1).add_polygon(xs.map((x, i) => [x, land[i]]), false).build(), "#fff1cf70"]);
+  const lines = PathBuilder.stroke(1).dash_array([2, 6]);
+  for (const m of [1000, 2000, 3000, 4000]) lines.move_to(0, yOf(m)).line_to(inner, yOf(m));
+  pieces.push([0, 0, inner, H, lines.build(), "#ece0c42a"]);
+  return pieces;
+}
+
+// Where along its stretch a river's name may go, nearest the middle first.
+const SLIDES = [0, ...Array.from({ length: 9 }, (_, i) => [(i + 1) * 0.05, -(i + 1) * 0.05]).flat()];
+
+// Names the map already shows another way, which a lake's name must not repeat.
+const TOWN_NAMES = new Set([...NETWORK.map((p) => p.name), ...REGION_NAMES.map(([text]) => text)].map((n) => n.toLowerCase()));
+
+// Everything on the map with a name, for the search: what it is, where, and the card it opens.
+let NAMED = null;
+function named() {
+  if (NAMED) return NAMED;
+  const card = (p) => (LANDMARK_AT[p.id] ? `l:${LANDMARK_AT[p.id]}` : VILLAGE_AT[p.name] ? `v:${p.name}` : `p:${p.id}`);
+  const out = [
+    ...NETWORK.filter((p) => p.kind !== "edge").map((p) => ({ name: p.name, kind: p.home ? "home city" : KINDS[p.kind].toLowerCase(), x: p.x, y: p.y, card: card(p) })),
+    ...LANDMARKS.map((m) => ({ name: m.name === PLACE[m.place]?.name ? `${m.name}, ${m.what}` : m.name, kind: "landmark", x: SITES[m.key][0], y: SITES[m.key][1], card: `l:${m.key}` })),
+    ...PEAKS.map((k) => ({ name: k.name, kind: `peak, ${thousands(k.alt)} m`, x: k.x, y: k.y, card: `k:${k.id}` })),
+    ...LAKE_NAMES.map(([name, x, y]) => ({ name, kind: "lake", x, y, card: null })),
+    ...RANGE_LINES.map(([text, , line]) => { const m = line[line.length >> 1]; return { name: titled(text), kind: "mountain range", x: m[0], y: m[1], card: `m:${text}|${Math.round(m[0])}|${Math.round(m[1])}` }; }),
+    ...REGIONS.map(([text, x, y]) => ({ name: titled(text), kind: RANGE_NOTES[text] ? "mountain range" : "land or sea", x, y, card: `g:${text}` })),
+    ...KINGDOMS.map(([text, x, y, title]) => ({ name: title, kind: "land of old", x, y, card: `q:${text}` })),
+  ];
+  const rivers = new Map();
+  for (const [name, pts] of RIVER_LINES) if (!rivers.has(name) || pts.length > rivers.get(name).length) rivers.set(name, pts);
+  for (const [name, pts] of rivers) {
+    const m = pts[pts.length >> 1];
+    out.push({ name: name === "Yellow River" ? name : `${name} river`, kind: "river", x: m[0], y: m[1], card: `r:${name}|${Math.round(m[0])}|${Math.round(m[1])}` });
+  }
+  return (NAMED = out);
+}
+const findPlaces = (q) => {
+  const s = (q ?? "").trim().toLowerCase();
+  if (!s) return [];
+  const hits = named().filter((r) => r.name.toLowerCase().includes(s));
+  return hits.sort((a, b) => (b.name.toLowerCase().startsWith(s) - a.name.toLowerCase().startsWith(s)) || a.name.length - b.name.length);
+};
+
+// A layer of the map, unless bench.js switches it off to measure what it costs.
+// While the map is open as a dialog over the band, the band behind it keeps only its ground.
+let DIALOG_AT = 0, COVERED = false, HIDDEN = false;
+const LT_LOG = []; // PROBE
+const show = (layer, make) => ((HIDDEN && layer !== "ground") || BENCH?.off?.includes(layer) ? [] : make());
+
+// A line of the map measured along its length: the point any distance along it, and whether a ridge hides a stretch.
+function measure(pts) {
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const index = (d) => { let lo = 0, hi = pts.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= d) lo = m; else hi = m; } return lo; };
+  return {
+    len: cum[cum.length - 1],
+    at(d) {
+      const i = index(Math.max(0, Math.min(cum[cum.length - 1], d))), j = Math.min(pts.length - 1, i + 1), t = cum[j] > cum[i] ? (d - cum[i]) / (cum[j] - cum[i]) : 0;
+      return [pts[i][0] + (pts[j][0] - pts[i][0]) * t, pts[i][1] + (pts[j][1] - pts[i][1]) * t];
+    },
+    hidden(a, b) { for (let i = index(a); i <= index(b) + 1 && i < pts.length; i++) if (pts[i][2]) return true; return false; },
+  };
+}
+
 // "Still map": every animation and glide stands still, for when the map should cost next to nothing. The element
-// functions are shared with other mods, so it holds only while this mod is drawing.
-let STILL = localStorage.getItem("still") === "1", DRAWING = false;
+// functions are shared with other mods, so it holds only while this mod is drawing. Each load wraps the original
+// afresh, so the wrapper of an earlier load never outlives it.
+let STILL = BENCH && "still" in BENCH ? BENCH.still : localStorage.getItem("still") === "1", DRAWING = false, PAUSED = false;
 for (const el of [div(), image(""), svg("")]) {
   for (const name of ["loop", "transition", "spring"]) {
     let proto = Object.getPrototypeOf(el);
     while (proto && !Object.prototype.hasOwnProperty.call(proto, name)) proto = Object.getPrototypeOf(proto);
-    if (proto && !proto[name].still) {
-      const real = proto[name];
-      proto[name] = function (...args) { return STILL && DRAWING ? this : real.apply(this, args); };
-      proto[name].still = true;
-    }
+    if (!proto) continue;
+    const real = proto[name].real ?? proto[name];
+    const wrapped = function (...args) { return (STILL || PAUSED || HIDDEN) && DRAWING ? this : real.apply(this, args); };
+    wrapped.real = real;
+    proto[name] = wrapped;
   }
 }
 
@@ -320,7 +463,7 @@ export default class SilkRoad extends View {
     this.size = { width: 1300, height: 1000 };
     this.measured = false;
     this.look = { x: 0, y: 0 };
-    this.place = null;
+    this.peek = null;
     this.pin = null;
     this.pinnedAt = 0;
     this.hover = null;
@@ -357,7 +500,18 @@ export default class SilkRoad extends View {
         this.kept = JSON.stringify(kept);
       }
     } catch { /* a view that cannot be read is not restored */ }
+    // tools/cpu_check.py and screenshots open the map at a set view through bench.js.
+    if (BENCH?.zoom && (props()?.overlay || BENCH.band)) Object.assign(this, { zoom: BENCH.zoom, cam: { x: BENCH.x, y: BENCH.y }, follow: null, peek: BENCH.peek ?? null, pin: BENCH.pin ?? null, search: BENCH.search ?? null, searchAt: 0, stripX: BENCH.stripX ?? null, whole: BENCH.whole ?? this.whole, mode: BENCH.mode ?? null });
     if (checking()) return;
+    // Work too slow for a render waits here for the next quarter second: the strip's land, once per road.
+    cx.timer.every(250, (cx) => {
+      const job = RELIEF.job;
+      if (!job) return;
+      RELIEF.job = null;
+      RELIEF.done.set(job.key, relief(...job.args));
+      if (RELIEF.done.size > 12) RELIEF.done.delete(RELIEF.done.keys().next().value);
+      cx.notify();
+    });
     if (this.bar) initBar(this, cx);
     else this.unroll(cx);
   }
@@ -372,7 +526,16 @@ export default class SilkRoad extends View {
   // Starts the map: its clock, and as a dialog the keyboard and a famous traveller's card if one is passing ungreeted.
   unroll(cx) {
     this.bar = false;
-    cx.timer.every(TICK, (cx) => { if (window()?.visible) cx.notify(); });
+    // Out of sight the map stands still and looks again only now and then; back in front it moves again at once.
+    let ticks = 0;
+    cx.timer.every(STEP, (cx) => {
+      const every = PAUSED ? 80 : STILL ? 10 : 1;
+      if (window()?.visible && ++ticks % every === 0) cx.notify();
+    });
+    cx.timer.every(1000, (cx) => {
+      const away = !BENCH?.awake && window()?.active === false, covered = Date.now() - DIALOG_AT < TICK + 1500;
+      if (away !== PAUSED || covered !== COVERED) { PAUSED = away; COVERED = covered; cx.notify(); }
+    });
     if (!this.role) {
       const visit = visitAt(Date.now());
       if (visit && localStorage.getItem("met") !== String(visit.slot)) this.meet(visit);
@@ -471,6 +634,13 @@ export default class SilkRoad extends View {
     cx.notify();
   }
 
+  // Hovering over a landmark or a peak shows its card while the pointer stays.
+  peekAt(id, on, cx) {
+    if (BENCH && "peek" in BENCH) return;
+    const next = on ? id : this.peek === id ? null : this.peek;
+    if (next !== this.peek) { this.peek = next; cx.notify(); }
+  }
+
   // A click on a name keeps its card open; a second click, or a click on the map, puts it away.
   togglePin(id, cx) {
     this.pin = this.pin === id ? null : id;
@@ -493,7 +663,9 @@ export default class SilkRoad extends View {
       const info = PLACES[key] ?? { today: place?.about, goods: place?.goods, text: place?.text };
       if (m && !this.known(...SITES[key])) return rumour(m, "a great city", m.x, m.y, 20);
       const p = PLACE[m.place];
+      const lm = LMS[key], [sx, sy] = SITES[key];
       return m && { title: m.name, badge: "", sub: `${info.today ?? ""} · ${m.what}`, text: info.text ?? "", x: m.x, y: m.y, lift: 20,
+        beside: [sx - lm.ax, sy - lm.ay, sx - lm.ax + lm.w, sy - lm.ay + lm.h],
         rows: [["Traded", info.goods ?? "—"], height(p), ...roadsFrom(p), near(p.x, p.y)] };
     }
     if (id[0] === "v") {
@@ -514,6 +686,27 @@ export default class SilkRoad extends View {
         text: main.text, x: spot.x, y: spot.y - 20, lift: 0,
         rows: [["When", when], ...(elsewhere.length ? [["Also in", elsewhere.join(", ")]] : []),
           ...rest.map((r) => ["Also here", `${title(r.name)}${r.eve ? ", soon" : ""}`])] };
+    }
+    if (id[0] === "r") {
+      const [name, x, y] = key.split("|"), n = RIVER_NOTES[name];
+      return { title: name === "Yellow River" ? name : `The ${name}`, badge: "", sub: n ? `River · about ${thousands(n[0])} km long` : "River",
+        text: n?.[3] ?? "", x: +x, y: +y, lift: 0, beside: [+x, +y - 6, +x, +y + 4], pad: 30,
+        rows: n ? [["Rises in", n[1]], ["Flows into", n[2]]] : [] };
+    }
+    if (id[0] === "m") {
+      const [name, x, y] = key.split("|"), n = RANGE_NOTES[name];
+      return { title: titled(name), badge: "", sub: "Mountain range", text: n?.[1] ?? "", x: +x, y: +y, lift: 0,
+        beside: [+x, +y - 8, +x, +y + 8], pad: 40, rows: n ? [["Highest", n[0]]] : [] };
+    }
+    if (id[0] === "q") {
+      const q = KINGDOMS.find((k) => k[0] === key);
+      return q && { title: q[3], badge: "", sub: "A land of old", text: q[4], x: q[1], y: q[2], lift: 0, beside: [q[1], q[2] - 8, q[1], q[2] + 8], pad: 90, rows: [] };
+    }
+    if (id[0] === "k") {
+      const k = PEAKS.find((x) => x.id === key);
+      return k && { title: k.name, badge: "", sub: `${k.about} · ${k.range}`, text: k.text, x: k.x, y: k.y, lift: 10,
+        beside: [k.x, k.y - 8, k.x, k.y], pad: 190,
+        rows: [["Height", `${thousands(k.alt)} m above the sea`], ["Range", k.range]] };
     }
     if (id[0] === "p") {
       const p = NETWORK.find((x) => x.id === key);
@@ -539,6 +732,9 @@ export default class SilkRoad extends View {
         rows: [["Journey", v.who.route], ["Now", `Near ${v.near}, bound for ${v.who.to}`]] };
     }
     const r = REGIONS.find((x) => x[0] === key), info = LANDS[key];
+    if (r && !info && RANGE_NOTES[key]) {
+      return { title: titled(key), badge: "", sub: "Mountain range", text: RANGE_NOTES[key][1], x: r[1], y: r[2], lift: 0, rows: [["Highest", RANGE_NOTES[key][0]]] };
+    }
     return r && info && { title: info.name, badge: "", sub: info.kind, text: info.text, x: r[1], y: r[2], lift: 0, rows: [info.fact] };
   }
 
@@ -575,6 +771,8 @@ export default class SilkRoad extends View {
   }
 
   key(e, cx, sorted) {
+    if (this.search != null) return this.searchKey(e, cx);
+    if (e.key === "/" || e.key_char === "/") { this.search = ""; this.searchAt = 0; cx.notify(); return; }
     const i = sorted.findIndex((a) => a.address === this.selected);
     const step = (by) => sorted.length && this.select(sorted[(i + by + sorted.length) % sorted.length].address, cx);
     const k = e.key;
@@ -777,7 +975,7 @@ export default class SilkRoad extends View {
           .child(halo("alarm", (26 + stage * 8) * s, (x) => x.loop("opacity", { from: 0.15, to: 1, period: 1100 })))
           .child(image(`${ART}/bubble.svg`).absolute().left(w - 1 * s).top(1 * s).w(SPRITES.bubble.w * s * 0.9).h(SPRITES.bubble.h * s * 0.9)
             .loop("opacity", { from: 0.5, to: 1, period: 800 })))
-        .when(a.status === "done", (el) => el.child(image(`${ART}/sparkle.svg`).absolute().left(w - 2 * s).top(h - 16 * s).w(5 * s).h(5 * s)
+        .when(a.status === "done", (el) => el.child(image(`${ART}/twinkle.svg`).absolute().left(w - 3 * s).top(h - 17 * s).w(7 * s).h(7 * s)
           .loop("opacity", { from: -0.4, to: 1, period: 1300 }))));
   }
 
@@ -877,15 +1075,20 @@ export default class SilkRoad extends View {
     const cw = 64 * s * 1.7, ch = 28 * s * 1.7;
     const layer = (k, kids) => div().absolute().top(0).left(0).w(wW).h(wH).left(this.look.x * k).top(this.look.y * k * 0.6)
       .spring("left", { response: 900, damping: 1 }).spring("top", { response: 900, damping: 1 }).children(kids);
-    const drift = (file, dx, dy) => CLOUDS.map(([y, k, period, phase], i) => {
-      const { lap, t } = lapOf(now, period, phase);
-      return glide(div().id(`${file}-${i}-${lap}-${zk}`).absolute().top((y + dy) * s).left((-110 + t * (WORLD.w + 220) + dx) * s))
+    // Each cloud drifts to and fro over its own stretch of sky; its shadow keeps the same beat, so they move together.
+    const drift = (file, dx, dy) => CLOUDS.map(([y, k, period, phase]) => {
+      const x0 = phase * (WORLD.w - 700) - 60 + dx;
+      return div().absolute().top((y + dy) * s).w(cw).h(ch)
+        .loop("left", { from: x0 * s, to: (x0 + 760) * s, period: period * 1.4, easing: "ease-in-out" })
         .child(image(`${ART}/${file}-${k}.svg`).w(cw).h(ch));
     });
     const bw = 7 * s, bh = 4.6 * s;
+    // A flock wheels over its own patch of country.
     const flock = (i, y, period, phase) => {
-      const { lap, t } = lapOf(now, period, phase);
-      return glide(div().id(`flock-${i}-${lap}-${zk}`).absolute().top((y + Math.sin(t * 9) * 14) * s).left((-60 + t * (WORLD.w + 120)) * s).w(60 * s).h(30 * s))
+      const x0 = 300 + phase * (WORLD.w - 700);
+      return div().absolute().w(60 * s).h(30 * s)
+        .loop("left", { from: x0 * s, to: (x0 + 260) * s, period: period / 9, easing: "ease-in-out" })
+        .loop("top", { from: (y - 30) * s, to: (y + 30) * s, period: period / 13, easing: "ease-in-out" })
         .children([[0, 8, 420], [14, 0, 380], [20, 14, 460], [34, 6, 400]].map(([dx, dy, flap]) =>
           div().absolute().left(dx * s).top(dy * s).loop("top", { from: dy * s, to: (dy + 2) * s, period: 2400 })
             .child(twoFrames("bird-a", "bird-b", flap, bw, bh))));
@@ -896,23 +1099,32 @@ export default class SilkRoad extends View {
     // Snow: two sheets fall in turn, one fading in as the other fades out.
     const tile = 96 * s;
     const snow = SNOW.filter(([x, y, w, h]) => this.vis(x + w / 2, y + h / 2, Math.max(w, h))).flatMap(([x, y, w, h], r) => [0, 1].map((k) => {
-      const { lap, t, show } = lapOf(now, 16000, k * 0.5 + r * 0.25);
       const tiles = [];
       for (let ty = -1; ty * 96 < h; ty++) for (let tx = -1; tx * 96 < w; tx++) {
         tiles.push(image(`${ART}/snow-${(k + tx + ty + 4) % 2}.svg`).absolute().left(tx * tile).top(ty * tile).w(tile).h(tile));
       }
       return div().absolute().left(x * s).top(y * s).w(w * s).h(h * s).overflow_hidden()
-        .child(fade(glide(div().id(`snow-${r}-${k}-${lap}-${zk}`).absolute().left(t * 22 * s).top(t * tile).opacity(show * 0.9)), TICK)
+        .child(div().absolute().left(0).top(0)
+          .loop("top", { from: -6 * s, to: 10 * s, period: 5200 + k * 1700 + r * 300, easing: "ease-in-out" })
+          .loop("left", { from: 0, to: 8 * s, period: 7300 + k * 900, easing: "ease-in-out" })
+          .loop("opacity", k ? { from: 0.15, to: 0.9, period: 3400 } : { from: 0.9, to: 0.15, period: 3400 })
           .children(tiles));
     }));
+    // A gust sweeps across and back, seen mostly mid-sweep.
     const gusts = GUSTS.filter(([x, y]) => this.vis(x + 90, y, 120)).map(([x, y, phase], i) => {
-      const { lap, t, show } = lapOf(now, 20000 + i * 1700, phase);
-      return fade(glide(div().id(`gust-${i}-${lap}-${zk}`).absolute().left((x + t * 190) * s).top((y + t * 12) * s).opacity(show)), TICK)
+      const period = 20000 + i * 1700 + Math.round(phase * 900);
+      return div().absolute().top(y * s)
+        .loop("left", { from: x * s, to: (x + 190) * s, period, easing: "linear" })
+        .loop("opacity", { from: -0.6, to: 0.85, period: period / 2 })
         .child(image(`${ART}/gust.svg`).w(96 * s).h(20 * s));
     });
     return {
-      water: SPARKLES.filter(([x, y]) => this.vis(x, y)).map(([x, y], i) => image(`${ART}/sparkle.svg`).absolute().left(x * s).top(y * s)
-        .w(5 * s).h(5 * s).loop("opacity", { from: -1.6, to: 1, period: 1400 + ((i * 373) % 2300) })),
+      // Sun on the water: soft streaks and now and then a twinkle, each flashing for a moment at its own pace.
+      water: (this.zoom >= 1.6 ? SPARKLES : []).filter(([x, y]) => this.vis(x, y, 10)).map(([x, y, star, size], i) => {
+        const w = Math.max(star ? 7 : 8, Math.min(star ? 15 : 18, (star ? 5 : 7) * size * s)), h = star ? w : w / 4;
+        return image(`${ART}/${star ? "twinkle" : "glint"}.svg`).absolute().left(x * s - w / 2).top(y * s - h / 2).w(w).h(h)
+          .loop("opacity", { from: star ? -4 : -2.4, to: 1, period: 1700 + ((i * 373) % 3100), easing: "ease-in-out" });
+      }),
       shadows: layer(-5, drift("cloud-shadow", 40, 70)),
       over: [
         ...SMOKE.filter(([x, y]) => this.vis(x, y)).flatMap(([x, y]) => [puff(x, y, 3200, -4), puff(x, y - 4, 4100, -2)]),
@@ -945,21 +1157,24 @@ export default class SilkRoad extends View {
           twoFrames(`${kind}-a${face}`, `${kind}-b${face}`, 600, w, h)));
       }
     });
+    // Townsfolk stroll to and fro beside their landmark.
     FOLK.forEach(([key, dx, dy, range, period, look], i) => {
       const [sx, sy] = SITES[key];
-      const a = 2 * Math.PI * (now / period + i * 0.37);
-      const w = SPRITES[`folk-${look}`].w * s * 0.9, h = SPRITES[`folk-${look}`].h * s * 0.9, face = Math.cos(a) > 0 ? "-r" : "";
+      const w = SPRITES[`folk-${look}`].w * s * 0.9, h = SPRITES[`folk-${look}`].h * s * 0.9, face = i % 2 ? "-r" : "";
       if (!this.vis(sx, sy)) return;
-      out.push(walk(`folk-${i}`, (sx + (dx + Math.sin(a) * range) * LM) * s, (sy + dy * LM) * s, w, h, 1,
-        twoFrames(`folk-${look}-a${face}`, `folk-${look}-b${face}`, 520, w, h)));
+      out.push(div().absolute().top((sy + dy * LM) * s - h)
+        .loop("left", { from: (sx + (dx - range) * LM) * s - w / 2, to: (sx + (dx + range) * LM) * s - w / 2, period, easing: "ease-in-out" })
+        .child(twoFrames(`folk-${look}-a${face}`, `folk-${look}-b${face}`, 520, w, h)));
     });
     HERDS.forEach(([kind, x, y], i) => this.vis(x, y) && out.push(image(art(kind)).absolute().left(x * s).top(y * s).w(SPRITES[kind].w * s).h(SPRITES[kind].h * s)
       .loop("left", { from: x * s, to: (x + 2) * s, period: 6000 + i * 700 }).loop("top", { from: y * s, to: (y - 0.6) * s, period: 900 + i * 90 })));
+    // Ferries ply across and back.
     BOATS.forEach(([[x0, y0], [x1, y1], period, size], i) => {
-      const a = 2 * Math.PI * (now / period + i * 0.5), t = 0.5 + 0.5 * Math.sin(a);
-      const w = 24 * s * size, h = 20 * s * size, face = (Math.cos(a) > 0) === (x1 > x0) ? "-r" : "";
-      out.push(walk(`boat-${i}`, (x0 + (x1 - x0) * t) * s, (y0 + (y1 - y0) * t) * s, w, h, 1,
-        image(`${ART}/boat${face}.svg`).w(w).h(h).loop("top", { from: 0, to: -0.8 * s, period: 1800 })));
+      const w = 24 * s * size, h = 20 * s * size, face = i % 2 ? "-r" : "";
+      out.push(div().absolute()
+        .loop("left", { from: x0 * s - w / 2, to: x1 * s - w / 2, period, easing: "ease-in-out" })
+        .loop("top", { from: y0 * s - h, to: y1 * s - h, period, easing: "ease-in-out" })
+        .child(image(`${ART}/boat${face}.svg`).w(w).h(h).loop("top", { from: 0, to: -0.8 * s, period: 1800 })));
     });
     out.push(...this.riverside(now, s, zk, season));
     if (this.vis(WHEEL[0], WHEEL[1])) out.push(div().absolute().left(WHEEL[0] * s).top(WHEEL[1] * s).child(twoFrames("wheel-a", "wheel-b", 1400, WHEEL[2] * s, WHEEL[3] * s)));
@@ -1034,18 +1249,28 @@ export default class SilkRoad extends View {
     return season.from === season.to ? [layer(season.to, 1)] : [layer(season.from, 1), layer(season.to, season.t)];
   }
 
+  // Light over the part of the land in view, drawn as gradients so it always fills the view exactly.
+  overView(id, file, zk) {
+    const { ox, oy, mapW, mapH } = this.view;
+    const hex = (a) => Math.round(a * 255).toString(16).padStart(2, "0");
+    return div().id(`${id}-${zk}`).absolute().left(ox).top(oy).w(mapW).h(mapH).when(!!this.follow, glide)
+      .children(HAZE[file].map(([angle, color, p0, a0, p1, a1]) => globalThis.window.paint_path(RECT(),
+        Background.linear_gradient(angle, Background.stop(`${color}${hex(a0)}`, p0 / 100), Background.stop(`${color}${hex(a1)}`, p1 / 100)))
+        .absolute().top(0).left(0).size_full()));
+  }
+
   // What only the dark shows: lamplight in doors and windows, the camp's fire, fireflies along the rivers.
-  nightfall(sk, s, wW, wH, summer) {
+  nightfall(sk, s, wW, wH, summer, zk) {
     const veil = sk.night * (0.8 - 0.1 * sk.moonlight);
     const lamps = Math.min(1, sk.night * 1.8);
     return [
-      fade(div().id("dawn").absolute().top(0).left(0).opacity(sk.dawn * 0.8)).child(image(`${ART}/dawn.svg`).w(wW).h(wH)),
-      fade(div().id("dusk").absolute().top(0).left(0).opacity(sk.dusk * 0.72)).child(image(`${ART}/dusk.svg`).w(wW).h(wH)),
+      fade(div().id("dawn").absolute().top(0).left(0).w(wW).h(wH).opacity(sk.dawn * 0.8)).child(this.overView("dawn", "dawn.svg", zk)),
+      fade(div().id("dusk").absolute().top(0).left(0).w(wW).h(wH).opacity(sk.dusk * 0.72)).child(this.overView("dusk", "dusk.svg", zk)),
       fade(div().id("veil").absolute().top(0).left(0).w(wW).h(wH).bg("#0a0f2e").opacity(veil * 0.82)),
       fade(div().id("lamps").absolute().top(0).left(0).w(wW).h(wH).opacity(lamps))
         .children(NETWORK.filter((p) => (p.kind === "city" || p.home) && this.vis(p.x, p.y)).map((p) => image(`${ART}/glow.svg`)
-          .absolute().left((p.x - 14) * s).top((p.y - 16) * s).w(28 * s).h(26 * s).loop("opacity", { from: 0.5, to: 0.85, period: 2300 })))
-        .children(sk.night > 0.3 && summer ? FIREFLIES.filter(([x, y]) => this.vis(x, y)).map(([x, y], i) => image(`${ART}/firefly.svg`).absolute().w(4.5 * s).h(4.5 * s)
+          .absolute().left((p.x - 14) * s).top((p.y - 16) * s).w(28 * s).h(26 * s).opacity(0.7)))
+        .children(sk.night > 0.3 && summer && this.zoom >= 1.6 ? FIREFLIES.filter(([x, y]) => this.vis(x, y)).map(([x, y], i) => image(`${ART}/firefly.svg`).absolute().w(4.5 * s).h(4.5 * s)
           .loop("left", { from: x * s, to: (x + 5 + (i % 3) * 2) * s, period: 5200 + i * 430 })
           .loop("top", { from: y * s, to: (y - 4 - (i % 4)) * s, period: 3700 + i * 290 })
           .loop("opacity", { from: -0.8, to: 1, period: 1900 + ((i * 577) % 1700) })) : []),
@@ -1057,12 +1282,216 @@ export default class SilkRoad extends View {
     const lm = LMS[m.key], [x, y] = SITES[m.key], w = lm.w * s, h = lm.h * s;
     const file = icy && lm.snowy ? `lm-${m.key}-snow` : `lm-${m.key}`;
     const dark = sk.night * (0.8 - 0.1 * sk.moonlight), lamps = Math.min(1, sk.night * 1.8);
-    return div().id(`lm-${m.key}`).absolute().left((x - lm.ax) * s).top((y - lm.ay) * s).w(w).h(h)
+    return div().id(`lm-${m.key}`).absolute().left((x - lm.ax) * s).top((y - lm.ay) * s).w(w).h(h).cursor_pointer()
+      .on_hover((on, cx) => this.peekAt(`l:${m.key}`, on, cx))
+      .on_click((_e, cx) => this.togglePin(`l:${m.key}`, cx))
       .child(image(`${ART}/${file}.png`).absolute().left(0).top(0).w(w).h(h))
       .when(dark > 0.02, (el) => el.child(fade(div().id(`lm-dark-${m.key}`).absolute().left(0).top(0).w(w).h(h).opacity(dark))
         .child(image(`${ART}/lm-${m.key}-dark.png`).w(w).h(h))))
       .when(lm.lit && lamps > 0.02, (el) => el.child(fade(div().id(`lm-lit-${m.key}`).absolute().left(0).top(0).w(w).h(h).opacity(lamps))
-        .child(image(`${ART}/lm-${m.key}-lit.png`).w(w).h(h).loop("opacity", { from: 0.8, to: 1, period: 2300 }))));
+        .child(image(`${ART}/lm-${m.key}-lit.png`).w(w).h(h))));
+  }
+
+  // The great peaks: a small mountain at the summit and its name and height, the highest first as the map zooms in.
+  // A name that would cover another tries the other side, and gives way if both are taken.
+  peaks(s, dark) {
+    const most = this.zoom >= 2.6 ? 2 : this.zoom >= 1.6 ? 1 : 0, out = [], names = [];
+    const taken = [...(this.namesTaken ?? []), ...(this.lettersTaken ?? [])];
+    const free = (b) => !taken.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
+    const shown = PEAKS.filter((k) => k.rank <= most && this.vis(k.x, k.y, 30)).sort((a, b) => a.rank - b.rank || b.alt - a.alt);
+    for (const k of shown) {
+      const id = `k:${k.id}`, on = this.pin === id || this.peek === id, X = k.x * s, Y = k.y * s;
+      const px = k.rank ? 10.5 : 11.5, w = k.name.length * px * 0.5 + 44, h = 16;
+      taken.push([X - 7, Y - 12, X + 7, Y]);
+      const right = [X + 9, Y - 14, X + 9 + w, Y - 14 + h], left = [X - 9 - w, Y - 14, X - 9, Y - 14 + h];
+      const side = [right, left, [X - w / 2, Y - 16 - h, X + w / 2, Y - 16], [X - w / 2, Y + 2, X + w / 2, Y + 2 + h],
+        [X + 6, Y - 18 - h, X + 6 + w, Y - 18], [X - 6 - w, Y - 18 - h, X - 6, Y - 18], [X + 6, Y + 4, X + 6 + w, Y + 4 + h],
+        [X - 6 - w, Y + 4, X - 6, Y + 4 + h]].find(free);
+      const hover = (el) => el.cursor_pointer().on_hover((v, cx) => this.peekAt(id, v, cx)).on_click((_e, cx) => this.togglePin(id, cx));
+      out.push(hover(div().id(`peak-${k.id}`).absolute().left(X - 7).top(Y - 12).w(14).h(11).child(image(`${ART}/peak.svg`).w(14).h(11))));
+      if (!side) continue;
+      taken.push(side);
+      const plate = h_flex().items_baseline().gap(4).px(4).rounded(3).bg(dark ? "#141a30c4" : on ? "#fff4d4f0" : "#f6ecd2b8")
+        .border(1).border_color(on ? GOLD : "#00000000")
+        .child(div().whitespace_nowrap().font_family(SERIF).italic().font_weight(700).text_size(px).text_color(dark ? "#f0e4c0" : "#2b1a10").child(k.name))
+        .child(div().whitespace_nowrap().font_family(SERIF).italic().text_size(9.5).text_color(dark ? "#b8b0c8" : "#6a4a2a").child(`${thousands(k.alt)} m`));
+      names.push(hover(side === left
+        ? div().id(`peak-name-${k.id}`).absolute().left(side[2] - 220).top(side[1]).w(220).flex().justify_end().child(plate)
+        : div().id(`peak-name-${k.id}`).absolute().left(side[0]).top(side[1]).child(plate)));
+    }
+    return [...out, ...names];
+  }
+
+  // Each letter of a name stood along a line of the map, with a pale edge so it reads over any ground.
+  lettering(letters, s, px, color, halo, weight, taken, card) {
+    const out = [];
+    letters.forEach(([ch, x, y], i) => {
+      if (ch === " " || !this.vis(x, y, 20)) return;
+      taken?.push([x * s - px * 0.5, y * s - px * 0.62, x * s + px * 0.5, y * s + px * 0.62]);
+      const one = (dx, dy, c) => div().absolute().left(x * s - px + dx).top(y * s - px * 0.62 + dy).w(px * 2).flex().justify_center()
+        .child(div().font_family(SERIF).italic().font_weight(weight).text_size(px).text_color(c).child(ch));
+      for (const [dx, dy] of [[-1, -1], [1, 1]]) out.push(one(dx, dy, halo));
+      const face = one(0, 0, card && (this.pin === card || this.peek === card) ? GOLD : color);
+      out.push(card ? face.id(`${card}#${i}`).cursor_pointer().on_hover((v, cx) => this.peekAt(card, v, cx))
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.togglePin(card, cx)) : face);
+    });
+    return out;
+  }
+
+  // Typing into the search: letters narrow it, the arrows choose, enter goes there, escape gives up.
+  searchKey(e, cx) {
+    const found = findPlaces(this.search);
+    if (e.key === "escape") this.search = null;
+    else if (e.key === "enter") { if (found[this.searchAt]) this.goTo(found[this.searchAt]); this.search = null; }
+    else if (e.key === "backspace") { this.search = this.search.slice(0, -1); this.searchAt = 0; }
+    else if (e.key === "down") this.searchAt = Math.min(found.length - 1, this.searchAt + 1);
+    else if (e.key === "up") this.searchAt = Math.max(0, this.searchAt - 1);
+    else if (e.key_char && e.key_char.length === 1 && !e.modifiers?.platform && !e.modifiers?.control) { this.search += e.key_char; this.searchAt = 0; }
+    else return;
+    cx.stop_propagation?.();
+    cx.notify();
+  }
+
+  // Flies the map to a place found, close enough to see it, with its card open.
+  goTo(r) {
+    if (this.follow) poke();
+    this.follow = null;
+    this.cam = { x: r.x, y: r.y };
+    if (this.zoom < 2.6) this.zoom = 2.6;
+    if (r.card) { this.pin = r.card; this.pinnedAt = Date.now(); }
+    this.cut++;
+  }
+
+  searchBox(v) {
+    const found = findPlaces(this.search).slice(0, 8);
+    const row = (r, i) => h_flex().id(`found-${i}`).gap(8).px(8).py(3).rounded(3).cursor_pointer().bg(i === this.searchAt ? "#323a56" : "#00000000")
+      .hover((h) => h.bg("#323a56"))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { this.goTo(r); this.search = null; cx.notify(); })
+      .child(div().flex_1().whitespace_nowrap().font_family(SERIF).font_weight(700).text_size(13).text_color(TEXT).child(r.name))
+      .child(div().whitespace_nowrap().font_family(SERIF).italic().text_size(11.5).text_color(DIM).child(r.kind));
+    return v_flex().absolute().left(Math.max(8, v.mapW / 2 - 170)).top(44).w(340).p(8).gap(4).rounded(4).border(2).border_color(GOLD)
+      .bg("#1c2132f4").shadow_lg().on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .child(h_flex().gap(6).px(6).py(4).rounded(3).bg("#0c0e16").border(1).border_color(BRONZE)
+        .child(div().text_color(GOLD).text_size(14).child("⌕"))
+        .child(div().flex_1().font_family(SERIF).text_size(14).text_color(this.search ? TEXT : DIM)
+          .child(this.search ? `${this.search}▏` : "Type a town, peak, river, lake, range…")))
+      .children(this.search ? (found.length ? found.map(row) : [div().px(8).py(3).font_family(SERIF).italic().text_size(12).text_color(DIM)
+        .child("Nothing by that name on the map")]) : [])
+      .child(div().px(8).font_family(SERIF).italic().text_size(10.5).text_color(DIM).child("↑ ↓ to choose · enter to go · esc to close"));
+  }
+
+  // A home city hovered or chosen: the roads its caravans plan, out and home, as dashed gold lines.
+  routePreview(list, s, wW, wH) {
+    const id = this.peek ?? this.pin ?? "", key = id.slice(2);
+    const place = id[0] === "p" ? PLACE[key] : id[0] === "l" ? PLACE[LANDMARKS.find((m) => m.key === key)?.place] : null;
+    if (!place?.home) return [];
+    const seen = new Set(), out = [];
+    for (const a of list) {
+      const trip = this.trips[a.address], route = trip && routeFor(trip);
+      if (!route || seen.has(route.key) || (route.path[0] !== place.id && route.path[route.path.length - 1] !== place.id)) continue;
+      seen.add(route.key);
+      const pts = route.pts.filter((_, i) => i % 2 === 0 || i === route.pts.length - 1).map(([x, y]) => [x * s, y * s]);
+      out.push(globalThis.window.paint_path(PathBuilder.stroke(5).add_polygon(pts, false).build(), "#1c213290").absolute().top(0).left(0).w(wW).h(wH));
+      out.push(globalThis.window.paint_path(PathBuilder.stroke(2.4).dash_array([8, 5]).add_polygon(pts, false).build(), "#ffd76ae8")
+        .absolute().top(0).left(0).w(wW).h(wH));
+    }
+    return out;
+  }
+
+  // Lakes named in blue on their water: the great ones from afar, the rest as the map zooms in.
+  lakes(s, dark) {
+    const big = new Set(["Aral Sea", "Balkhash", "Issyk-Kul", "Qinghai Lake", "Lake Van", "Lake Urmia"]);
+    const px = Math.max(10, 11 * Math.sqrt(s / 1.6)), out = [];
+    for (const [name, x, y] of LAKE_NAMES) {
+      if (TOWN_NAMES.has(name.toLowerCase())) continue;
+      if ((this.zoom < 1.6 && !big.has(name)) || !this.vis(x, y, 40)) continue;
+      const one = (dx, dy, c) => div().absolute().left(x * s - 100 + dx).top(y * s - px * 0.6 + dy).w(200).flex().justify_center()
+        .child(div().whitespace_nowrap().font_family(SERIF).italic().font_weight(600).text_size(px).text_color(c).child(name));
+      out.push(one(-1, -1, dark ? "#0c1024" : "#eef6fa"), one(1, 1, dark ? "#0c1024" : "#eef6fa"), one(0, 0, dark ? "#9fd0ee" : "#174f7a"));
+    }
+    return out;
+  }
+
+  // The lands of old, faint under everything, from afar only: they are the size of empires.
+  kingdoms(s, dark) {
+    if (this.zoom > 2.6) return [];
+    const px = Math.max(11, 12 * Math.sqrt(s / 1.2));
+    return KINGDOMS.filter(([, x, y]) => this.vis(x, y, 80)).map(([text, x, y]) => {
+      const id = `q:${text}`, on = this.pin === id || this.peek === id;
+      return div().absolute().left(x * s - 160).top(y * s - px * 0.6).w(320).flex().justify_center()
+        .child(div().id(`kingdom-${text}`).whitespace_nowrap().cursor_pointer().font_family(SERIF).font_weight(600).text_size(px)
+          .text_color(on ? (dark ? "#ffd76a" : "#8a2318") : dark ? "#e6b4a0b0" : "#6e1e12a8").child(spaced(text))
+          .on_hover((v, cx) => this.peekAt(id, v, cx)).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => this.togglePin(id, cx)));
+    });
+  }
+
+  // A scale bar for the middle of the view: a round number of kilometres, about a hundred pixels long.
+  scaleBar(v) {
+    const k = WORLD.w / ((114.5 - 25.5) * Math.PI / 180), top = Math.log(Math.tan(Math.PI / 4 + (47.5 * Math.PI) / 360));
+    const lat = 2 * Math.atan(Math.exp(top - (v.oy + v.mapH / 2) / v.s / k)) - Math.PI / 2;
+    const kmPerPx = (111.32 * Math.cos(lat)) / (WORLD.w / (114.5 - 25.5)) / v.s;
+    const km = [2000, 1000, 500, 250, 200, 100, 50, 25].find((n) => n / kmPerPx <= 130) ?? 25, w = km / kmPerPx;
+    return v_flex().absolute().left(v.mapW - 96 - w).top(v.mapH - 34).gap(2).items_start()
+      .child(div().font_family(SERIF).italic().text_size(10.5).text_color("#2b1a10").px(3).rounded(2).bg("#f6ecd2c8").child(`${thousands(km)} km`))
+      .child(h_flex().w(w).h(5).border(1).border_color("#2b1a10").bg("#f6ecd2").child(div().w(w / 2).h_full().bg("#2b1a10")));
+  }
+
+  // The great ranges named along their crests, letters spread wide as old maps do.
+  ranges(s, dark, known) {
+    const out = [];
+    this.lettersTaken = [];
+    for (const [text, size, line] of RANGE_LINES) {
+      const px = Math.max(11, [16, 13, 11.5][size] * 1.12 * Math.sqrt(s / 1.6));
+      const arc = measure(line), want = (text.length * px * 1.4) / s, span = Math.min(arc.len * 0.92, want);
+      const start = (arc.len - span) / 2, step = text.length > 1 ? span / (text.length - 1) : 0;
+      const letters = [...text].map((ch, i) => [ch, ...arc.at(start + i * step)]);
+      const mid = arc.at(arc.len / 2), seen = known(mid[0], mid[1] + 6);
+      out.push(...this.lettering(letters, s, px, !seen ? "#737a94" : dark ? "#f0e4c0" : "#3a2208",
+        !seen ? "#05060c" : dark ? "#0c1024" : "#fff4d4", 700, this.lettersTaken, `m:${text}|${Math.round(mid[0])}|${Math.round(mid[1])}`));
+    }
+    return out;
+  }
+
+  // Each great river named in small blue letters along its own course, again every so often.
+  rivers(s, dark) {
+    if (this.zoom < 1.6) return [];
+    const px = this.zoom >= 4 ? 12 : 10.5, key = `${s.toFixed(3)}`;
+    const wide = (ch) => (/[A-Z]/.test(ch) ? 0.7 : /[mw]/.test(ch) ? 0.75 : /[iljtrf]/.test(ch) ? 0.34 : ch === " " ? 0.3 : 0.52) * px;
+    if (this.riverKey !== key) {
+      this.riverKey = key;
+      this.riverText = [];
+      for (const [name, pts] of RIVER_LINES) {
+        const widths = [...name].map(wide), sum = widths.reduce((a, b) => a + b, 0);
+        const arc = measure(pts), len = (sum + 6) / s, gap = Math.max(len * 3.5, 460 / s);
+        for (let c = gap * 0.45; c + len / 2 < arc.len; c += gap) {
+          // Slide a little along until the stretch is straight enough, gentle enough and not behind a ridge.
+          for (const shift of SLIDES) {
+            const a = c + shift * gap - len / 2, b = a + len;
+            if (a < 0 || b > arc.len) continue;
+            const p0 = arc.at(a), p1 = arc.at(b), chord = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+            // Upright letters on a slanting river stand further apart along it, so each clears the last.
+            const flat = Math.abs(p1[0] - p0[0]) / Math.max(chord, 1e-6), stretch = 1 / Math.max(flat, 0.62);
+            if (chord < len * 0.92 || flat < 0.62 || b + len * (stretch - 1) > arc.len || arc.hidden(a, a + len * stretch)) continue;
+            let run = 3;
+            const ltr = p1[0] >= p0[0], letters = [...name].map((ch, i) => {
+              const k = ((run + widths[i] / 2) * stretch) / s;
+              run += widths[i];
+              return [ch, ...arc.at(ltr ? a + k : a + len * stretch - k)];
+            });
+            const m = letters[letters.length >> 1];
+            this.riverText.push([name, letters, `r:${name}|${Math.round(m[1])}|${Math.round(m[2])}`]);
+            break;
+          }
+        }
+      }
+    }
+    const out = [];
+    for (const [, letters, card] of this.riverText) {
+      out.push(...this.lettering(letters, s, px, dark ? "#9fd0ee" : "#164f7c", dark ? "#0c1024" : "#f2f8f6", 600, null, card));
+    }
+    return out;
   }
 
   // Every place on screen: a mark for its kind, and its name beside it where there is room. Homes and cities have a
@@ -1089,6 +1518,7 @@ export default class SilkRoad extends View {
       taken.push(box);
       names.push(this.plate(p, box, size, seen));
     }
+    this.namesTaken = taken;
     return [...marks, ...names];
   }
 
@@ -1110,13 +1540,14 @@ export default class SilkRoad extends View {
 
   plate(p, [x0, y0, x1, y1], size, seen) {
     const id = LANDMARK_AT[p.id] ? `l:${LANDMARK_AT[p.id]}` : VILLAGE_AT[p.name] ? `v:${p.name}` : `p:${p.id}`;
-    const on = this.pin === id || this.place === LANDMARK_AT[p.id];
+    const on = this.pin === id || this.peek === `l:${LANDMARK_AT[p.id]}`;
     const big = p.home || p.kind === "city";
     const colour = { town: "#f4ead2", pass: "#e6def2", port: "#d6ecfa", ruin: "#ecd6a2", edge: "#d6f2cf" }[p.kind] ?? GOLD;
     const face = on ? INK : !seen ? "#8f8a9e" : big ? GOLD : colour;
     let el = div().id(`name-${p.id}`).absolute().left(x0).top(y0).h(y1 - y0).flex().items_center().whitespace_nowrap().cursor_pointer()
       .font_family(SERIF).text_size(size).text_color(face)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_hover((v, cx) => this.peekAt(id, v, cx))
       .on_click((_e, cx) => this.togglePin(id, cx));
     if (big) {
       el = el.px(p.home ? 3 : 6).rounded(4).font_weight(700).shadow_md().border(p.home ? 2 : 1)
@@ -1169,11 +1600,16 @@ export default class SilkRoad extends View {
   // `clear` is how far down the map the card must keep, under the road band's news of a famous traveller.
   infoCard(c, v, clear = 4) {
     const w = Math.min(c.famous ? 380 : 320, v.mapW - 16);
-    const x = c.famous ? Math.max(8, v.mapW - w - 48) : Math.max(8, Math.min(v.mapW - w - 8, c.x * v.s - v.ox - w / 2));
+    let x = c.famous ? Math.max(8, v.mapW - w - 48) : Math.max(8, Math.min(v.mapW - w - 8, c.x * v.s - v.ox - w / 2));
+    // A card shown on hover stands beside what is hovered, never over it, or the pointer would leave it at once.
+    if (c.peek && c.beside) {
+      const [x0, , x1] = c.beside.map((m, i) => m * v.s - (i % 2 ? v.oy : v.ox)), pad = c.pad ?? 12;
+      x = x1 + pad + w <= v.mapW - 8 ? x1 + pad : Math.max(8, x0 - pad - w);
+    }
     const labelTop = c.famous ? 0 : Math.max(2, c.y * v.s - c.lift) - v.oy;
     // A place's card hangs under its name, or over it when there is more room there; either way it never leaves the map.
-    const under = Math.max(clear, labelTop + 26), roomBelow = v.mapH - under - 8, roomAbove = labelTop - 4 - clear;
-    const below = c.famous || roomBelow >= 260 || roomBelow >= roomAbove;
+    const under = c.peek && c.beside ? Math.max(clear, c.beside[1] * v.s - v.oy) : Math.max(clear, labelTop + 26), roomBelow = v.mapH - under - 8, roomAbove = labelTop - 4 - clear;
+    const below = c.famous || (c.peek && c.beside) || roomBelow >= 260 || roomBelow >= roomAbove;
     const top = c.famous ? clear + 6 : below ? under : clear;
     const room = c.famous ? v.mapH - clear - 16 : below ? roomBelow : roomAbove;
     const row = ([label, value]) => h_flex().gap(8).items_start()
@@ -1220,7 +1656,7 @@ export default class SilkRoad extends View {
       .child(h_flex().h_full().items_center().gap(10).px(14).bg(HEAD)
         .child(image(art("camel-still")).w(25).h(30))
         .child(v_flex()
-          .child(div().font_family(SERIF).font_weight(700).text_size(19).text_color(GOLD).child("THE SILK ROAD"))
+          .child(div().font_family(SERIF).font_weight(700).text_size(19).text_color(GOLD).child("THE SILK ROADS"))
           .child(div().font_family(SERIF).italic().text_size(11).text_color(DIM).child("Eight cities, one web of roads"))))
       .child(stat(n("working"), "on the road", STATE.working.color))
       .child(stat(n("blocked"), "need you", STATE.blocked.color))
@@ -1274,7 +1710,7 @@ export default class SilkRoad extends View {
           .child(div().w(12).h(9).flex_none().border(1).border_color(members.length ? "#00000080" : BRONZE)
             .when(members.length > 0, (el) => el.bg(this.banner(members[0]))))
           .child(div().flex_1().min_w(0).truncate().font_family(SERIF).font_weight(700).text_size(14).text_color(GOLD)
-            .child(`${ROMAN[n - 1] ?? n} · ${space}`))
+            .child(`${ROMAN[n - 1] ?? n} · ${masked(space)}`))
           .when(here, (el) => el.child(div().flex_none().font_family(SERIF).italic().text_size(11).text_color(DIM).child("here")))
           .child(div().w(22).h(22).rounded(99).border(1).border_color(BRONZE).flex().items_center().justify_center()
             .font_family(SERIF).font_weight(700).text_size(11).text_color(GOLD).child(String(members.length))))
@@ -1313,7 +1749,7 @@ export default class SilkRoad extends View {
             .child(div().font_family(SERIF).text_size(11).text_color(BRONZE).child("└"))
             .child(image(art(`${pack}-still`)).w((ps.w * 14) / ps.h).h(14))
             .child(div().flex_1().min_w(0).truncate().font_family(SERIF).text_size(12).text_color(DIM)
-              .child(k.name || k.template || k.program?.name || k.address))
+              .child(masked(k.name || k.template || k.program?.name || k.address)))
             .child(dot(STATE[status].color, 7)));
           return [row, ...train];
         }));
@@ -1343,7 +1779,7 @@ export default class SilkRoad extends View {
       .children(lines.map((e, i) => h_flex().gap(7).items_start().opacity(1 - i * 0.13)
         .child(div().mt(4).child(dot(e.status === "famous" ? GOLD : e.status === "feast" ? FEAST : e.status === "trade" ? TRADE : STATE[e.status]?.color ?? DIM, 6)))
         .child(v_flex().flex_1().min_w(0)
-          .child(div().font_family(SERIF).text_size(12).line_height(1.3).text_color(TEXT).child(e.text))
+          .child(div().font_family(SERIF).text_size(12).line_height(1.3).text_color(TEXT).child(masked(e.text)))
           .child(div().font_family(SERIF).italic().text_size(10.5).text_color(DIM).child(`${clock(e.at)} · ${e.place}`))))), this.fold("Chronicle"));
   }
 
@@ -1389,7 +1825,7 @@ export default class SilkRoad extends View {
         .child(button("silk-go", "Go", () => this.open(a)))
         .child(button("silk-ride", this.follow === a.address ? "Following" : "Follow", (_e, cx) => this.ride(a.address, cx), this.follow === a.address))
         .child(button("silk-journal", "Journal", (_e, cx) => this.setJournal(a.address, cx), this.journal === a.address))
-        .child(button("silk-next", "Next  ›", (_e, cx) => this.select(next().address, cx)))), this.fold("Selected traveller"));
+        .child(button("silk-road", "Next  ›", (_e, cx) => this.select(next().address, cx)))), this.fold("Selected traveller"));
   }
 
   // What a caravan carries from its trades, and the keepsakes travellers of history have given it.
@@ -1497,25 +1933,18 @@ export default class SilkRoad extends View {
         .when(left === x - 60, (el) => el.justify_center()).when(left > x - 60, (el) => el.justify_start()).when(left < x - 60, (el) => el.justify_end())
         .child(div().whitespace_nowrap().font_family(SERIF).font_weight(bold ? 700 : 400).text_size(11).text_color(color).child(text));
     };
-    // The land in cross-section, a column every few pixels: green and ochre low down, rock higher, snow on the heights.
-    const step = Math.max(5, inner / 150), columns = [], key = `${route.key}|${Math.round(inner)}`;
-    // The heights along a route change only with the route, so they are worked out once for it.
-    if (this.heights?.key !== key) {
-      const alts = [];
-      for (let x = 0; x < inner; x += step) alts.push(alongRoute(route, (x + step / 2) / inner).alt);
-      this.heights = { key, alts };
-    }
-    for (let i = 0, x = 0; x < inner; x += step, i++) {
-      const alt = this.heights.alts[i], h = riseOf(alt, plotH);
-      const face = alt > 4200 ? "#dfe6ee" : alt > 3000 ? "#8e8a96" : alt > 1800 ? "#9a7a58" : alt > 600 ? "#b59a62" : "#7f9a4a";
-      columns.push(div().absolute().left(x).top(top + plotH - h).w(step).h(h).bg("#3a2c24")
-        .child(div().w_full().h(Math.min(h, 3 + h * 0.18)).bg(face)));
-    }
+    const season = seasonOn(today(now)), which = SEASONS.indexOf(season.t < 0.5 ? season.from : season.to);
+    const key = `${route.key}|${Math.round(inner)}|${Math.round(plotH)}|${which}`;
+    // Built just after the render, which must stay quick; until then the last road's land stands in.
+    if (RELIEF.done.has(key)) this.relief = RELIEF.done.get(key);
+    else if (RELIEF.job?.key !== key) RELIEF.job = { key, args: [route, inner, top, plotH, which] };
+    const columns = (this.relief ?? []).map(([left, y, w, h, path, bg]) => globalThis.window.paint_path(path, bg)
+      .absolute().left(left).top(y).w(w).h(h));
     // Places on the way: cities, homes and landmarks named, towns as dots, high passes flagged.
     const named = route.stops.filter((p) => p.home || p.kind === "city" || LANDMARK_AT[p.id]);
     const passes = route.stops.filter((p) => p.kind === "pass" && p.alt > 2000);
     const sameRoad = sorted.filter((a) => routeFor(this.trips[a.address]).key === route.key);
-    return div().relative().w(W).h(H + 4).flex_none().rounded(4).border(2).border_color(BRONZE).bg("#141827").overflow_hidden()
+    return div().id("strip").relative().w(W).h(H + 4).flex_none().rounded(4).border(2).border_color(BRONZE).bg("#141827").overflow_hidden()
       .children(columns)
       .children([2000, 4000].map((m) => div().absolute().left(5).top(top + plotH - riseOf(m, plotH) - 12).font_family(SERIF).italic().text_size(9.5)
         .text_color("#ece0c499").child(`${thousands(m)} m`)))
@@ -1525,7 +1954,7 @@ export default class SilkRoad extends View {
         .rounded(99).bg("#ece0c4").opacity(0.75)))
       .children(named.flatMap((m, i) => {
         const x = Math.min(inner - 3, Math.max(2, m.d * inner)), y = yOf(m.d), up = i % 2 === 0;
-        const key = LANDMARK_AT[m.id], on = key && (this.place === key || this.pin === `l:${key}`);
+        const key = LANDMARK_AT[m.id], on = key && (this.peek === `l:${key}` || this.pin === `l:${key}`);
         return [
           div().absolute().left(x).top(up ? 15 : y).w(1).h(up ? Math.max(0, y - 15) : H - 16 - y).bg(on ? GOLD : "#e2bf6a66"),
           div().absolute().left(x - 3).top(y - 3).w(7).h(7).rounded(99).bg(on ? PARCH : m.home ? GOLD : "#e2bf6acc").border(1).border_color("#2b1a10"),
@@ -1534,6 +1963,25 @@ export default class SilkRoad extends View {
       }))
       .children(passes.map((m) => div().absolute().left(Math.min(inner - 160, m.d * inner + 8)).top(top + 2).whitespace_nowrap().font_family(SERIF)
         .italic().text_size(10.5).text_color(TEXT).child(`${m.name}, ${thousands(m.alt)} m`)))
+      .children(route.cross.map((c, i) => div().id(`cross-${i}`).absolute().left(c.d * inner - 6).top(yOf(c.d) - 16).w(12).h(12).flex()
+        .items_center().justify_center().text_size(12).font_weight(700).text_color("#8fd0f2").child("≈")
+        .tooltip(`Crosses the ${c.river}${c.ice ? ", on the ice in winter" : ""}`)))
+      .children(route.segs.filter((g) => EDGES[g.edge].sea).map((g, i) => image(`${ART}/boat.svg`).id(`ship-${i}`)
+        .absolute().left(((g.k0 + g.k1) / 2 / route.km) * inner - 10).top(top + plotH - 17).w(20).h(17).tooltip("By sea")))
+      .on_mouse_move((e, cx) => {
+        const x = Math.max(0, Math.min(inner, e.local_position.x - 2));
+        if (Math.abs((this.stripX ?? -9) - x) >= 2) { this.stripX = x; cx.notify(); }
+      })
+      .on_hover((on, cx) => { if (!on && this.stripX != null) { this.stripX = null; cx.notify(); } })
+      .when(this.stripX != null, (el) => {
+        const d = this.stripX / inner, at = alongRoute(route, d), here = stopOn(route, d), left = this.stripX > inner - 260;
+        const text = `${here.near} · ${thousands(Math.round(at.alt / 10) * 10)} m · ${thousands(Math.round(d * route.km))} km from ${route.stops[0].name}`;
+        return el.child(div().absolute().left(this.stripX).top(top).w(1).h(plotH).bg("#ffd76ab0"))
+          .child(div().absolute().left(this.stripX - 3).top(yOf(d) - 3).w(7).h(7).rounded(99).bg("#ffd76a").border(1).border_color(INK))
+          .child(div().absolute().top(top + 1).when(left, (x) => x.right(inner - this.stripX + 8)).when(!left, (x) => x.left(this.stripX + 8))
+            .px(6).py(1).rounded(3).bg("#1c2132ee").border(1).border_color(BRONZE).whitespace_nowrap().font_family(SERIF).text_size(11)
+            .text_color(TEXT).child(text));
+      })
       .children(sameRoad.map((a) => {
         const d = this.trips[a.address]?.d ?? 0, on = this.selected === a.address || this.hover === a.address;
         const size = on ? 14 : 11;
@@ -1557,6 +2005,8 @@ export default class SilkRoad extends View {
     if (this.bar) return renderBar(this);
 
     const now = Date.now(), band = this.role === "map";
+    if (props()?.overlay) DIALOG_AT = now;
+    HIDDEN = band && COVERED;
     if (this.role !== "caravanserai") mapDraws(now);
     const list = agents();
     const { trips, events, fog, alerts } = advance(this, list, now);
@@ -1592,6 +2042,7 @@ export default class SilkRoad extends View {
     const sorted = [...list].sort((x, y) => STATE_ORDER[x.status] - STATE_ORDER[y.status]
       || (this.trips[y.address]?.d ?? 0) - (this.trips[x.address]?.d ?? 0) || y.seq - x.seq);
     setAgentOrder(sorted.map((a) => a.address));
+    if (BENCH?.pick) this.selected = list.find((a) => realName(a) === BENCH.pick)?.address ?? this.selected;
     const chosen = sorted.find((a) => a.address === this.selected) ?? sorted[0];
     if (chosen) this.selected = chosen.address;
     air(this.whereAbout(chosen, now), now);
@@ -1624,7 +2075,7 @@ export default class SilkRoad extends View {
     const sk = sky(now, this.mode);
     shadeNow = sk.night * (0.8 - 0.1 * sk.moonlight) * 0.6;
     const dark = sk.night > 0.5;
-    const season = seasonOn(today(now));
+    const season = BENCH?.season ? { from: BENCH.season, to: BENCH.season, t: 0 } : seasonOn(today(now));
 
     const pad = 12, gap = 10, topH = 50, ratio = PROFILE.h / PROFILE.w;
     let mapW, mapH, base;
@@ -1699,41 +2150,54 @@ export default class SilkRoad extends View {
       return { x: e.position.x / zz, y: e.position.y / zz };
     };
 
+    // Towns are named first, so the peaks' names go where the towns' are not.
+    const townNames = this.measured ? this.labels(s, known) : [], rangeNames = this.measured ? this.ranges(s, dark, known) : [];
+    const peakNames = this.measured ? this.peaks(s, dark) : [];
+    const probe = []; // PROBE
+    if (BENCH?.probe === "loop") { const el = div().absolute().left(4).top(4).w(2).h(2).bg(GOLD); Object.getPrototypeOf(el).loop.real.call(el, "opacity", { from: 0, to: 1, period: 1000 }); probe.push(el); } // PROBE
+    if (BENCH?.probe === "glide") { const el = div().id("probe-glide").absolute().top(4).w(2).h(2).bg(GOLD).left(4 + ((now / TICK) % 2 < 1 ? 0 : 40)); Object.getPrototypeOf(el).transition.real.call(el, "left", { duration: TICK, easing: "linear" }); probe.push(el); } // PROBE
+    if (BENCH?.probe === "lt" && props()?.overlay) { const k = Math.floor(now / TICK) % 2; LT_LOG.push([now, k]); const el = div().id("lt").absolute().top(oy + 30).w(12).h(12).bg("#ff0000"); Object.getPrototypeOf(el).loop.real.call(el, "left", { from: ox + (BENCH.shift ? k * 200 : 0), to: ox + 800 + (BENCH.shift ? k * 200 : 0), period: 8000, easing: "linear" }); probe.push(el); } // PROBE
     const world = div().id(`world-${zk}-${this.follow ? "ride" : "free"}`).absolute().left(-ox).top(-oy).w(wW).h(wH)
-      .when(!!this.follow, glide)
-      .children(this.ground(season, z, wW, wH))
-      .children(fx.water)
-      .child(fade(div().id("day").absolute().top(0).left(0).w(wW).h(wH).opacity(1 - sk.night))
-        .child(image(`${ART}/atmosphere.svg`).absolute().top(0).left(0).w(wW).h(wH))
-        .child(fx.shadows))
-      .children(this.measured ? this.life(now, s, zk, season) : [])
-      .children(fx.over)
-      .children(this.nightfall(sk, s, wW, wH, season.from === "summer" || season.to === "summer"))
-      .children(bodies)
-      .children(party.glow)
-      .children(this.measured ? this.fogTiles(now, s, held) : [])
-      .children(party.sky)
+      .when(!!this.follow && !BENCH?.off?.includes("ride"), glide)
+      .children(show("ground", () => this.ground(season, z, wW, wH)))
+      .children(show("water", () => fx.water))
+      .children(show("haze", () => [fade(div().id("day").absolute().top(0).left(0).w(wW).h(wH).opacity(1 - sk.night))
+        .child(this.overView("atmosphere", "atmosphere.svg", zk))
+        .child(fx.shadows)]))
+      .children(show("life", () => (this.measured ? this.life(now, s, zk, season) : [])))
+      .children(show("sky", () => fx.over))
+      .children(show("night", () => this.nightfall(sk, s, wW, wH, season.from === "summer" || season.to === "summer", zk)))
+      .children(show("bodies", () => bodies))
+      .children(show("fete", () => party.glow))
+      .children(show("fog", () => (this.measured ? this.fogTiles(now, s, held) : [])))
+      .children(show("fete", () => party.sky))
       .children([...LANDMARKS.map((m) => [...SITES[m.key], 9]), ...VILLAGES.map((m) => [m.x, m.y, 6])].filter(([x, y]) => !known(x, y))
         .map(([x, y, size]) => div().absolute().left(x * s - size / 2).top((y - 6) * s - size / 2).w(size).h(size).rounded(99)
           .border(1).border_color("#8a6a32").bg("#8a6a3250").loop("opacity", { from: 0.35, to: 1, period: 2600 })))
-      .children(REGIONS.flatMap(([text, x, y, size, water]) => {
-        // Drawn nine times: eight copies shifted a pixel make the outline, the ninth is the name itself.
+      .children(show("regions", () => REGIONS.filter(([text, x, y]) => this.vis(x, y, text.length * 9)).flatMap(([text, x, y, size, water]) => {
+        // Drawn five times: four copies shifted a pixel make the outline, the fifth is the name itself.
         const px = Math.max(11, size * 1.12 * Math.sqrt(s / 1.6)), words = text === text.toUpperCase() ? spaced(text) : text;
         const one = (dx, dy, color) => div().absolute().left(x * s - 200 + dx).top(y * s + dy).w(400).flex().justify_center()
           .child(div().whitespace_nowrap().font_family(SERIF).italic().font_weight(700).text_size(px).text_color(color).child(words));
         const seen = known(x, y + 6);
         const halo = !seen ? "#05060c" : water ? "#0e2a44" : dark ? "#0c1024" : "#fff4d4";
         const face = !seen ? "#737a94" : water ? sea : dark ? "#f0e4c0" : "#3a2208";
-        const copies = [[-1.4, 0], [1.4, 0], [0, -1.4], [0, 1.4], [-1, -1], [1, -1], [-1, 1], [1, 1]].map(([dx, dy]) => one(dx, dy, halo));
+        const copies = [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]].map(([dx, dy]) => one(dx, dy, halo));
         const top = div().absolute().left(x * s - 200).top(y * s).w(400).flex().justify_center()
           .child(div().id(`land-${text}`).whitespace_nowrap().font_family(SERIF).italic().font_weight(700).text_size(px).cursor_pointer()
             .text_color(this.pin === `g:${text}` ? (dark ? "#ffd76a" : "#8a2318") : face)
             .on_click((_e, cx) => this.togglePin(`g:${text}`, cx)).child(words));
         return [...copies, top];
-      }))
-      .children(trip && this.measured && !fresh(trip) ? this.trail(trip, s) : [])
-      .children(this.measured ? this.labels(s, known) : [])
-      .children(gatherings(now).map(({ place, list }) => {
+      })))
+      .children(show("trail", () => (trip && this.measured && !fresh(trip) ? this.trail(trip, s) : [])))
+      .children(show("kingdoms", () => this.kingdoms(s, dark)))
+      .children(show("rivers", () => (this.measured ? this.rivers(s, dark) : [])))
+      .children(show("lakes", () => this.lakes(s, dark)))
+      .children(show("routes", () => this.routePreview(list, s, wW, wH)))
+      .children(show("ranges", () => rangeNames))
+      .children(show("peaks", () => peakNames))
+      .children(show("towns", () => townNames))
+      .children(show("fete", () => gatherings(now)).map(({ place, list }) => {
         const spot = spotOf(place, along), cx = spot.x * s, above = (spot.y - 22) * s - 20;
         // Over the gathering, unless a town's name is there already; then under it.
         const clash = LANDMARKS.some((m) => Math.abs(m.x * s - cx) < 110 && Math.abs(Math.max(2, m.y * s - 20) - above) < 20)
@@ -1746,14 +2210,17 @@ export default class SilkRoad extends View {
             .hover((el) => el.bg("#5a3a4a")).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
             .on_click((_e, cx) => this.togglePin(`e:${place}`, cx)).child(`✦ ${names}`));
       }))
-      .children(sk.night > 0.05 ? inns.map((i) => this.innLight(i, s, sk.night)) : [])
-      .children(sk.night > 0.05 ? fires.map((f, i) => fade(div().id(`fireglow-${i}`).absolute().left((f.x - 26) * s).top((f.y - 30) * s).opacity(sk.night))
-        .child(image(`${ART}/glow.svg`).w(52 * s).h(48 * s).loop("opacity", { from: 0.6, to: 1, period: 700 }))) : [])
-      .children(shown.map((a) => this.tag(a, at.get(a.address), s, zk, now, sk.night)))
-      .when(!!guest, (el) => el.child(guest.tag))
-      .children(this.measured ? this.voices(shown, at, guest, s, now, sk, season, helpers) : []);
+      .children(show("night", () => (sk.night > 0.05 ? inns.map((i) => this.innLight(i, s, sk.night)) : [])))
+      .children(show("night", () => (sk.night > 0.05 ? fires.map((f, i) => fade(div().id(`fireglow-${i}`).absolute().left((f.x - 26) * s).top((f.y - 30) * s).opacity(sk.night))
+        .child(image(`${ART}/glow.svg`).w(52 * s).h(48 * s).loop("opacity", { from: 0.6, to: 1, period: 700 }))) : [])))
+      .children(show("tags", () => shown.map((a) => this.tag(a, at.get(a.address), s, zk, now, sk.night))))
+      .children(show("tags", () => (guest ? [guest.tag] : [])))
+      .children(show("tags", () => (this.measured ? this.voices(shown, at, guest, s, now, sk, season, helpers) : [])))
+      .children(probe) // PROBE
+      .children(BENCH?.probe === "lt" ? [div().absolute().left(ox + 20).top(oy + 60).bg("#000000").text_color("#ffffff").text_size(20).child(`T ${globalThis.performance?.timeOrigin} N ${globalThis.performance?.now?.()} D ${Date.now()}`)] : []); // PROBE
 
-    const card = this.place ? this.describe(`l:${this.place}`, list) : this.pin ? this.describe(this.pin, list) : null;
+    const peeked = this.peek && this.describe(this.peek, list);
+    const card = peeked ? { ...peeked, peek: true } : this.pin ? this.describe(this.pin, list) : null;
     const map = div().id("map").relative().w(mapW).h(mapH).overflow_hidden().border(1).border_color("#000000")
       .when(roomy, (el) => (this.drag ? el.cursor_grabbing() : el.cursor_grab()))
       .on_mouse_move((e, cx) => {
@@ -1796,10 +2263,17 @@ export default class SilkRoad extends View {
       .on_window_mouse_up("left", (_e, cx) => { if (this.drag) { this.drag = null; cx.notify(); } })
       .child(world)
       .child(image(`${ART}/compass.svg`).absolute().left(mapW - 78).top(mapH - 84).w(64).h(71))
+      .child(this.scaleBar(v))
+      .when(this.search != null, (el) => el.child(this.searchBox(v)))
       .child(v_flex().absolute().left(mapW - 38).top(10).gap(4)
         .child(mapButton("zoom-in", "+", "Zoom in  (scroll, or +)", (_e, cx) => this.zoomBy(1, null, cx)))
         .child(mapButton("zoom-out", "−", "Zoom out  (scroll, or -)", (_e, cx) => this.zoomBy(-1, null, cx)))
         .when(z > 1, (el) => el.child(mapButton("zoom-all", "◇", "Show the whole road  (0)", (_e, cx) => this.zoomBy(-ZOOMS.length, null, cx))))
+        .child(mapButton("search", "⌕", "Find a place on the map  (/)", (_e, cx) => {
+          this.search = this.search == null ? "" : null;
+          this.searchAt = 0;
+          cx.notify();
+        }))
         .child(div().h(4))
         .child(mapButton("still", div().text_color(STILL ? "#5c6378" : GOLD).child(STILL ? "▶" : "❚❚"),
           STILL ? "The map stands still. Click to let it move again  (x)" : "Click to stop every animation, so the map costs next to nothing  (x)",
@@ -1864,6 +2338,6 @@ export default class SilkRoad extends View {
           .child(this.selectedCard(chosen, sorted, now, helpers)))
         .child(v_flex().flex_1().h_full().justify_center().items_center().gap(gap)
           .child(div().p(3).rounded(4).border(2).border_color(BRONZE).bg(EDGE).child(map))
-          .child(this.strip(sorted, mapW + 12, (mapW + 8) * ratio, chosen, now))));
+          .children(show("strip", () => [this.strip(sorted, mapW + 12, (mapW + 8) * ratio, chosen, now)]))));
   }
 }
