@@ -64,3 +64,14 @@ test("b opens the Book of Roads on the map, with the pace to choose", async () =
   view.key({ key: "b", modifiers: { platform: true } }, new Cx(), []);
   assert.ok(find(view.render(), "book"), "cmd-b is left to Herdr");
 });
+
+test("with the layout's Pace option, the book points to Settings instead of offering its own buttons", async () => {
+  const { view } = await stage("five", "dialog");
+  host.options = { pace: "expedition" };
+  if (!find(view.render(), "book")) view.key({ key: "b", modifiers: {} }, new Cx(), []);
+  const tree = view.render();
+  assert.ok(find(tree, "book"));
+  host.options = {};
+  assert.equal(find(tree, "pace-express"), undefined);
+  assert.ok([...walk(tree)].some((el) => el.kids.some((k) => typeof k === "string" && k.includes("Settings > Look > Pace"))));
+});

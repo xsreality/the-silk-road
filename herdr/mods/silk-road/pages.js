@@ -11,6 +11,7 @@ import { PACES } from "./ledger.js";
 import { tripOf } from "./expedition.js";
 import { duration, kms, stopAt, troubleOf } from "./journey.js";
 import { choose } from "./world.js";
+import { option } from "./sounds.js";
 
 const RED = "#e8603f", WAIT = "#f08a70";
 const FINDABLE = PLACES.filter((p) => p.kind !== "edge").length;
@@ -182,9 +183,13 @@ export function bookSheet(view, now, mapH) {
     .child(div().font_family(SERIF).text_size(12).line_height(1.4).text_color(INK)
       .child(found.length ? found.map(([id, d]) => `${name(id)}${d.count > 1 ? ` ×${d.count}` : ""}`).join(" · ") : "None yet."))
     .child(heading("Pace"))
-    .child(small("Working hours to ride from Chang'an to Constantinople. A change keeps every caravan where it is.", QUILL))
-    .child(h_flex().flex_wrap().gap(4).children(Object.keys(PACES).map((p) =>
-      pick(`pace-${p}`, `${PACE_NAMES[p]} · ${PACES[p]}h`, l.settings.pace === p, (_e, cx) => { choose.pace(view, p); cx.notify(); }))))
+    // The layout's option sets the pace; without the layout, the book does.
+    .when(!!option("pace"), (el) => el.child(line(`${PACE_NAMES[l.settings.pace]}: ${PACES[l.settings.pace]} working hours from Chang'an to Constantinople`))
+      .child(small("Change it in Settings > Look > Pace. A change keeps every caravan where it is.", QUILL)))
+    .when(!option("pace"), (el) => el
+      .child(small("Working hours to ride from Chang'an to Constantinople. A change keeps every caravan where it is.", QUILL))
+      .child(h_flex().flex_wrap().gap(4).children(Object.keys(PACES).map((p) =>
+        pick(`pace-${p}`, `${PACE_NAMES[p]} · ${PACES[p]}h`, l.settings.pace === p, (_e, cx) => { choose.pace(view, p); cx.notify(); })))))
     .child(heading("Journeys"))
     .child(small("Expeditions: each space rides as one company. Classic: every agent rides its own road.", QUILL))
     .child(h_flex().gap(4)

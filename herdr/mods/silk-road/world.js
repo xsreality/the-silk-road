@@ -4,7 +4,7 @@
 import { agents, spaces, notify, window, terminalRows } from "herdr";
 import { advance, amend, duration, mapIsOpen, chart, chronicleOnce, flush } from "./journey.js";
 import { meetings } from "./encounters.js";
-import { listen } from "./sounds.js";
+import { listen, option } from "./sounds.js";
 import { herald } from "./famous.js";
 import { heraldFeasts } from "./festivals.js";
 import { placeName } from "./fete.js";
@@ -12,6 +12,7 @@ import { PLACE } from "./routes.js";
 import { book, open as openBook, touched, save } from "./book.js";
 import { spaceFor, step as moveExpedition, tripOf, setPace } from "./expedition.js";
 import { ITINERARIES, LETTERS } from "./itineraries.js";
+import { PACES } from "./ledger.js";
 
 // Copies that draw within this many ms of each other, with no change in what the agents report, share one step.
 const MOMENT = 100;
@@ -99,6 +100,14 @@ function expeditions(keeper, list, trips, now) {
   return { view, company };
 }
 
+// The layout's Pace option sets the pace for every expedition. Work already done keeps the pace it was done at.
+function followPace(now) {
+  const wanted = option("pace"), l = book.ledger;
+  if (!l || book.readOnly || !PACES[wanted] || l.settings.pace === wanted) return;
+  setPace(l, wanted, now);
+  touched(true);
+}
+
 // The road now: every agent's trip, the chronicle, the charted map, the talk on the road and the book of the
 // expeditions. `keeper` is the calling copy, whose own storage is kept up to date.
 export function step(keeper, now = Date.now()) {
@@ -110,6 +119,7 @@ export function step(keeper, now = Date.now()) {
     return last.road;
   }
   openBook(keeper, now);
+  followPace(now);
   const { trips, events, fog, alerts } = advance(keeper, list, now);
   const { view, company } = expeditions(keeper, list, trips, now);
   const talks = meetings(keeper, list, now, screenOf, company ? {

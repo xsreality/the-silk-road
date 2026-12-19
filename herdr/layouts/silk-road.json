@@ -209,6 +209,30 @@
           "label": "Lively"
         }
       ]
+    },
+    "pace": {
+      "kind": "choice",
+      "label": "Pace",
+      "description": "Working hours for an expedition to ride the classic road, Chang'an to Constantinople. Expedition suits a long project; Express crosses in an afternoon. A change keeps every caravan where it is.",
+      "default": "expedition",
+      "choices": [
+        {
+          "value": "express",
+          "label": "Express · 1 hour"
+        },
+        {
+          "value": "traveller",
+          "label": "Traveller · 8 hours"
+        },
+        {
+          "value": "expedition",
+          "label": "Expedition · 40 hours"
+        },
+        {
+          "value": "pilgrimage",
+          "label": "Pilgrimage · 160 hours"
+        }
+      ]
     }
   },
   "children": [
