@@ -192,8 +192,25 @@ export function step(l, e, members, now, events = []) {
   const stopped = () => Math.max(e.at, ...members.filter((a) => was[a.address]?.[0] === "working" && a.status !== "working"
     && a.since != null && a.since <= now).map((a) => a.since));
   const out = [];
+  // A stopped member keeps a snapshot of its own leg, even after the company
+  // rounds a fork. Split the work interval at observed stops in chronological
+  // order so late redraws cannot give the camp extra distance.
+  const rests = members.filter(a => a.status !== "working");
+  const parked = e.camps ?? {};
+  const newStops = rests.filter(a => !Object.hasOwn(parked, a.address));
+  if (members.length && (newStops.length || rests.length !== Object.keys(parked).length)) {
+    const previous = e.at;
+    const stopTime = a => was[a.address]?.[0] === "working" && a.since != null && a.since <= now
+      ? Math.max(previous, a.since) : previous;
+    const camps = new Map(rests.map(a => [a.address, parked[a.address]]));
+    for (const a of newStops.sort((a, b) => stopTime(a) - stopTime(b))) {
+      if (e.runFrom != null) out.push(...ride_(l, e, stopTime(a), events));
+      camps.set(a.address, tripOf(e));
+    }
+    e.camps = Object.fromEntries(camps);
+  }
   if (e.runFrom != null) {
-    if (working.some(still)) return ride_(l, e, now, events);
+    if (working.some(still)) return [...out, ...ride_(l, e, now, events)];
     // Everyone who was working has stopped; anyone working now began after.
     const end = Math.min(now, stopped());
     out.push(...ride_(l, e, end, events));

@@ -13,6 +13,7 @@ import { step, close as closeWorld } from "./world.js";
 import { attention, letters, departure, bookSheet, expeditionOf, departed, whereabouts, foundCount, unreadCount, FINDABLE } from "./pages.js";
 import { fete, gatherings, spotOf, placeName, title, feastNews } from "./fete.js";
 import { PLACE, CLASSIC_ROUTE, along as alongRoute, stopAt as stopOn, homeOf, routeOf } from "./routes.js";
+import { rideAlong, FRAME } from "./ride.js";
 import { BENCH } from "./bench.js";
 import { seasonOn, today } from "./calendar.js";
 import { speech, hash, KEEPSAKES, NPCS, HERDS, npcAt } from "./encounters.js";
@@ -569,6 +570,9 @@ export default class SilkRoad extends View {
 
   // Still holds redraws to the pace of work: the map changes as caravans move, not as things sway.
   paceNow(mode, now) {
+    if (this.cinema && !motion.still && ["work", "observe", "explore"].includes(mode)) {
+      return agents().some((a) => a.address === this.selected && a.status === "working") ? FRAME : PACE.work;
+    }
     const moving = agents().some((a) => a.status === "working") || !!visitAt(now);
     return paceOf(motion.still && (mode === "explore" || mode === "observe") ? "work" : mode, moving);
   }
@@ -814,7 +818,32 @@ export default class SilkRoad extends View {
     cx.notify();
   }
 
+  toggleRide(cx) {
+    this.cinema = !this.cinema;
+    if (this.cinema) {
+      this.search = null;
+      if (pick.book || this.journal) {
+        pick.book = false;
+        this.journal = null;
+        poke();
+      }
+    }
+    this.drag = this.peek = this.pin = null;
+    this.rideElapsed = 0;
+    this.rideAt = null;
+    this.keys.focus();
+    cx.notify();
+  }
+
   key(e, cx, sorted) {
+    if (this.search == null && !e.modifiers?.platform && !e.modifiers?.control) {
+      if ((e.key === "r" && (this.cinema || sorted.length)) || (this.cinema && e.key === "escape")) {
+        this.toggleRide(cx);
+        cx.stop_propagation();
+        return;
+      }
+      if (this.cinema && ["+", "=", "-", "0", "/", "f", "b", "j"].includes(e.key)) this.cinema = false;
+    }
     if (this.touch()) cx.notify();
     if (this.search != null) return this.searchKey(e, cx);
     if (e.key === "/" || e.key_char === "/") { this.search = ""; this.searchAt = 0; cx.notify(); return; }
@@ -2173,6 +2202,58 @@ export default class SilkRoad extends View {
       mapH = Math.max(160, total - 39 - 8 * ratio - mapW * ratio);
       base = Math.max(mapW / WORLD.w, mapH / WORLD.h);
     }
+    if (!chosen || pick.book || this.journal) this.cinema = false;
+    const map = this.cinema
+      ? this.roadside(chosen, mapW, mapH, now, mode, season, sk)
+      : this.atlas({ mapW, mapH, base, now, band, chosen, list, helpers, visit, season, sk, dark, known, share });
+
+    const measure = (size, cx) => {
+      const zz = Number(settings().zoom) || 1;
+      this.size = { width: size.width / zz, height: size.height / zz };
+      this.measured = true;
+      cx.notify();
+    };
+    if (band) {
+      return div().id("silk-root").relative().size_full().bg(BACK).overflow_hidden()
+        .track_focus(this.keys)
+        .on_key_down((e, cx) => this.key(e, cx, sorted))
+        .on_size_change(measure)
+        .child(map)
+        .when(!this.cinema && !!visit, (el) => el.child(h_flex().absolute().left(0).top(10).w(mapW).justify_center()
+          .child(div().id("silk-famous").px(10).py(3).rounded(3).border(1).border_color(GOLD).bg("#4a3d1ce6").cursor_pointer()
+            .font_family(SERIF).font_weight(700).text_size(12.5).text_color("#ffd76a").hover((el) => el.bg("#5a4a22"))
+            .when(localStorage.getItem("met") !== String(visit.slot), (el) => el.loop("opacity", { from: 0.5, to: 1, period: 900 }))
+            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+            .on_click((_e, cx) => { this.meet(visit); cx.notify(); })
+            .child(`★ ${visit.who.name} is passing ${visit.near} · hear the tale`))));
+    }
+    return v_flex().id("silk-root").size_full().bg(BACK).p(pad).gap(gap)
+      .track_focus(this.keys)
+      .on_key_down((e, cx) => this.key(e, cx, sorted))
+      .on_size_change(measure)
+      .child(this.topBar(list, now, sk, share))
+      .child(h_flex().flex_1().min_h(0).gap(gap).items_start()
+        .child(v_flex().w(LEFT_W).flex_none().h_full().gap(gap)
+          .when(!!needs, (el) => el.child(needs))
+          .child(this.caravans(sorted, helpers, now, "Caravans", kin))
+          .when(!!mail, (el) => el.child(mail))
+          .child(this.chronicle(sorted, now))
+          .child(this.selectedCard(chosen, sorted, now, helpers)))
+        .child(v_flex().flex_1().h_full().justify_center().items_center().gap(gap)
+          .child(div().p(3).rounded(4).border(2).border_color(BRONZE).bg(EDGE).child(map))
+          .children(show("strip", () => [this.strip(sorted, mapW + 12, (mapW + 8) * ratio, chosen, now)]))));
+  }
+
+  roadside(agent, width, height, now, mode, season, sky) {
+    const active = !motion.still && mode !== "hidden" && mode !== "inactive" && agent.status === "working";
+    if (active && this.rideAt != null) this.rideElapsed += Math.max(0, Math.min(now - this.rideAt, FRAME * 2));
+    this.rideAt = active ? now : null;
+    return rideAlong({ trip: this.trips[agent.address], agent, name: nameOf(agent), kind: typeOf(agent),
+      season: season.t < .5 ? season.from : season.to, sky, width, height, elapsed: this.rideElapsed,
+      leave: (_e, cx) => this.toggleRide(cx) });
+  }
+
+  atlas({ mapW, mapH, base, now, band, chosen, list, helpers, visit, season, sk, dark, known, share }) {
     const z = this.zoom, s = base * z, wW = WORLD.w * s, wH = WORLD.h * s, zk = `${z}-${this.cut}-${this.measured ? 1 : 0}`;
     const roomy = wW > mapW + 1 || wH > mapH + 1;
     const at = this.at = this.places(list, helpers);
@@ -2307,7 +2388,7 @@ export default class SilkRoad extends View {
 
     const peeked = this.peek && this.describe(this.peek, list);
     const card = peeked ? { ...peeked, peek: true } : this.pin ? this.describe(this.pin, list) : null;
-    const map = div().id("map").relative().w(mapW).h(mapH).overflow_hidden().border(1).border_color("#000000")
+    return div().id("map").relative().w(mapW).h(mapH).overflow_hidden().border(1).border_color("#000000")
       .when(roomy, (el) => (this.drag ? el.cursor_grabbing() : el.cursor_grab()))
       .on_mouse_move((e, cx) => {
         if (this.drag) return;
@@ -2386,6 +2467,9 @@ export default class SilkRoad extends View {
           .tooltip("Show or hide the caravanserai  (⌘B)")
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click(() => run("layout.toggle", { id: "sidebar" })).child("☰ Caravanserai")))
+        .when(!!chosen, (el) => el.child(button("ride-start", "Ride Along", (_e, cx) => this.toggleRide(cx))
+          .tooltip("Ride alongside the selected traveller  (r)")
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())))
         .child(div().id("fog-toggle").min_w(0).truncate().px(9).py(3).rounded(3).border(1).border_color(BRONZE).bg("#1c2132e6").cursor_pointer()
         .font_family(SERIF).font_weight(700).text_size(11.5).text_color(GOLD).hover((el) => el.bg("#323a56"))
         .tooltip("The map shows only where your caravans have passed in the last two days. The rest lies in the dark.  (m)")
@@ -2397,41 +2481,5 @@ export default class SilkRoad extends View {
       .when(pick.book, (el) => el.child(bookSheet(this, now, mapH)))
       .on_click((_e, cx) => { if (this.pin && Date.now() - this.pinnedAt > 80) { this.pin = null; cx.notify(); } })
       .when(!!card, (el) => el.child(this.infoCard(card, v, band && !!visit ? 40 : 4)));
-
-    const measure = (size, cx) => {
-      const zz = Number(settings().zoom) || 1;
-      this.size = { width: size.width / zz, height: size.height / zz };
-      this.measured = true;
-      cx.notify();
-    };
-    if (band) {
-      return div().id("silk-root").relative().size_full().bg(BACK).overflow_hidden()
-        .track_focus(this.keys)
-        .on_key_down((e, cx) => this.key(e, cx, sorted))
-        .on_size_change(measure)
-        .child(map)
-        .when(!!visit, (el) => el.child(h_flex().absolute().left(0).top(10).w(mapW).justify_center()
-          .child(div().id("silk-famous").px(10).py(3).rounded(3).border(1).border_color(GOLD).bg("#4a3d1ce6").cursor_pointer()
-            .font_family(SERIF).font_weight(700).text_size(12.5).text_color("#ffd76a").hover((el) => el.bg("#5a4a22"))
-            .when(localStorage.getItem("met") !== String(visit.slot), (el) => el.loop("opacity", { from: 0.5, to: 1, period: 900 }))
-            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-            .on_click((_e, cx) => { this.meet(visit); cx.notify(); })
-            .child(`★ ${visit.who.name} is passing ${visit.near} · hear the tale`))));
-    }
-    return v_flex().id("silk-root").size_full().bg(BACK).p(pad).gap(gap)
-      .track_focus(this.keys)
-      .on_key_down((e, cx) => this.key(e, cx, sorted))
-      .on_size_change(measure)
-      .child(this.topBar(list, now, sk, share))
-      .child(h_flex().flex_1().min_h(0).gap(gap).items_start()
-        .child(v_flex().w(LEFT_W).flex_none().h_full().gap(gap)
-          .when(!!needs, (el) => el.child(needs))
-          .child(this.caravans(sorted, helpers, now, "Caravans", kin))
-          .when(!!mail, (el) => el.child(mail))
-          .child(this.chronicle(sorted, now))
-          .child(this.selectedCard(chosen, sorted, now, helpers)))
-        .child(v_flex().flex_1().h_full().justify_center().items_center().gap(gap)
-          .child(div().p(3).rounded(4).border(2).border_color(BRONZE).bg(EDGE).child(map))
-          .children(show("strip", () => [this.strip(sorted, mapW + 12, (mapW + 8) * ratio, chosen, now)]))));
   }
 }

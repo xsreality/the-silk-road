@@ -10,7 +10,7 @@ const HOUR = 3600000;
 // The places and roads the saved routes refer to. A save from another world is read, its unknown places set aside.
 export const DATASET = `${PLACES.length}p${EDGES.length}e`;
 // Working hours a caravan takes to ride the reference crossing, Chang'an to Constantinople, at each pace.
-export const PACES = { express: 1, traveller: 8, expedition: 40, pilgrimage: 160 };
+export const PACES = { express: 1, caravan: 4, traveller: 8, expedition: 40, pilgrimage: 160 };
 export const rateOf = (pace) => KM_PER_HOUR / ((PACES[pace] ?? PACES.express) * HOUR);
 // Routine progress is saved at most this often; discoveries, letters and choices at once.
 export const SAVE_EVERY = 30000;
@@ -18,7 +18,7 @@ export const SAVE_EVERY = 30000;
 const finite = (x) => typeof x === "number" && Number.isFinite(x);
 const knownPath = (path) => Array.isArray(path) && path.length > 0 && path.every((id) => PLACE[id]);
 
-export function empty(now, { pace = "expedition", origin = null } = {}) {
+export function empty(now, { pace = "caravan", origin = null } = {}) {
   return { schema: SCHEMA, revision: 0, savedAt: now, dataset: DATASET, origin, settings: { pace, style: "expedition" },
     spaces: {}, expeditions: {}, discoveries: {}, letters: {}, cargo: {}, journal: [], legacy: {}, seen: [] };
 }

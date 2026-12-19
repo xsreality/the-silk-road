@@ -144,19 +144,27 @@ const SUNDAY = { key: "sunday", name: "the Sunday market", kit: ["stalls", "crow
   text: "Kashgar's Sunday market has drawn traders for centuries: carpets, knives, melons and hats, and a livestock market where sheep and horses change hands." };
 
 const cache = new Map();
+// The 60-day preview often spans New Year. Compute each feast's dates once
+// for the three relevant years, keeping the catalogue's original order.
+const dates = new Map();
+function startsAround(year) {
+  if (!dates.has(year)) {
+    dates.set(year, FEASTS.map(f => [f, [year-1, year, year+1].flatMap(y => f.when(y))]));
+    if (dates.size > 3) dates.delete(dates.keys().next().value);
+  }
+  return dates.get(year);
+}
 
 // Every feast and doing under way on a day, newest calendar first: { key, id, name, text, kit, at, start, end, eve, small }.
 export function happeningsOn(day) {
   if (cache.has(day)) return cache.get(day);
   const out = [];
-  for (const f of FEASTS) {
+  for (const [f, starts] of startsAround(yearOf(day))) {
     const days = f.days ?? 1, eve = f.eve ?? 1;
-    for (const y of [yearOf(day) - 1, yearOf(day), yearOf(day) + 1]) {
-      for (const start of [f.when(y)].flat()) {
-        if (start == null || day < start - eve || day >= start + days) continue;
-        if (!out.some((o) => o.id === `${f.key}-${start}`)) {
-          out.push({ ...f, at: f.at.filter(placed), id: `${f.key}-${start}`, start, end: start + days - 1, eve: day < start, small: false });
-        }
+    for (const start of starts) {
+      if (start == null || day < start - eve || day >= start + days) continue;
+      if (!out.some((o) => o.id === `${f.key}-${start}`)) {
+        out.push({ ...f, at: f.at.filter(placed), id: `${f.key}-${start}`, start, end: start + days - 1, eve: day < start, small: false });
       }
     }
   }

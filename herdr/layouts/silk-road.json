@@ -213,12 +213,16 @@
     "pace": {
       "kind": "choice",
       "label": "Pace",
-      "description": "Working hours for an expedition to ride the classic road, Chang'an to Constantinople. Expedition suits a long project; Express crosses in an afternoon. A change keeps every caravan where it is.",
-      "default": "expedition",
+      "description": "Working hours for an expedition to ride the classic road, Chang'an to Constantinople. Caravan takes four working hours. Expedition suits a long project. A change keeps every caravan where it is.",
+      "default": "caravan",
       "choices": [
         {
           "value": "express",
           "label": "Express · 1 hour"
+        },
+        {
+          "value": "caravan",
+          "label": "Caravan · 4 hours"
         },
         {
           "value": "traveller",

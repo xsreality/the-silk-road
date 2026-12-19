@@ -15,7 +15,7 @@ import { option } from "./sounds.js";
 
 const RED = "#e8603f", WAIT = "#f08a70";
 const FINDABLE = PLACES.filter((p) => p.kind !== "edge").length;
-const PACE_NAMES = { express: "Express", traveller: "Traveller", expedition: "Expedition", pilgrimage: "Pilgrimage" };
+const PACE_NAMES = { express: "Express", caravan: "Caravan", traveller: "Traveller", expedition: "Expedition", pilgrimage: "Pilgrimage" };
 const name = (id) => PLACE[id]?.name ?? id;
 const small = (text, color = DIM) => div().font_family(SERIF).italic().text_size(11).text_color(color).child(text);
 

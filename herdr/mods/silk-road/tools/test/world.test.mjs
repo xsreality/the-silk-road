@@ -55,7 +55,7 @@ test("the layout's Pace option sets the pace, and the expedition stays where it 
   clock.t = start;
   host.agents = [agent("p1", "working", start)];
   step(keeper, start);
-  assert.equal(book.ledger.settings.pace, "expedition", "without the option, the saved pace");
+  assert.equal(book.ledger.settings.pace, "caravan", "without the option, the saved pace");
   step(keeper, start + 10 * MIN);
   const e = Object.values(book.ledger.expeditions).find((x) => x.space === "spA"), km = e.km;
   host.options = { pace: "pilgrimage" };
@@ -64,5 +64,21 @@ test("the layout's Pace option sets the pace, and the expedition stays where it 
   assert.ok(Math.abs(e.km - km) < 1, "the change itself moves nothing");
   step(keeper, start + 70 * MIN + 200);
   assert.ok(Math.abs(e.km - km - 11285.9 / 160) < 1, "the next hour rides at the new pace");
+  host.options = {};
+});
+
+test("a new Caravan default does not carry an absent agent through the weekend", async () => {
+  const { book } = await import("../../book.js");
+  const keeper = {}, start = T0 + 3000 * MIN;
+  host.options = { pace: "expedition" };
+  host.agents = [agent("returning", "working", start)];
+  step(keeper, start);
+  step(keeper, start + MIN);
+  const e = book.ledger.expeditions[book.ledger.spaces.spA.expedition], before = e.km;
+  host.agents = [];
+  host.options = { pace: "caravan" };
+  step(keeper, start + 3 * 24 * 60 * MIN);
+  assert.equal(e.km, before);
+  assert.equal(book.ledger.settings.pace, "caravan");
   host.options = {};
 });

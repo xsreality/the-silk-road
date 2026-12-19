@@ -45,11 +45,10 @@ function deliver(alerts, list, now) {
   if (told.size > 200) told.delete(told.values().next().value);
 }
 
-// An agent's trip as the map draws it: its own record, but standing where its expedition stands.
+// An agent's trip as the map draws it: its own record at the expedition or at its last stop.
 const OVERLAY = new Set(["home", "path", "start", "km", "lap", "d", "back"]);
-function riding(trip, e) {
+function riding(trip, at) {
   if (!trip) return trip;
-  const at = tripOf(e);
   return new Proxy(trip, {
     get: (t, k) => (OVERLAY.has(k) ? at[k] : t[k]),
     set: (t, k, v) => { if (!OVERLAY.has(k)) t[k] = v; return true; },
@@ -74,27 +73,28 @@ function expeditions(keeper, list, trips, now) {
   const bySpace = new Map(), known = new Map(spaces().map((sp) => [sp.id, sp]));
   for (const a of list) bySpace.set(a.space, [...(bySpace.get(a.space) ?? []), a]);
   const events = [], stretches = [];
-  let changed = false;
+  let changed = false, campsChanged = false;
   for (const [id, members] of bySpace) {
     const s = spaceFor(l, known.get(id) ?? { id, name: members[0].space_name }, members, now);
-    const e = l.expeditions[s.expedition], before = e.km, ev = [];
+    const e = l.expeditions[s.expedition], before = e.km, camps = e.camps, ev = [];
     stretches.push(...moveExpedition(l, e, members, now, ev));
     for (const x of ev) tell(keeper, x, s);
     events.push(...ev);
     if (e.km !== before) changed = true;
+    if (e.camps !== camps) campsChanged = true;
   }
   // An expedition whose agents have all gone halts where its work stopped.
   for (const e of Object.values(l.expeditions)) {
     if (e.runFrom != null && !bySpace.has(e.space)) { moveExpedition(l, e, [], now, events); changed = true; }
   }
   if (stretches.length) chart(keeper, now, stretches);
-  const news = events.some((x) => x.kind !== "visit");
+  const news = campsChanged || events.some((x) => x.kind !== "visit");
   if (news || changed) touched(news);
   const view = { ...trips }, company = new Map();
   for (const a of list) {
     const e = l.expeditions[l.spaces[a.space]?.expedition];
     if (!e) continue;
-    view[a.address] = riding(trips[a.address], e);
+    view[a.address] = riding(trips[a.address], e.camps?.[a.address] ?? tripOf(e));
     company.set(a.address, e.id);
   }
   return { view, company };
@@ -119,9 +119,11 @@ export function step(keeper, now = Date.now()) {
     return last.road;
   }
   openBook(keeper, now);
-  followPace(now);
   const { trips, events, fog, alerts } = advance(keeper, list, now);
   const { view, company } = expeditions(keeper, list, trips, now);
+  // Reconcile stops and absences at the previous rate before applying a new layout
+  // default. Otherwise a saved running trip can gain a weekend on the first draw.
+  followPace(now);
   const talks = meetings(keeper, list, now, screenOf, company ? {
     tripOf: (address) => view[address],
     together: (a, b) => company.has(a.address) && company.get(a.address) === company.get(b.address),
