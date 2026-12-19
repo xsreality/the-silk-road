@@ -3,6 +3,7 @@ import { div, image } from "gpui-kit";
 import { SQUARES, SITES, LANDMARKS, VILLAGES, SPRITES } from "./scene.js";
 import { PLACE } from "./routes.js";
 import { happenings, comingUp } from "./festivals.js";
+import { quiet } from "./motion.js";
 
 const ART = "mods/silk-road/art";
 const TICK = 4000;
@@ -19,6 +20,7 @@ const png = (name) => `${ART}/${name}.png`;
 const svg = (name) => `${ART}/${name}.svg`;
 
 function twoFrames(a, b, period, w, h) {
+  if (quiet()) return div().relative().w(w).h(h).flex_none().child(image(a).absolute().top(0).left(0).w(w).h(h));
   return div().relative().w(w).h(h).flex_none()
     .child(image(a).absolute().top(0).left(0).w(w).h(h).loop("opacity", { from: 7, to: -6, period, easing: "linear" }))
     .child(image(b).absolute().top(0).left(0).w(w).h(h).loop("opacity", { from: -6, to: 7, period, easing: "linear" }));
@@ -50,7 +52,8 @@ export function gatherings(now) {
 
 // Everything festive on the map. `ground` pieces are [y, element] so they sort in with the caravans;
 // `glow` goes over the night veil; `sky` over the fog, since fireworks can be seen from far away.
-export function fete(now, s, zk, night) {
+// vis(x, y, margin) says whether a point of the map is near the view: a festival wholly out of it is not built.
+export function fete(now, s, zk, night, vis = () => true) {
   const ground = [], glow = [], sky = [];
   const halo = (x, y, r, strength) => glow.push(image(svg("glow")).absolute().left((x - r) * s).top((y - r * 0.9) * s).w(2 * r * s).h(1.8 * r * s)
     .opacity(strength).loop("opacity", { from: strength * 0.6, to: strength, period: 900 }));
@@ -68,7 +71,9 @@ export function fete(now, s, zk, night) {
         kit.add(name);
       }
     }
-    const { x, y } = spotOf(place), id = `fete-${place}`;
+    const { x, y } = spotOf(place), id = `fete-${place}`, [ax, ay] = anchorOf(place);
+    const water = kit.has("dragonboats") || kit.has("floats") || kit.has("boats") ? (kit.has("boats") ? SEA_PATH : RIVER) : [];
+    if (![[x, y], [ax, ay - 74], ...water].some(([px, py]) => vis(px, py, 140))) continue;
     const decor = [...kit].find((k) => k in DECOR);
     if (decor) {
       const [w, h] = DECOR[decor];
@@ -131,7 +136,6 @@ export function fete(now, s, zk, night) {
           .child(twoFrames(png(`horse-a${face}`), png(`horse-b${face}`), 300, w, h))]);
       }
     }
-    const [ax, ay] = anchorOf(place);
     if (kit.has("fireworks") && night > 0.35) {
       FIREWORKS.forEach((col, i) => {
         const bx = ax - 66 + i * 44, by = Math.max(14, ay - 74 - ((i * 13) % 3) * 10), size = 23 * s * 1.3, period = 2300 + i * 470;

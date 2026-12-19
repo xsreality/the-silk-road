@@ -1,0 +1,83 @@
+// Motion follows attention: the band is calm while you work, wakes when touched, and the road covers the same ground
+// however often anything is drawn.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { host } from "herdr";
+import { stage, walk, simulate, fire, observe } from "./scene.mjs";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { state as motion } from "../../motion.js";
+
+const MOD = fileURLToPath(new URL("../../", import.meta.url));
+
+const clock = globalThis.__clock;
+const loopsOf = (tree, pick = () => true) => [...walk(tree)].filter(pick).reduce((n, el) => n + el.loops.length, 0);
+const within = (tree, id) => [...walk(tree)].find((el) => el.elId?.startsWith(id));
+
+test("the working band runs no loops: caravans step between poses, and one that needs you pulses only at first", async () => {
+  const { view, scene } = await stage("five", "band");
+  view.selected = "t1";
+  const tree = view.render();
+  assert.equal(loopsOf(tree), 0, "nothing keeps the window repainting");
+  const poses = (t) => [...walk(within(t, "body-t1"))].filter((el) => el.kind === "image" && /camel|horse|monk/.test(el.src ?? "")).map((el) => el.src);
+  globalThis.__clock.t += 3000;
+  assert.notDeepEqual(poses(view.render()), poses(tree), "a working caravan steps at the next redraw");
+  // t2 stops for your word now: it pulses for a moment.
+  const t2 = scene.agents.find((a) => a.address === "t2");
+  t2.changes = [...t2.changes.filter(([m]) => m <= 0), [(globalThis.__clock.t - Date.UTC(2026, 11, 19, 15)) / 60000, "blocked"]];
+  observe(scene, globalThis.__clock.t);
+  assert.ok(loopsOf(within(view.render(), "tag-t2")) > 0);
+  globalThis.__clock.t += 25000;
+  assert.equal(loopsOf(view.render()), 0, "then holds still");
+});
+
+test("touching the band wakes it for a minute, then it is calm again", async () => {
+  const { view, cx, scene } = await stage("five", "band");
+  const calm = loopsOf(view.render());
+  view.touch();
+  const lively = loopsOf(view.render());
+  assert.ok(lively > calm * 5, `lively ${lively} against calm ${calm}`);
+  const busy = simulate(view, cx, scene, 40);
+  simulate(view, cx, scene, 30);
+  const quiet = simulate(view, cx, scene, 60);
+  assert.ok(busy.renders > quiet.renders * 3, `${busy.renders} redraws while touched, ${quiet.renders} after`);
+});
+
+test("a followed caravan is observed: redraws often, but the sky holds still", async () => {
+  const { view, cx, scene } = await stage("five", "band", { camera: "close" });
+  view.follow = "t1";
+  view.render();
+  assert.equal(view.modeNow(clock.t), "observe");
+  const r = simulate(view, cx, scene, 30);
+  assert.ok(r.renders >= 45, `${r.renders} redraws in 30s`);
+});
+
+test("an inactive window redraws the band twice a minute at most", async () => {
+  const { view, cx, scene } = await stage("five", "band");
+  globalThis.__BENCH.awake = false;
+  host.active = false;
+  fire(cx);
+  const r = simulate(view, cx, scene, 120);
+  host.active = true;
+  assert.ok(r.renders <= 5, `${r.renders} redraws in two minutes`);
+});
+
+test("a still map shows one pose of each sprite, not two", async () => {
+  const { view } = await stage("five", "dialog", { camera: "close" });
+  motion.still = true;
+  const tree = view.render();
+  motion.still = false;
+  assert.equal(loopsOf(tree), 0);
+  for (const el of walk(tree)) {
+    const frames = el.kids.filter((k) => typeof k === "object" && k.kind === "image" && /-(a|b)(-r)?\.(png|svg)$/.test(k.src ?? ""));
+    assert.ok(frames.length <= 1, `two poses under one sprite: ${frames.map((f) => f.src)}`);
+  }
+});
+
+test("the road covers the same ground at any redraw pace", () => {
+  const run = (cadence, jitter = 0) => JSON.parse(execFileSync(process.execPath, ["--import", "./tools/test/register.mjs",
+    "./tools/test/cadence-run.mjs", String(cadence), String(jitter)], { cwd: MOD, env: { ...process.env, TZ: "UTC" }, encoding: "utf8" }));
+  const fast = run(400), slow = run(15000), odd = run(2000, 9000);
+  assert.deepEqual(slow, fast);
+  assert.deepEqual(odd, fast);
+});

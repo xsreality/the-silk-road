@@ -82,7 +82,7 @@ export function troubleOf(a, now) {
 
 export const stormAt = (trip) => (altOf(trip) > 2800 ? "snow" : "sand");
 
-// The map says so each time it draws, so the status bar knows when the map is open to say things itself.
+// The map's heartbeat, so the status bar knows when the map is open to say things itself.
 let mapDrawn = 0;
 export const mapDraws = (now) => { mapDrawn = now; };
 export const mapIsOpen = (now) => now - mapDrawn < 12000;
@@ -92,7 +92,9 @@ export const mapIsOpen = (now) => now - mapDrawn < 12000;
 // RECORD changes when journeys are kept in a new shape: an older record is set aside and every caravan starts again at home.
 const RECORD = 2;
 const road = { trips: {}, events: [], fog: {}, heralded: null, noted: [], stamp: 0, record: RECORD };
-let version = 0;
+// Fog and talk change all the time and are written at most this often; anything else at once.
+const ROUTINE_EVERY = 15000;
+let version = 0, urgent = 0;
 
 function open(keeper) {
   if (keeper.roadVersion != null) return;
@@ -103,14 +105,23 @@ function open(keeper) {
   } catch { /* a damaged record starts again */ }
 }
 
-function close(keeper, dirty, now) {
+function close(keeper, dirty, now, critical = true, force = false) {
   if (dirty) {
     version++;
     road.stamp = now;
+    if (critical) urgent = version;
   }
   if (keeper.roadVersion === version) return;
+  if (!force && keeper.roadVersion >= urgent && now - (keeper.roadWrote ?? 0) < ROUTINE_EVERY) return;
   keeper.roadVersion = version;
+  keeper.roadWrote = now;
   localStorage.setItem("road", JSON.stringify(road));
+}
+
+// Writes whatever this copy has not yet written, as it closes.
+export function flush(keeper, now) {
+  open(keeper);
+  close(keeper, false, now, false, true);
 }
 
 // The squares round the eight home cities are always known.
@@ -161,7 +172,7 @@ function paint(fog, route, a, b, now) {
 export function advance(keeper, list, now) {
   open(keeper);
   const { trips, fog, events } = road, alerts = [];
-  let dirty = false;
+  let dirty = false, painted = false;
   const note = (at, place, text, status) => {
     events.unshift({ at, place, text, status });
     events.length = Math.min(events.length, 8);
@@ -194,7 +205,7 @@ export function advance(keeper, list, now) {
     for (let guard = 0; guard < 200; guard++) {
       const r = routeOf(t.path), end = t.start + r.km, to = Math.min(total, end);
       if (to > k) {
-        if (paint(fog, r, k - t.start, to - t.start, now)) dirty = true;
+        if (paint(fog, r, k - t.start, to - t.start, now)) painted = true;
         if (t.km != null && t.km > 0) {
           for (const p of r.stops.slice(1, -1)) {
             const at = t.start + p.d * r.km, mark = LANDMARK_AT[p.id];
@@ -251,7 +262,7 @@ export function advance(keeper, list, now) {
         const text = stage === 2 ? `Vultures gather over ${name}` : `A ${storm} closes in on ${name}`;
         note(when, near, text, "blocked");
         entries.push({ at: when, text: stage === 2 ? "Vultures began to circle overhead" : `A ${storm} closed in`, kind: "blocked" });
-        if (stage === 3) alerts.push({ agent: a, name, near, storm, waited: now - start });
+        if (stage === 3) alerts.push({ id: `storm:${a.address}:${start}`, agent: a, name, near, storm, waited: now - start });
       }
       t.trouble = stage;
       dirty = true;
@@ -270,7 +281,7 @@ export function advance(keeper, list, now) {
     const live = new Set(list.map((a) => a.address));
     for (const k of Object.keys(trips)) if (!live.has(k)) { delete trips[k]; dirty = true; }
   }
-  close(keeper, dirty, now);
+  close(keeper, dirty || painted, now, dirty);
   return { trips, events, fog, alerts };
 }
 
@@ -297,9 +308,40 @@ export function noteOnce(keeper, id, now, place, text) {
   close(keeper, true, now);
 }
 
-// Lets another module change the shared record, for every copy at once. change(road) says whether it changed anything.
+// Lets another module change the shared record, for every copy at once. change(road) says whether it changed anything:
+// true, false, or "routine" for a change that can wait to be written.
 export function amend(keeper, now, change) {
   open(keeper);
-  close(keeper, change(road), now);
+  const changed = change(road);
+  close(keeper, !!changed, now, changed !== "routine");
   return road;
+}
+
+// Clears the map along stretches of road ridden: [path, km from, km to] for each. Only the last `reach` km are
+// painted: the fog closes over anything older before long anyway.
+export function chart(keeper, now, stretches, reach = 3 * KM_PER_HOUR) {
+  let left = reach;
+  amend(keeper, now, () => {
+    let hit = false;
+    for (const [path, a, b] of [...stretches].reverse()) {
+      if (left <= 0) break;
+      const from = Math.max(a, b - left);
+      left -= b - from;
+      if (b > from && paint(road.fog, routeOf(path), from, b, now)) hit = true;
+    }
+    return hit ? "routine" : false;
+  });
+}
+
+// Writes a line in the chronicle, once for each id.
+export function chronicleOnce(keeper, id, at, place, text, status) {
+  amend(keeper, at, (r) => {
+    r.noted ??= [];
+    if (r.noted.includes(id)) return false;
+    r.noted.unshift(id);
+    r.noted.length = Math.min(r.noted.length, 40);
+    r.events.unshift({ at, place, text, status });
+    r.events.length = Math.min(r.events.length, 8);
+    return true;
+  });
 }

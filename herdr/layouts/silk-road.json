@@ -193,6 +193,22 @@
           "label": "Still"
         }
       ]
+    },
+    "activity": {
+      "kind": "choice",
+      "label": "Map activity",
+      "description": "Calm keeps the band still while you work: only a caravan that needs you, and the one you chose, move. Lively animates the whole band all the time, and costs more.",
+      "default": "calm",
+      "choices": [
+        {
+          "value": "calm",
+          "label": "Calm"
+        },
+        {
+          "value": "lively",
+          "label": "Lively"
+        }
+      ]
     }
   },
   "children": [

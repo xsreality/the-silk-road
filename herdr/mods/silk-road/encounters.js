@@ -461,6 +461,10 @@ const ANSWERED = ["Your word! The wheel is mended!", "Thank you! Rolling again."
 
 // ---------- meetings ----------
 
+// Where meetings look for a caravan's trip: the road's own record, or what meetings() was given for the moment.
+let TRIP = null, TOGETHER = null;
+const tripIn = (road, address) => TRIP?.(address) ?? road.trips[address];
+
 function log(trip, at, text, kind) {
   trip.log ??= [];
   trip.log.push({ at, text, kind });
@@ -474,7 +478,7 @@ function chronicle(road, at, place, text, status) {
 
 // Two caravans pass: they greet each other in the local tongue and swap a load from the last towns they passed.
 function trade(road, a, b, now) {
-  const ta = road.trips[a.address], tb = road.trips[b.address];
+  const ta = tripIn(road, a.address), tb = tripIn(road, b.address);
   const place = stopAt(ta).near, h = hash(`${a.address}|${b.address}|${Math.floor(now / MIN)}`);
   const from = behind(ta).name, mine = pick(goodsOf(from), h);
   const wares = goodsOf(behind(tb).name).filter((g) => g !== mine), theirs = wares.length ? pick(wares, h >>> 4) : "salt";
@@ -490,7 +494,7 @@ function trade(road, a, b, now) {
 
 // A traveller of history meets a caravan: a word of their own, and the first time, a keepsake.
 function audience(road, a, visit, now) {
-  const t = road.trips[a.address], who = visit.who, keep = KEEPSAKES[who.key], place = stopAt(t).near;
+  const t = tripIn(road, a.address), who = visit.who, keep = KEEPSAKES[who.key], place = stopAt(t).near;
   const h = hash(`${visit.slot}:${a.address}`), quote = h % keep.quotes.length;
   t.keepsakes ??= {};
   const first = !t.keepsakes[who.key];
@@ -564,17 +568,25 @@ function orders(a, t, screen) {
 
 // Finds who has met whom since the last tick and writes it down once, whichever copy of the mod sees it first.
 // listen(address) gives the last lines on an agent's screen, or null. Returns the conversations still under way.
-export function meetings(keeper, list, now, listen = () => null) {
+// `tripOf(address)` gives a caravan's trip where it is not the road's own (a caravan riding with its expedition);
+// `together(a, b)` is true for two caravans of one company, which never trade with each other.
+export function meetings(keeper, list, now, listen = () => null, { tripOf = null, together = null } = {}) {
+  TRIP = tripOf;
+  TOGETHER = together;
+  try { return meet(keeper, list, now, listen); } finally { TRIP = TOGETHER = null; }
+}
+
+function meet(keeper, list, now, listen) {
   const visit = visitAt(now);
   return amend(keeper, now, (road) => {
     road.met ??= {};
     road.talks ??= [];
     road.guests ??= [];
-    let dirty = false;
+    let dirty = false, critical = false;
     const talking = (who) => road.talks.some((k) => now - k.at < k.lines.length * LINE && k.lines.some(([w]) => w === who));
     const talk = (lines) => { road.talks.unshift({ at: now, lines }); dirty = true; };
     for (const a of list) {
-      const t = road.trips[a.address];
+      const t = tripIn(road, a.address);
       if (!t) continue;
       if (a.status === "working" && a.since && a.since !== t.heard && now - a.since < 20 * SEC) {
         t.heard = a.since;
@@ -582,32 +594,32 @@ export function meetings(keeper, list, now, listen = () => null) {
       }
       if (t.was !== a.status) { t.was = a.status; dirty = true; }
     }
-    const out = list.filter((a) => road.trips[a.address] && !fresh(road.trips[a.address]));
+    const out = list.filter((a) => tripIn(road, a.address) && !fresh(tripIn(road, a.address)));
     for (let i = 0; i < out.length; i++) {
       for (let j = i + 1; j < out.length; j++) {
         const [a, b] = [out[i], out[j]].sort((x, y) => (x.address < y.address ? -1 : 1));
-        if (a.status !== "working" && b.status !== "working") continue;
-        if (!near(posOf(road.trips[a.address]), posOf(road.trips[b.address]), NEAR)) continue;
+        if ((a.status !== "working" && b.status !== "working") || TOGETHER?.(a, b)) continue;
+        if (!near(posOf(tripIn(road, a.address)), posOf(tripIn(road, b.address)), NEAR)) continue;
         const pair = `${a.address}|${b.address}`;
         if (now - (road.met[pair] ?? 0) < AGAIN) continue;
         road.met[pair] = now;
         trade(road, a, b, now);
-        dirty = true;
+        dirty = critical = true;
       }
     }
     if (visit && visit.t > 0.02 && visit.t < 0.98) {
       for (const a of out) {
         const id = `${visit.slot}:${a.address}`;
-        if (!near(posOf(road.trips[a.address]), along(visit.route, visit.d), NEAR * 1.4) || road.guests.includes(id)) continue;
+        if (!near(posOf(tripIn(road, a.address)), along(visit.route, visit.d), NEAR * 1.4) || road.guests.includes(id)) continue;
         road.guests.unshift(id);
         road.guests.length = Math.min(road.guests.length, 30);
         audience(road, a, visit, now);
-        dirty = true;
+        dirty = critical = true;
       }
     }
     // The people of the road, one at a time, never while the caravan is already talking.
     for (const a of out) {
-      const t = road.trips[a.address];
+      const t = tripIn(road, a.address);
       if (talking(a.address) || now - (t.chatted ?? 0) < CHAT) continue;
       let lines = null;
       if (a.status === "working") {
@@ -645,7 +657,7 @@ export function meetings(keeper, list, now, listen = () => null) {
     if (talks.length !== road.talks.length) { road.talks = talks; dirty = true; }
     for (const [pair, when] of Object.entries(road.met)) if (now - when > AGAIN) { delete road.met[pair]; dirty = true; }
     road.talks.length = Math.min(road.talks.length, 20);
-    return dirty;
+    return dirty && (critical || "routine");
   }).talks;
 }
 

@@ -1,0 +1,198 @@
+// The pages of the expeditions: who needs your word, the letters of the road, an expedition setting out, and the
+// Book of Roads with its passport. `view` is the copy of the map drawing them (main.js).
+import { div } from "gpui-kit";
+import { v_flex, h_flex } from "gpui-base";
+import { run } from "herdr";
+import { SERIF, GOLD, BRONZE, TEXT, DIM, PARCH, INK, HEAD, SEAL, QUILL, dot, panel, button } from "./palette.js";
+import { PLACE, routeOf } from "./routes.js";
+import { PLACES, KM_PER_HOUR } from "./scene.js";
+import { ITINERARIES, LETTERS, FACTS, SOURCES, CARGO, DEPARTURE } from "./itineraries.js";
+import { PACES } from "./ledger.js";
+import { tripOf } from "./expedition.js";
+import { duration, kms, stopAt, troubleOf } from "./journey.js";
+import { choose } from "./world.js";
+
+const RED = "#e8603f", WAIT = "#f08a70";
+const FINDABLE = PLACES.filter((p) => p.kind !== "edge").length;
+const PACE_NAMES = { express: "Express", traveller: "Traveller", expedition: "Expedition", pilgrimage: "Pilgrimage" };
+const name = (id) => PLACE[id]?.name ?? id;
+const small = (text, color = DIM) => div().font_family(SERIF).italic().text_size(11).text_color(color).child(text);
+
+export const expeditionOf = (book, space) => {
+  const id = book?.ledger?.spaces[space]?.expedition;
+  return id ? book.ledger.expeditions[id] : null;
+};
+export const departed = (e) => e.km > e.start || e.legs > 0;
+
+// Where an expedition is, in a few words: near a place, bound for another, and at what pace.
+export function whereabouts(book, e) {
+  const t = tripOf(e), here = stopAt(t), bound = name(e.path.at(-1)), pace = PACE_NAMES[book.ledger.settings.pace];
+  if (!departed(e)) return `At ${name(e.home)}, ready to set out · ${pace} pace`;
+  const chapter = e.itinerary ? ` · ${ITINERARIES[e.itinerary.id].title}` : "";
+  return `Near ${here.near}, bound for ${bound}${chapter} · ${pace} pace`;
+}
+
+// Agents waiting for you, oldest wait first: who, how long, where, and a button that goes to it.
+export function attention(view, list, now) {
+  const waiting = list.filter((a) => a.status === "blocked").sort((a, b) => (a.since ?? now) - (b.since ?? now));
+  if (!waiting.length) return null;
+  const rows = waiting.map((a) => {
+    const trip = view.trips[a.address], stage = troubleOf(a, now);
+    return h_flex().id(`wait-${a.address}`).items_center().gap(8).px(8).py(5).rounded(3).bg(stage >= 3 ? "#5a1c12" : "#3a1d16")
+      .border(1).border_color(RED)
+      .child(div().w(9).h(9).flex_none().rounded(99).bg(RED))
+      .child(v_flex().flex_1().min_w(0)
+        .child(div().truncate().font_family(SERIF).font_weight(700).text_size(13).text_color(TEXT).child(view.label(a)))
+        .child(div().truncate().font_family(SERIF).italic().text_size(11).text_color(WAIT)
+          .child(`waiting ${duration(now - (a.since ?? now))} · near ${trip ? stopAt(trip).near : "home"} · ${a.space_name ?? ""}`)))
+      .child(button(`wait-go-${a.address}`, "Go", () => run("agent.focus", { terminal: a.address })));
+  });
+  return panel("Needs your word", `${waiting.length} waiting`, v_flex().gap(5).p(8).children(rows));
+}
+
+// The seal on a letter: wax, not the red of an agent waiting.
+const seal = (unread) => div().w(16).h(16).flex_none().rounded(99).bg(unread ? SEAL : "#5a4a3a").border(1).border_color("#00000060")
+  .flex().items_center().justify_center().child(div().text_size(8).text_color("#f0d8a8").child("✉"));
+
+// The letters of the road, newest first. Reading or answering one never touches an agent.
+export function letters(view, now) {
+  const all = Object.values(view.book?.ledger?.letters ?? {}).sort((a, b) => b.at - a.at);
+  if (!all.length) return null;
+  const unread = all.filter((x) => !x.read).length;
+  const body = v_flex().gap(6).p(8).children(all.map((x) => {
+    const text = LETTERS[x.letter], open = view.reading === x.id;
+    const fork = text.fork && ITINERARIES.jade.forks[text.fork];
+    const row = h_flex().id(`letter-${x.id}`).items_center().gap(8).px(8).py(5).rounded(3).cursor_pointer().bg(open ? PARCH : "#2a2418")
+      .border(1).border_color(open ? GOLD : BRONZE).hover((el) => el.bg(open ? PARCH : "#3a3220"))
+      .on_click((_e, cx) => { view.reading = open ? null : x.id; if (!x.read) choose.letter(view, x.id, { read: true }); cx.notify(); })
+      .child(seal(!x.read))
+      .child(v_flex().flex_1().min_w(0)
+        .child(div().truncate().font_family(SERIF).font_weight(x.read ? 400 : 700).text_size(12.5).text_color(open ? INK : TEXT).child(text.title))
+        .child(small(`${name(x.place)} · ${x.read ? "read" : "unread"}`, open ? QUILL : DIM)));
+    if (!open) return row;
+    return v_flex().gap(0).child(row).child(v_flex().gap(6).px(10).py(8).rounded(3).bg(PARCH).border(1).border_color(BRONZE)
+      .child(div().font_family(SERIF).italic().text_size(12.5).line_height(1.4).text_color(INK).child(text.text))
+      .when(view.readMore === x.id, (el) => el.child(div().font_family(SERIF).text_size(12).line_height(1.4).text_color(INK).child(text.more)))
+      .when(!!fork, (el) => el.child(v_flex().gap(4)
+        .child(small(x.decided ? `At ${name(fork.at)} the caravan took the road ${fork.options[x.decided.choice].label.toLowerCase()}.`
+          : `At ${name(fork.at)}, which road? Unless you say, it takes the first.`, QUILL))
+        .children(Object.entries(fork.options).map(([key, o]) => {
+          const on = (x.decided?.choice ?? x.choice ?? fork.default) === key;
+          return div().id(`choose-${x.id}-${key}`).px(7).py(3).rounded(3).border(1).border_color(on ? INK : "#8a6a3288").bg(on ? "#d9c38e" : "#00000000")
+            .font_family(SERIF).text_size(12).text_color(INK).when(!x.decided, (el) => el.cursor_pointer().hover((h) => h.bg("#e2cf9a"))
+              .on_click((_e, cx) => { choose.letter(view, x.id, { choice: key }); cx.notify(); }))
+            .child(`${on ? "◆ " : "◇ "}${o.label}`);
+        }))))
+      .child(h_flex().gap(6)
+        .child(div().id(`more-${x.id}`).px(7).py(2).rounded(3).border(1).border_color(INK).cursor_pointer().font_family(SERIF).font_weight(700)
+          .text_size(11.5).text_color(INK).on_click((_e, cx) => { view.readMore = view.readMore === x.id ? null : x.id; cx.notify(); })
+          .child(view.readMore === x.id ? "Less" : "Read the story"))
+        .child(div().id(`trace-${x.id}`).px(7).py(2).rounded(3).border(1).border_color(INK).cursor_pointer().font_family(SERIF).font_weight(700)
+          .text_size(11.5).text_color(INK).on_click((_e, cx) => { view.trace(x.expedition, cx); })
+          .child("Trace the route"))
+        .child(div().id(`later-${x.id}`).px(7).py(2).cursor_pointer().font_family(SERIF).italic().text_size(11.5).text_color(QUILL)
+          .on_click((_e, cx) => { view.reading = null; cx.notify(); }).child("Later"))));
+  }));
+  return panel("Letters", unread ? `${unread} unread` : "all read", body, view.fold("Letters"));
+}
+
+// A new expedition, before it sets out: where it is bound, how far and for how long, and what it carries.
+export function departure(view, e) {
+  const pace = view.book.ledger.settings.pace, chapter = e.itinerary && ITINERARIES[e.itinerary.id];
+  const r = routeOf(e.path), hours = (r.km / 11285.9) * PACES[pace];
+  const goods = e.goods ?? DEPARTURE.default;
+  return v_flex().gap(5).mt(2).p(7).rounded(3).bg("#2a2418").border(1).border_color(GOLD)
+    .child(div().font_family(SERIF).font_weight(700).text_size(12.5).text_color(GOLD)
+      .child(chapter ? `${chapter.title}: ${name(e.home)} to ${name(e.path.at(-1))}` : `Out from ${name(e.home)}, wherever the roads lead`))
+    .child(small(chapter ? chapter.blurb : "Out to another home city and back, by a different road."))
+    .child(small(`${kms(r.km)} · about ${hours < 1 ? `${Math.round(hours * 60)} minutes` : `${hours.toFixed(1)} hours`} of work at ${PACE_NAMES[pace]} pace`))
+    .child(small(DEPARTURE.question, TEXT))
+    .child(h_flex().flex_wrap().gap(4).children(Object.entries(DEPARTURE.options).map(([key, label]) =>
+      div().id(`goods-${e.id}-${key}`).px(6).py(1).rounded(3).cursor_pointer().border(1).border_color(goods === key ? GOLD : BRONZE)
+        .bg(goods === key ? "#4a3d1c" : HEAD).font_family(SERIF).text_size(11.5).text_color(goods === key ? GOLD : TEXT)
+        .on_click((_e, cx) => { choose.departure(view, e.id, { cargo: key }); cx.notify(); }).child(label))))
+    .child(h_flex().gap(6)
+      .child(div().id(`trace-${e.id}`).cursor_pointer().font_family(SERIF).italic().text_size(11).text_color(GOLD)
+        .on_click((_e, cx) => view.trace(e.id, cx)).child("Trace the route"))
+      .child(div().id(`wander-${e.id}`).cursor_pointer().font_family(SERIF).italic().text_size(11).text_color(DIM)
+        .on_click((_e, cx) => { choose.departure(view, e.id, { itinerary: chapter ? "wander" : "jade" }); cx.notify(); })
+        .child(chapter ? "Wander instead" : "Take the Jade Road")));
+}
+
+// The Book of Roads, as a sheet over the map: the passport of places found, chapters, goods, facts and settings.
+export function bookSheet(view, now, mapH) {
+  const l = view.book?.ledger;
+  const sheet = v_flex().id("book").absolute().left(10).top(10).w(360).h(mapH - 20).rounded(4).border(2).border_color(BRONZE).bg(PARCH)
+    .shadow_lg().overflow_hidden()
+    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+    .on_scroll_wheel((_e, cx) => cx.stop_propagation());
+  const head = h_flex().flex_none().items_center().gap(8).px(12).py(8).border_b(1).border_color("#8a6a3288")
+    .child(v_flex().flex_1().min_w(0)
+      .child(div().font_family(SERIF).italic().text_size(11).text_color(QUILL).child("The Book of Roads"))
+      .child(div().font_family(SERIF).font_weight(700).text_size(17).text_color(INK).child("Passport")))
+    .child(div().id("book-close").w(24).h(24).flex().items_center().justify_center().rounded(3).border(1).border_color(BRONZE).cursor_pointer()
+      .font_family(SERIF).font_weight(700).text_size(15).text_color(INK).hover((el) => el.bg("#d9c38e"))
+      .on_click((_e, cx) => view.toggleBook(cx)).child("×"));
+  if (!l) {
+    return sheet.child(head).child(div().p(12).font_family(SERIF).italic().text_size(12.5).text_color(QUILL)
+      .child(view.book?.note ?? "The book is not open yet."));
+  }
+  const heading = (text) => div().mt(8).font_family(SERIF).font_weight(700).text_size(10.5).text_color(QUILL).child(text.toUpperCase());
+  const line = (text, color = INK) => div().font_family(SERIF).text_size(12.5).line_height(1.35).text_color(color).child(text);
+  const found = Object.entries(l.discoveries).sort((a, b) => (b[1].first ?? 0) - (a[1].first ?? 0));
+  const stamps = l.journal.filter((j) => j.kind === "stamp");
+  const pick = (id, label, on, onClick) => div().id(id).px(7).py(2).rounded(3).cursor_pointer().border(1).border_color(on ? INK : "#8a6a3288")
+    .bg(on ? "#d9c38e" : "#00000000").font_family(SERIF).text_size(11.5).text_color(INK).on_click(onClick).child(label);
+  const day = (at) => (at ? new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "before the passport");
+  const expeditions = Object.values(l.spaces).map((s) => [s, l.expeditions[s.expedition]]).filter(([, e]) => e);
+  const body = v_flex().gap(4).px(12).py(10)
+    .child(h_flex().gap(10)
+      .child(v_flex().child(div().font_family(SERIF).font_weight(700).text_size(20).text_color(INK).child(String(found.length)))
+        .child(small(`of ${FINDABLE} places found`, QUILL)))
+      .child(v_flex().child(div().font_family(SERIF).font_weight(700).text_size(20).text_color(INK).child(String(stamps.length)))
+        .child(small("stamps", QUILL)))
+      .child(v_flex().child(div().font_family(SERIF).font_weight(700).text_size(20).text_color(INK)
+        .child(String(expeditions.reduce((n, [, e]) => n + (e.chapters?.length ?? 0), 0))))
+        .child(small("chapters finished", QUILL))))
+    .when(!!view.book.note, (el) => el.child(div().mt(6).p(6).rounded(3).bg("#e9c9a0").font_family(SERIF).text_size(11.5).text_color(INK).child(view.book.note)))
+    .child(heading("Expeditions"))
+    .children(expeditions.length ? expeditions.map(([s, e]) => v_flex().gap(1)
+      .child(line(`${s.name} · ${kms(e.km)} ridden · ${duration(e.worked)} of work`))
+      .child(small(whereabouts(view.book, e), QUILL))
+      .when(!e.itinerary && departed(e), (el) => el.child(div().id(`next-jade-${e.id}`).cursor_pointer().font_family(SERIF).italic().text_size(11)
+        .text_color(e.next ? QUILL : "#7a4a08").on_click((_e, cx) => { choose.next(view, e.id, "jade"); cx.notify(); })
+        .child(e.next ? "The Jade Road begins at the next turn" : "Take the Jade Road at the next turn")))
+      .children(s.archived.map((id) => l.expeditions[id]).filter(Boolean).map((old) => h_flex().gap(6).items_center()
+        .child(small(`Also kept: ${kms(old.km)} ridden from ${name(old.home)}`, QUILL))
+        .child(div().id(`continue-${old.id}`).cursor_pointer().font_family(SERIF).italic().text_size(11).text_color("#7a4a08")
+          .on_click((_e, cx) => { choose.continueWith(view, s.id, old.id); cx.notify(); }).child("Continue this one")))))
+      : [small("No expedition yet: one sets out when an agent of a space reports its status.", QUILL)])
+    .child(heading("Stamps"))
+    .children(stamps.length ? stamps.map((j) => line(`◈ ${name(j.place)} · ${day(j.at)}`)) : [small("None yet. The first is at Khotan.", QUILL)])
+    .child(heading("Goods"))
+    .children(Object.values(l.cargo).length ? Object.values(l.cargo).map((c) => v_flex()
+      .child(line(`${CARGO[c.item]?.name ?? c.item}, from ${name(c.origin)}`))
+      .child(small(CARGO[c.item]?.text ?? "", QUILL))) : [small("Nothing loaded yet.", QUILL)])
+    .child(heading("Learned on the road"))
+    .children(Object.keys(l.learned ?? {}).length ? Object.keys(l.learned).map((id) => v_flex()
+      .child(line(FACTS[id].text))
+      .child(small(`${FACTS[id].kind === "history" ? "History" : FACTS[id].kind} · ${FACTS[id].sources.map((k) => `${SOURCES[k].where}: ${SOURCES[k].title}`).join("; ")}`, QUILL)))
+      : [small("Facts are learned at the places of a chapter.", QUILL)])
+    .child(heading(`Places found · ${found.length}`))
+    .child(div().font_family(SERIF).text_size(12).line_height(1.4).text_color(INK)
+      .child(found.length ? found.map(([id, d]) => `${name(id)}${d.count > 1 ? ` ×${d.count}` : ""}`).join(" · ") : "None yet."))
+    .child(heading("Pace"))
+    .child(small("Working hours to ride from Chang'an to Constantinople. A change keeps every caravan where it is.", QUILL))
+    .child(h_flex().flex_wrap().gap(4).children(Object.keys(PACES).map((p) =>
+      pick(`pace-${p}`, `${PACE_NAMES[p]} · ${PACES[p]}h`, l.settings.pace === p, (_e, cx) => { choose.pace(view, p); cx.notify(); }))))
+    .child(heading("Journeys"))
+    .child(small("Expeditions: each space rides as one company. Classic: every agent rides its own road.", QUILL))
+    .child(h_flex().gap(4)
+      .child(pick("style-expedition", "Expeditions", l.settings.style === "expedition", (_e, cx) => { choose.style(view, "expedition"); cx.notify(); }))
+      .child(pick("style-classic", "Classic", l.settings.style === "classic", (_e, cx) => { choose.style(view, "classic"); cx.notify(); })));
+  return sheet.child(head).child(div().id("book-body").flex_1().min_h(0).overflow_y_scrollbar().child(body));
+}
+
+export const foundCount = (book) => Object.keys(book?.ledger?.discoveries ?? {}).length;
+export const unreadCount = (book) => Object.values(book?.ledger?.letters ?? {}).filter((x) => !x.read).length;
+export { FINDABLE };
