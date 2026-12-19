@@ -1,0 +1,971 @@
+{
+ "luoyang": {
+  "lat": 34.6197,
+  "lon": 112.4539,
+  "source": "Wikipedia: Luoyang",
+  "about": "City in Henan, China"
+ },
+ "changan": {
+  "lat": 34.3083,
+  "lon": 108.8583,
+  "source": "Wikipedia: Chang'an",
+  "about": "Ancient capital of China"
+ },
+ "tianshui": {
+  "lat": 34.5815,
+  "lon": 105.7248,
+  "source": "Wikipedia: Tianshui",
+  "about": "Prefecture-level city in Gansu, China"
+ },
+ "lanzhou": {
+  "lat": 36.0606,
+  "lon": 103.8268,
+  "source": "Wikipedia: Lanzhou",
+  "about": "Capital of Gansu, China"
+ },
+ "wuwei": {
+  "lat": 37.929,
+  "lon": 102.638,
+  "source": "Wikipedia: Wuwei, Gansu",
+  "about": "Prefecture-level city in Gansu, People's Republic of China"
+ },
+ "zhangye": {
+  "lat": 38.9248,
+  "lon": 100.4499,
+  "source": "Wikipedia: Zhangye",
+  "about": "Prefecture-level city in Gansu, People's Republic of China"
+ },
+ "jiuquan": {
+  "lat": 39.7334,
+  "lon": 98.4943,
+  "source": "Wikipedia: Jiuquan",
+  "about": "Prefecture-level city in Gansu, People's Republic of China"
+ },
+ "jiayuguan": {
+  "lat": 39.8014,
+  "lon": 98.2158,
+  "source": "Wikipedia: Jiayu Pass",
+  "about": "Frontier fortress in the Great Wall of China"
+ },
+ "dunhuang": {
+  "lat": 40.1411,
+  "lon": 94.6639,
+  "source": "Wikipedia: Dunhuang",
+  "about": "County-level city in Gansu, China"
+ },
+ "yumen": {
+  "lat": 40.3535,
+  "lon": 93.864,
+  "source": "Wikipedia: Yumen Pass",
+  "about": "Pass of the Great Wall in China"
+ },
+ "yangguan": {
+  "lat": 39.9273,
+  "lon": 94.059,
+  "source": "Wikipedia: Yang Pass",
+  "about": "Mountain pass in Gansu, China"
+ },
+ "xining": {
+  "lat": 36.6224,
+  "lon": 101.7804,
+  "source": "Wikipedia: Xining",
+  "about": "Capital and largest city of Qinghai, China"
+ },
+ "riyue": {
+  "lat": 36.5639,
+  "lon": 100.9931,
+  "source": "Wikipedia: Riyue Mountain",
+  "about": "Mountain in Qinghai, China"
+ },
+ "qinghai": {
+  "lat": 36.62,
+  "lon": 100.45,
+  "source": "places.py"
+ },
+ "dulan": {
+  "lat": 36.3,
+  "lon": 98.0833,
+  "source": "Wikipedia: Dulan County",
+  "about": "County in Qinghai, China"
+ },
+ "gyaring": {
+  "lat": 34.95,
+  "lon": 97.55,
+  "source": "places.py"
+ },
+ "yushu": {
+  "lat": 33.003,
+  "lon": 97.01,
+  "source": "Wikipedia: Gyêgu",
+  "about": "Town in Qinghai, China"
+ },
+ "nagqu": {
+  "lat": 31.476,
+  "lon": 92.051,
+  "source": "Wikipedia: Nagqu",
+  "about": "Prefecture-level city in Tibet, China"
+ },
+ "damxung": {
+  "lat": 30.473,
+  "lon": 91.101,
+  "source": "Wikipedia: Damxung County",
+  "about": "County in Tibet, China"
+ },
+ "hami": {
+  "lat": 42.8193,
+  "lon": 93.5151,
+  "source": "Wikipedia: Hami",
+  "about": "Prefecture-level city in Xinjiang, China"
+ },
+ "turpan": {
+  "lat": 42.8528,
+  "lon": 89.5292,
+  "source": "Wikipedia: Gaochang",
+  "about": "Site of historical ruins in Xinjiang"
+ },
+ "karashahr": {
+  "lat": 42.0586,
+  "lon": 86.5683,
+  "source": "Wikipedia: Karasahr",
+  "about": "Town in Xinjiang, China"
+ },
+ "korla": {
+  "lat": 41.7259,
+  "lon": 86.1746,
+  "source": "Wikipedia: Korla",
+  "about": "County-level city in Xinjiang, China"
+ },
+ "kucha": {
+  "lat": 41.7156,
+  "lon": 82.9322,
+  "source": "Wikipedia: Kucha",
+  "about": "Ancient Buddhist kingdom on the northern edge of the Taklamakan Desert"
+ },
+ "aksu": {
+  "lat": 41.185,
+  "lon": 80.2904,
+  "source": "Wikipedia: Aksu City",
+  "about": "County-level city in Xinjiang, China"
+ },
+ "kashgar": {
+  "lat": 39.4681,
+  "lon": 75.9938,
+  "source": "Wikipedia: Kashgar",
+  "about": "County-level city in Xinjiang, China"
+ },
+ "loulan": {
+  "lat": 40.5276,
+  "lon": 89.8406,
+  "source": "Wikipedia: Loulan",
+  "about": "Ancient kingdom in Xinjiang, China"
+ },
+ "miran": {
+  "lat": 39.2342,
+  "lon": 88.9394,
+  "source": "Wikipedia: Miran (Xinjiang)",
+  "about": "Ancient city in Xinjiang"
+ },
+ "charklik": {
+  "lat": 39.0181,
+  "lon": 88.1681,
+  "source": "Wikipedia: Ruoqiang Town",
+  "about": "Town in Xinjiang, China"
+ },
+ "cherchen": {
+  "lat": 38.1344,
+  "lon": 85.5303,
+  "source": "Wikipedia: Qiemo Town",
+  "about": "County-level town in Xinjiang, China"
+ },
+ "niya": {
+  "lat": 38.0214,
+  "lon": 82.7376,
+  "source": "Wikipedia: Niya ruins",
+  "about": "Archeological site in Tarim Basin, Xinjiang"
+ },
+ "keriya": {
+  "lat": 36.85,
+  "lon": 81.6667,
+  "source": "Wikipedia: Keriya Town",
+  "about": "County-level city in Xinjiang, People's Republic of China"
+ },
+ "khotan": {
+  "lat": 37.1167,
+  "lon": 79.9167,
+  "source": "Wikipedia: Hotan",
+  "about": "County-level city in Xinjiang, China"
+ },
+ "yarkand": {
+  "lat": 38.3909,
+  "lon": 77.2232,
+  "source": "Wikipedia: Yarkant County",
+  "about": "County in Xinjiang, China"
+ },
+ "bedel": {
+  "lat": 41.4083,
+  "lon": 78.4083,
+  "source": "Wikipedia: Bedel Pass",
+  "about": "Mountain pass between Kyrgyzstan and China"
+ },
+ "karakol": {
+  "lat": 42.4903,
+  "lon": 78.3917,
+  "source": "Wikipedia: Karakol",
+  "about": "City in Issyk-Kul Region, Kyrgyzstan"
+ },
+ "suyab": {
+  "lat": 42.8052,
+  "lon": 75.1999,
+  "source": "Wikipedia: Suyab",
+  "about": "5th–11th-century Silk Road city in modern Kyrgyzstan"
+ },
+ "taraz": {
+  "lat": 42.9,
+  "lon": 71.3667,
+  "source": "Wikipedia: Taraz",
+  "about": "City in Jambyl Region, Kazakhstan"
+ },
+ "isfijab": {
+  "lat": 42.3,
+  "lon": 69.7667,
+  "source": "Wikipedia: Sayram (city)",
+  "about": "Rural locality in Shymkent, Kazakhstan"
+ },
+ "tashkent": {
+  "lat": 41.3111,
+  "lon": 69.2797,
+  "source": "Wikipedia: Tashkent",
+  "about": "Capital and largest city of Uzbekistan"
+ },
+ "torugart": {
+  "lat": 40.5833,
+  "lon": 75.4167,
+  "source": "Wikipedia: Torugart Pass",
+  "about": "Pass in the Tian Shan mountain range"
+ },
+ "tashrabat": {
+  "lat": 40.8231,
+  "lon": 75.2888,
+  "source": "Wikipedia: Tash Rabat",
+  "about": "15th-century caravanserai in Kyrgyzstan"
+ },
+ "naryn": {
+  "lat": 41.4333,
+  "lon": 76,
+  "source": "Wikipedia: Naryn",
+  "about": "City in Naryn Region, Kyrgyzstan"
+ },
+ "irkeshtam": {
+  "lat": 39.68,
+  "lon": 73.91,
+  "source": "Wikipedia: Irkeshtam",
+  "about": "Mountain pass in China and Kyrgyzstan"
+ },
+ "osh": {
+  "lat": 40.53,
+  "lon": 72.8,
+  "source": "Wikipedia: Osh",
+  "about": "City in southern Kyrgyzstan"
+ },
+ "andijan": {
+  "lat": 40.7833,
+  "lon": 72.3339,
+  "source": "Wikipedia: Andijan",
+  "about": "City in Andijan Region, Uzbekistan"
+ },
+ "khujand": {
+  "lat": 40.2794,
+  "lon": 69.6319,
+  "source": "Wikipedia: Khujand",
+  "about": "City in northwestern Tajikistan"
+ },
+ "tashkurgan": {
+  "lat": 37.7728,
+  "lon": 75.2244,
+  "source": "Wikipedia: Tashkurgan",
+  "about": "Town in Xinjiang, China"
+ },
+ "khunjerab": {
+  "lat": 36.85,
+  "lon": 75.4283,
+  "source": "Wikipedia: Khunjerab Pass",
+  "about": "Mountain pass in Pakistan and China"
+ },
+ "hunza": {
+  "lat": 36.333,
+  "lon": 74.666,
+  "source": "Wikipedia: Karimabad, Gilgit-Baltistan",
+  "about": "Town in Gilgit-Baltistan, Pakistan"
+ },
+ "gilgit": {
+  "lat": 35.9208,
+  "lon": 74.3083,
+  "source": "Wikipedia: Gilgit",
+  "about": "Capital city of Pakistan-administered Gilgit-Baltistan"
+ },
+ "wakhjir": {
+  "lat": 37.0872,
+  "lon": 74.4842,
+  "source": "Wikipedia: Wakhjir Pass",
+  "about": "Mountain pass in Afghanistan and China"
+ },
+ "ishkashim": {
+  "lat": 36.7092,
+  "lon": 71.5739,
+  "source": "Wikipedia: Ishkashim, Afghanistan",
+  "about": "Place in Badakhshan, Afghanistan"
+ },
+ "faizabad": {
+  "lat": 37.1175,
+  "lon": 70.5797,
+  "source": "Wikipedia: Fayzabad, Badakhshan",
+  "about": "Provincial capital in Badakhshan, Afghanistan"
+ },
+ "kunduz": {
+  "lat": 36.7286,
+  "lon": 68.8681,
+  "source": "Wikipedia: Kunduz",
+  "about": "City in Kunduz Province, Afghanistan"
+ },
+ "balkh": {
+  "lat": 36.7581,
+  "lon": 66.8981,
+  "source": "Wikipedia: Balkh",
+  "about": "Town in northern Afghanistan"
+ },
+ "termez": {
+  "lat": 37.2167,
+  "lon": 67.2833,
+  "source": "Wikipedia: Termez",
+  "about": "Ancient city in Uzbekistan"
+ },
+ "bamiyan": {
+  "lat": 34.825,
+  "lon": 67.8333,
+  "source": "Wikipedia: Bamyan",
+  "about": "City in Bamyan Province, Afghanistan"
+ },
+ "kabul": {
+  "lat": 34.5253,
+  "lon": 69.1783,
+  "source": "Wikipedia: Kabul",
+  "about": "Capital and the largest city of Afghanistan"
+ },
+ "khyber": {
+  "lat": 34.0757,
+  "lon": 71.2039,
+  "source": "Wikipedia: Khyber Pass",
+  "about": "Mountain pass in Khyber Pakhtunkhwa, Pakistan"
+ },
+ "peshawar": {
+  "lat": 34.0144,
+  "lon": 71.5675,
+  "source": "Wikipedia: Peshawar",
+  "about": "Capital of Khyber Pakhtunkhwa, Pakistan"
+ },
+ "taxila": {
+  "lat": 33.7458,
+  "lon": 72.7875,
+  "source": "Wikipedia: Taxila",
+  "about": "City in Punjab, Pakistan"
+ },
+ "herat": {
+  "lat": 34.3419,
+  "lon": 62.2031,
+  "source": "Wikipedia: Herat",
+  "about": "City in Herat Province, Afghanistan"
+ },
+ "kandahar": {
+  "lat": 31.62,
+  "lon": 65.7158,
+  "source": "Wikipedia: Kandahar",
+  "about": "City in Kandahar Province, Afghanistan"
+ },
+ "ghazni": {
+  "lat": 33.5492,
+  "lon": 68.4233,
+  "source": "Wikipedia: Ghazni",
+  "about": "City in Ghazni Province, Afghanistan"
+ },
+ "multan": {
+  "lat": 30.2,
+  "lon": 71.4667,
+  "source": "Wikipedia: Multan",
+  "about": "City in Punjab, Pakistan"
+ },
+ "samarkand": {
+  "lat": 39.6547,
+  "lon": 66.9758,
+  "source": "Wikipedia: Samarkand",
+  "about": "City in southeastern Uzbekistan"
+ },
+ "bukhara": {
+  "lat": 39.7667,
+  "lon": 64.4231,
+  "source": "Wikipedia: Bukhara",
+  "about": "City in southeastern Uzbekistan"
+ },
+ "merv": {
+  "lat": 37.6628,
+  "lon": 62.1925,
+  "source": "Wikipedia: Merv",
+  "about": "Ancient major city in Central Asia"
+ },
+ "tus": {
+  "lat": 36.4792,
+  "lon": 59.5097,
+  "source": "Wikipedia: Tus, Iran",
+  "about": "Ancient city in Iran"
+ },
+ "nishapur": {
+  "lat": 36.2061,
+  "lon": 58.7933,
+  "source": "Wikipedia: Nishapur",
+  "about": "City in Razavi Khorasan Province, Iran"
+ },
+ "rayy": {
+  "lat": 35.5975,
+  "lon": 51.4344,
+  "source": "Wikipedia: Ray, Iran",
+  "about": "Neighborhood in Tehran province, Iran"
+ },
+ "sultaniyeh": {
+  "lat": 36.4342,
+  "lon": 48.7944,
+  "source": "Wikipedia: Soltaniyeh",
+  "about": "City in Zanjan province, Iran"
+ },
+ "tabriz": {
+  "lat": 38.0667,
+  "lon": 46.3,
+  "source": "Wikipedia: Tabriz",
+  "about": "City in East Azerbaijan, Iran"
+ },
+ "maragheh": {
+  "lat": 37.3894,
+  "lon": 46.2378,
+  "source": "Wikipedia: Maragheh",
+  "about": "City in East Azerbaijan province, Iran"
+ },
+ "hamadan": {
+  "lat": 34.7983,
+  "lon": 48.5147,
+  "source": "Wikipedia: Hamadan",
+  "about": "City in Hamadan province, Iran"
+ },
+ "bisotun": {
+  "lat": 34.3906,
+  "lon": 47.4358,
+  "source": "Wikipedia: Behistun inscription",
+  "about": "Ancient multilingual stone inscription in Iran"
+ },
+ "kermanshah": {
+  "lat": 34.3369,
+  "lon": 47.0911,
+  "source": "Wikipedia: Kermanshah",
+  "about": "City in Kermanshah province, Iran"
+ },
+ "baghdad": {
+  "lat": 33.3153,
+  "lon": 44.3661,
+  "source": "Wikipedia: Baghdad",
+  "about": "Capital of Iraq"
+ },
+ "ctesiphon": {
+  "lat": 33.0936,
+  "lon": 44.5806,
+  "source": "Wikipedia: Ctesiphon",
+  "about": "Ancient city in present-day Iraq"
+ },
+ "babylon": {
+  "lat": 32.5425,
+  "lon": 44.4211,
+  "source": "Wikipedia: Babylon",
+  "about": "Ancient Mesopotamian city in Iraq"
+ },
+ "susa": {
+  "lat": 32.1906,
+  "lon": 48.2578,
+  "source": "Wikipedia: Susa",
+  "about": "Ancient city in Iran"
+ },
+ "basra": {
+  "lat": 30.515,
+  "lon": 47.81,
+  "source": "Wikipedia: Basra",
+  "about": "Port city in southern Iraq"
+ },
+ "isfahan": {
+  "lat": 32.6653,
+  "lon": 51.6703,
+  "source": "Wikipedia: Isfahan",
+  "about": "City in Isfahan province, Iran"
+ },
+ "yazd": {
+  "lat": 31.8822,
+  "lon": 54.3397,
+  "source": "Wikipedia: Yazd",
+  "about": "City in Yazd province, Iran"
+ },
+ "kerman": {
+  "lat": 30.2625,
+  "lon": 57.0575,
+  "source": "Wikipedia: Kerman",
+  "about": "City in Kerman province, Iran"
+ },
+ "persepolis": {
+  "lat": 29.935,
+  "lon": 52.89,
+  "source": "Wikipedia: Persepolis",
+  "about": "Ceremonial capital of the Achaemenid Empire"
+ },
+ "shiraz": {
+  "lat": 29.61,
+  "lon": 52.5425,
+  "source": "Wikipedia: Shiraz",
+  "about": "City in Fars province, Iran"
+ },
+ "siraf": {
+  "lat": 27.665,
+  "lon": 52.3467,
+  "source": "Wikipedia: Bandar Siraf",
+  "about": "City in Bushehr province, Iran"
+ },
+ "hormuz": {
+  "lat": 27.0675,
+  "lon": 56.46,
+  "source": "Wikipedia: Hormuz Island",
+  "about": "Iranian island in the Persian Gulf"
+ },
+ "erzurum": {
+  "lat": 39.9086,
+  "lon": 41.2769,
+  "source": "Wikipedia: Erzurum",
+  "about": "Metropolitan municipality in Erzurum Province, Turkey"
+ },
+ "trebizond": {
+  "lat": 41.005,
+  "lon": 39.7225,
+  "source": "Wikipedia: Trabzon",
+  "about": "City in Turkey"
+ },
+ "raqqa": {
+  "lat": 35.95,
+  "lon": 39.01,
+  "source": "Wikipedia: Raqqa",
+  "about": "City in Syria"
+ },
+ "dura": {
+  "lat": 34.747,
+  "lon": 40.73,
+  "source": "Wikipedia: Dura-Europos",
+  "about": "Ancient Syrian city"
+ },
+ "palmyra": {
+  "lat": 34.5514,
+  "lon": 38.2681,
+  "source": "Wikipedia: Palmyra",
+  "about": "Ancient city in central Syria"
+ },
+ "aleppo": {
+  "lat": 36.2,
+  "lon": 37.16,
+  "source": "Wikipedia: Aleppo",
+  "about": "City in Aleppo Governorate, Syria"
+ },
+ "antioch": {
+  "lat": 36.2047,
+  "lon": 36.1817,
+  "source": "Wikipedia: Antioch",
+  "about": "Hellenistic city, modern Antakya, Turkey"
+ },
+ "damascus": {
+  "lat": 33.5131,
+  "lon": 36.3094,
+  "source": "Wikipedia: Damascus",
+  "about": "Capital city of Syria"
+ },
+ "tyre": {
+  "lat": 33.2708,
+  "lon": 35.1961,
+  "source": "Wikipedia: Tyre, Lebanon",
+  "about": "City in Lebanon"
+ },
+ "acre": {
+  "lat": 32.9278,
+  "lon": 35.0817,
+  "source": "Wikipedia: Acre, Israel",
+  "about": "City in Israel"
+ },
+ "petra": {
+  "lat": 30.3286,
+  "lon": 35.4419,
+  "source": "Wikipedia: Petra",
+  "about": "Ancient rock-cut historical city in Jordan"
+ },
+ "gaza": {
+  "lat": 31.5075,
+  "lon": 34.4597,
+  "source": "Wikipedia: Gaza City",
+  "about": "City in Palestine"
+ },
+ "pelusium": {
+  "lat": 31.0417,
+  "lon": 32.545,
+  "source": "Wikipedia: Pelusium",
+  "about": "Ancient city in Egypt"
+ },
+ "alexandria": {
+  "lat": 31.1975,
+  "lon": 29.8925,
+  "source": "Wikipedia: Alexandria",
+  "about": "City in Egypt"
+ },
+ "tarsus": {
+  "lat": 36.9165,
+  "lon": 34.8951,
+  "source": "Wikipedia: Tarsus, Mersin",
+  "about": "City in Turkey"
+ },
+ "ayas": {
+  "lat": 36.7678,
+  "lon": 35.7922,
+  "source": "Wikipedia: Yumurtalık",
+  "about": "District and municipality in Adana, Turkey"
+ },
+ "cilicia": {
+  "lat": 37.2853,
+  "lon": 34.7861,
+  "source": "Wikipedia: Cilician Gates",
+  "about": "Pass through the Taurus Mountains"
+ },
+ "sultanhan": {
+  "lat": 38.2478,
+  "lon": 33.5466,
+  "source": "Wikipedia: Sultan Han",
+  "about": "Caravanserai in Turkey"
+ },
+ "cappadocia": {
+  "lat": 38.6431,
+  "lon": 34.8289,
+  "source": "Wikipedia: Göreme",
+  "about": "Municipality in Nevşehir, Turkey"
+ },
+ "konya": {
+  "lat": 37.8744,
+  "lon": 32.4931,
+  "source": "Wikipedia: Konya",
+  "about": "Metropolitan municipality in Central Anatolia, Turkey"
+ },
+ "nicaea": {
+  "lat": 40.4292,
+  "lon": 29.7211,
+  "source": "Wikipedia: İznik",
+  "about": "District and municipality in Bursa, Turkey"
+ },
+ "constantinople": {
+  "lat": 41.0083,
+  "lon": 28.98,
+  "source": "Wikipedia: Hagia Sophia",
+  "about": "Mosque and former church in Istanbul, Turkey"
+ },
+ "hanzhong": {
+  "lat": 33.0664,
+  "lon": 107.0232,
+  "source": "Wikipedia: Hanzhong",
+  "about": "Prefecture-level city in Shaanxi, People's Republic of China"
+ },
+ "guangyuan": {
+  "lat": 32.436,
+  "lon": 105.844,
+  "source": "Wikipedia: Guangyuan",
+  "about": "Prefecture-level city in Sichuan, China"
+ },
+ "jianmen": {
+  "lat": 32.215,
+  "lon": 105.5633,
+  "source": "Wikipedia: Jianmen Pass",
+  "about": "Mountain pass in Sichuan, China"
+ },
+ "mianyang": {
+  "lat": 31.468,
+  "lon": 104.679,
+  "source": "Wikipedia: Mianyang",
+  "about": "Prefecture-level city in Sichuan, People's Republic of China"
+ },
+ "chengdu": {
+  "lat": 30.66,
+  "lon": 104.0633,
+  "source": "Wikipedia: Chengdu",
+  "about": "Capital of Sichuan, China"
+ },
+ "dujiangyan": {
+  "lat": 31.0017,
+  "lon": 103.6053,
+  "source": "Wikipedia: Dujiangyan",
+  "about": "Ancient irrigation system in Sichuan, China"
+ },
+ "leshan": {
+  "lat": 29.547,
+  "lon": 103.7692,
+  "source": "Wikipedia: Leshan Giant Buddha",
+  "about": "Monumental sculpture"
+ },
+ "yaan": {
+  "lat": 30.01,
+  "lon": 103.0415,
+  "source": "Wikipedia: Ya'an",
+  "about": "Prefecture-level city in Sichuan, People's Republic of China"
+ },
+ "luding": {
+  "lat": 29.9145,
+  "lon": 102.2299,
+  "source": "Wikipedia: Luding Bridge",
+  "about": "Bridge in Luding County, Sichuan, China"
+ },
+ "kangding": {
+  "lat": 29.9985,
+  "lon": 101.9569,
+  "source": "Wikipedia: Kangding",
+  "about": "County-level city in Sichuan, China"
+ },
+ "litang": {
+  "lat": 30.0167,
+  "lon": 100.2667,
+  "source": "Wikipedia: Gaocheng, Sichuan",
+  "about": "Town in Sichuan, China"
+ },
+ "batang": {
+  "lat": 30.02,
+  "lon": 99.25,
+  "source": "Wikipedia: Batang County",
+  "about": "County in Sichuan, China"
+ },
+ "chamdo": {
+  "lat": 31.143,
+  "lon": 97.17,
+  "source": "Wikipedia: Chamdo",
+  "about": "Prefecture-level city in Tibet, People's Republic of China"
+ },
+ "lhorong": {
+  "lat": 30.7,
+  "lon": 96.15,
+  "source": "Wikipedia: Lhorong County",
+  "about": "County in Tibet, China"
+ },
+ "lhari": {
+  "lat": 30.7333,
+  "lon": 93.3167,
+  "source": "Wikipedia: Lhari Town",
+  "about": "Town in Tibet, China"
+ },
+ "lhasa": {
+  "lat": 29.6539,
+  "lon": 91.1175,
+  "source": "Wikipedia: Lhasa",
+  "about": "Urban district of the City of Lhasa in Tibet"
+ },
+ "shigatse": {
+  "lat": 29.267,
+  "lon": 88.881,
+  "source": "Wikipedia: Shigatse",
+  "about": "Prefecture-level city in Tibet, People's Republic of China"
+ },
+ "lhatse": {
+  "lat": 29.0884,
+  "lon": 87.6378,
+  "source": "Wikipedia: Lhatse",
+  "about": "Town in Tibet, China"
+ },
+ "tingri": {
+  "lat": 28.581,
+  "lon": 86.61,
+  "source": "Wikipedia: Tingri (town)",
+  "about": "Town in Tibet, People's Republic of China"
+ },
+ "kyirong": {
+  "lat": 28.3933,
+  "lon": 85.3292,
+  "source": "Wikipedia: Gyirong Town",
+  "about": "Town in Tibet, People's Republic of China"
+ },
+ "kathmandu": {
+  "lat": 27.71,
+  "lon": 85.32,
+  "source": "Wikipedia: Kathmandu",
+  "about": "Capital and largest city in Nepal"
+ },
+ "lumbini": {
+  "lat": 27.4814,
+  "lon": 83.2758,
+  "source": "Wikipedia: Lumbini",
+  "about": "Historical city in Lumbini Province, Nepal"
+ },
+ "kushinagar": {
+  "lat": 26.741,
+  "lon": 83.888,
+  "source": "Wikipedia: Kushinagar",
+  "about": "Historical city in Uttar Pradesh, India"
+ },
+ "vaishali": {
+  "lat": 26.0137,
+  "lon": 85.109,
+  "source": "Wikipedia: Vaishali (ancient city)",
+  "about": "Historical city in Bihar, India"
+ },
+ "pataliputra": {
+  "lat": 25.6125,
+  "lon": 85.1283,
+  "source": "Wikipedia: Pataliputra",
+  "about": "Historical city in Bihar, India"
+ },
+ "nalanda": {
+  "lat": 25.1366,
+  "lon": 85.4426,
+  "source": "Wikipedia: Nalanda mahavihara",
+  "about": "Buddhist monastery and centre of learning in India"
+ },
+ "rajgir": {
+  "lat": 25.03,
+  "lon": 85.42,
+  "source": "Wikipedia: Rajgir",
+  "about": "Town in Bihar, India"
+ },
+ "bodhgaya": {
+  "lat": 24.695,
+  "lon": 84.9925,
+  "source": "Wikipedia: Bodh Gaya",
+  "about": "Historical city in Bihar, India"
+ },
+ "tamralipti": {
+  "lat": 22.3,
+  "lon": 87.92,
+  "source": "Wikipedia: Tamluk",
+  "about": "Town in West Bengal, India"
+ },
+ "varanasi": {
+  "lat": 25.3189,
+  "lon": 83.0128,
+  "source": "Wikipedia: Varanasi",
+  "about": "Metropolis in Uttar Pradesh, India"
+ },
+ "prayag": {
+  "lat": 25.4358,
+  "lon": 81.8464,
+  "source": "Wikipedia: Prayagraj",
+  "about": "Metropolis in Uttar Pradesh, India"
+ },
+ "kaushambi": {
+  "lat": 25.339,
+  "lon": 81.3929,
+  "source": "Wikipedia: Kosambi",
+  "about": "City in Uttar Pradesh, India"
+ },
+ "kannauj": {
+  "lat": 27.0564,
+  "lon": 79.919,
+  "source": "Wikipedia: Kannauj",
+  "about": "City in Uttar Pradesh, India"
+ },
+ "mathura": {
+  "lat": 27.4925,
+  "lon": 77.6736,
+  "source": "Wikipedia: Mathura",
+  "about": "City in Uttar Pradesh, India"
+ },
+ "delhi": {
+  "lat": 28.61,
+  "lon": 77.23,
+  "source": "Wikipedia: Delhi",
+  "about": "Megacity and union territory of India"
+ },
+ "thanesar": {
+  "lat": 29.9667,
+  "lon": 76.8167,
+  "source": "Wikipedia: Thanesar",
+  "about": "City in Haryana, India"
+ },
+ "jalandhar": {
+  "lat": 31.326,
+  "lon": 75.5762,
+  "source": "Wikipedia: Jalandhar",
+  "about": "Metropolis in Punjab, India"
+ },
+ "lahore": {
+  "lat": 31.5497,
+  "lon": 74.3436,
+  "source": "Wikipedia: Lahore",
+  "about": "Capital of Punjab, Pakistan"
+ },
+ "barbarikon": {
+  "lat": 24.7514,
+  "lon": 67.5213,
+  "source": "Wikipedia: Banbhore",
+  "about": "Historical site in Pakistan"
+ },
+ "to_beijing": {
+  "lat": 36.4,
+  "lon": 114.45,
+  "source": "places.py"
+ },
+ "to_rome": {
+  "lat": 39.3,
+  "lon": 25.55,
+  "source": "places.py"
+ },
+ "to_egypt_west": {
+  "lat": 31.4,
+  "lon": 25.55,
+  "source": "places.py"
+ },
+ "to_lanka": {
+  "lat": 21.05,
+  "lon": 88.6,
+  "source": "places.py"
+ },
+ "to_india_seas": {
+  "lat": 21.05,
+  "lon": 62.0,
+  "source": "places.py"
+ },
+ "hellespont": {
+  "lat": 40.2,
+  "lon": 26.4,
+  "source": "Wikipedia: Dardanelles",
+  "about": "Narrow strait in northwestern Turkey"
+ },
+ "granicus": {
+  "lat": 40.3167,
+  "lon": 27.2811,
+  "source": "Wikipedia: Battle of the Granicus",
+  "about": "Battle fought between Alexander the Great and the Achaemenids"
+ },
+ "gordion": {
+  "lat": 39.6504,
+  "lon": 31.9782,
+  "source": "Wikipedia: Gordion",
+  "about": "Capital city of ancient Phrygia"
+ },
+ "issus": {
+  "lat": 36.7525,
+  "lon": 36.1923,
+  "source": "Wikipedia: Battle of Issus",
+  "about": "333 BC battle between Alexander the Great and Darius III"
+ },
+ "gaugamela": {
+  "lat": 36.56,
+  "lon": 43.44,
+  "source": "Wikipedia: Battle of Gaugamela",
+  "about": "Major battle of the Wars of Alexander the Great (331 BC)"
+ },
+ "beas": {
+  "lat": 31.55,
+  "lon": 75.3,
+  "source": "places.py"
+ },
+ "gedrosia": {
+  "lat": 26.0,
+  "lon": 62.5,
+  "source": "places.py"
+ }
+}

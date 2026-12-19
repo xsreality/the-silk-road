@@ -1,5 +1,5 @@
 // The feasts of the road, on their real dates, and the small doings of an ordinary day: markets, weddings, races.
-import { chinese, solarTerm, hijri, hijriYears, nowruz, persian, easter, diwali, dayOf, today, weekday, yearOf } from "./calendar.js";
+import { chinese, solarTerm, hijri, hijriYears, nowruz, persian, easter, diwali, fullMoonFrom, dayOf, today, weekday, yearOf } from "./calendar.js";
 import { noteOnce } from "./journey.js";
 import { SQUARES, LANDMARKS } from "./scene.js";
 
@@ -9,14 +9,27 @@ const placed = (p) => p in SQUARES || LANDMARKS.some((l) => l.key === p);
 // What a festival is made of, from the art: decorations hang at the back, people gather in the middle, lamps along the front.
 // "@night" keeps a piece for after dark.
 const CHINA = ["changan", "lanzhou", "dunhuang", "Wuwei", "Zhangye"];
-const ISLAM = ["samarkand", "bukhara", "merv", "kashgar", "Balkh"];
-const PERSIA = ["persia", "merv", "ctesiphon", "Balkh"];
-const BYZANTIUM = ["constantinople", "cappadocia", "Antioch"];
+const ISLAM = ["samarkand", "bukhara", "merv", "kashgar", "Balkh", "baghdad", "damascus", "isfahan", "herat", "aleppo"];
+const PERSIA = ["persia", "merv", "ctesiphon", "Balkh", "isfahan", "tabriz", "herat"];
+const BYZANTIUM = ["constantinople", "cappadocia", "Antioch", "alexandria", "trebizond"];
+const BUDDHIST = ["bodhgaya", "lumbini", "kathmandu", "nalanda", "varanasi"];
 
 const fixed = (m, d) => (y) => dayOf(y, m, d);
 const islamic = (m, d) => (y) => hijriYears(y).map((h) => hijri(h, m, d));
 
 export const FEASTS = [
+  { key: "losar", name: "Losar", at: ["lhasa"], kit: ["bunting", "crowd", "fire"], when: (y) => chinese(y, 1, 1), days: 3,
+    text: "The Tibetan new year, which falls on or near the Chinese one. Houses are swept clean, new prayer flags go up, and on the first morning families make offerings of barley and butter at the shrine.",
+    news: "Prayer flags go up for Losar in Lhasa" },
+  { key: "maghmela", name: "the Magh Mela", at: ["prayag"], kit: ["bunting", "crowd", "stalls", "boats"], when: fixed(1, 14), days: 45, eve: 0,
+    text: "In the month of Magh, pilgrims camp on the sands where the Ganges and the Yamuna meet and bathe at dawn. Every twelfth year it becomes the Kumbh Mela, the largest gathering of people on earth.",
+    news: "Pilgrims bathe at the meeting of the rivers" },
+  { key: "holi", name: "Holi", at: ["varanasi", "pataliputra", "prayag"], kit: ["petals", "crowd", "fire"], when: (y) => fullMoonFrom(dayOf(y, 2, 25)) + 1, eve: 1,
+    text: "The festival of colours at the full moon of Phalgun. On the eve a bonfire burns the demoness Holika; in the morning everyone throws coloured powder and water at everyone else.",
+    news: "Coloured powder flies for Holi" },
+  { key: "vesak", name: "Buddha Purnima", at: BUDDHIST, kit: ["lamps", "bunting", "crowd"], when: (y) => fullMoonFrom(dayOf(y, 4, 20)), days: 1,
+    text: "The full moon of Vaisakha marks the Buddha's birth, his enlightenment and his death. Pilgrims come to Lumbini, Bodh Gaya and Kushinagar, and lamps are lit under the Bodhi tree.",
+    news: "Lamps are lit under the Bodhi tree for the Buddha's day" },
   { key: "epiphany", name: "Blessing of the Waters", at: ["constantinople"], kit: ["garland", "crowd", "boats"], when: fixed(1, 6),
     text: "At Epiphany a priest throws a cross into the sea and young men dive to bring it back. The one who finds it is blessed for the year. In Istanbul it is still done in the Golden Horn.",
     news: "The waters are blessed at Constantinople" },
@@ -36,7 +49,7 @@ export const FEASTS = [
     when: (y) => { let d = nowruz(y) - 1; while (weekday(d) !== 3) d--; return d - 1; },
     text: "On the last Tuesday night of the year, people jump over small fires and sing: 'my yellow to you, your red to me'. The fire takes their pallor and gives them its warmth.",
     news: "People leap over fires for Chaharshanbe Suri" },
-  { key: "nowruz", name: "Nowruz", at: ["samarkand", "bukhara", "merv", "persia", "kashgar", "Balkh", "ctesiphon"], kit: ["garland", "crowd", "stalls"],
+  { key: "nowruz", name: "Nowruz", at: ["samarkand", "bukhara", "merv", "persia", "kashgar", "Balkh", "ctesiphon", "isfahan", "tabriz", "herat"], kit: ["garland", "crowd", "stalls"],
     when: nowruz, days: 4,
     text: "The Persian new year begins at the moment of the spring equinox. Families set a table of seven things whose names begin with the letter 's'. It is kept from the Balkans to western China.",
     news: "The new year comes in with Nowruz" },
@@ -88,7 +101,7 @@ export const FEASTS = [
   { key: "chongyang", name: "the Double Ninth", at: ["changan", "Zhangye"], kit: ["garland", "crowd", "kites"], when: (y) => chinese(y, 9, 9),
     text: "On the ninth day of the ninth month people climb hills, drink chrysanthemum wine and wear sprigs of dogwood to keep harm away. The poet Wang Wei wrote of missing his brothers on this day.",
     news: "People climb the hills for the Double Ninth" },
-  { key: "diwali", name: "Diwali", at: ["taxila", "Peshawar"], kit: ["lamps", "crowd", "fireworks"], when: (y) => (diwali(y) == null ? null : diwali(y) - 1), days: 3,
+  { key: "diwali", name: "Diwali", at: ["taxila", "Peshawar", "varanasi", "pataliputra", "kathmandu"], kit: ["lamps", "crowd", "fireworks"], when: (y) => (diwali(y) == null ? null : diwali(y) - 1), days: 3,
     text: "The festival of lights, at the new moon of autumn. Rows of small clay lamps stand in doorways to welcome Lakshmi, goddess of wealth, and many merchants open new account books.",
     news: "Lamps are lit for Diwali" },
   { key: "chawmos", name: "Chawmos", at: ["khyber"], kit: ["fire", "crowd", "lamps"], when: fixed(12, 7), days: 16, eve: 0,

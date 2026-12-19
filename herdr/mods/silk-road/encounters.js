@@ -1,7 +1,8 @@
 // Meetings on the road and what travellers say. Two caravans that pass greet each other in the local tongue and trade,
 // a traveller of history gives a keepsake, and every caravan now and then says what it makes of the road.
-import { STOPS, ROAD, LANDMARKS, CROSSINGS } from "./scene.js";
-import { amend, altAt, camped, fresh, innAt, nameOf, stopAt, troubleOf, stormAt } from "./journey.js";
+import { LANDMARKS, HERDS, PLACES } from "./scene.js";
+import { amend, altOf, camped, fresh, innAt, nameOf, stopAt, troubleOf, stormAt, routeFor, placeOf as posOf } from "./journey.js";
+import { CLASSIC_ROUTE, along, stopAt as stopOn } from "./routes.js";
 import { visitAt } from "./famous.js";
 import { happenings } from "./festivals.js";
 import { seasonOn, today } from "./calendar.js";
@@ -9,8 +10,8 @@ import { seasonOn, today } from "./calendar.js";
 const SEC = 1000, MIN = 60000;
 // One line of a conversation shows this long, then the other speaker answers.
 const LINE = 7 * SEC;
-// Two caravans this close, as a share of the road, meet; the same two meet again no sooner than AGAIN.
-const NEAR = 0.005, AGAIN = 45 * MIN;
+// Two caravans this close on the map, in map pixels, meet; the same two meet again no sooner than AGAIN.
+const NEAR = 10, AGAIN = 45 * MIN;
 // A caravan stops to talk with the people of the road at most this often, and with the same caravan or herd less often.
 const CHAT = 90 * SEC, AGAIN_LOCAL = 30 * MIN, INN_CHAT = 20 * MIN;
 // Each caravan speaks for SAY out of every MUSE, most of the time; the traveller of history a little more often.
@@ -26,22 +27,21 @@ const fill = (text, words) => text.replace(/\{(\w+)\}/g, (_m, k) => words[k]);
 
 // ---------- where you are: the land a stretch of road runs through, from the stop it begins at ----------
 
-const LANDS = [["Chang'an", "china"], ["Jiayuguan", "gobi"], ["Turpan", "tarim"], ["Tashkurgan", "pamir"], ["Taxila", "gandhara"],
-  ["Kabul", "bactria"], ["Samarkand", "sogdiana"], ["Merv", "persia"], ["Ctesiphon", "mesopotamia"], ["Palmyra", "syria"],
-  ["Tarsus", "anatolia"], ["Nicaea", "rome"]];
-const at = Object.fromEntries(STOPS.map((s) => [s.name, s.d]));
+// The land a caravan is in: that of the nearest place on its way. A merchant who is not yours rides the classic road.
+const landAt = (trip) => stopAt(trip).place?.land ?? "china";
+const landOn = (d) => stopOn(CLASSIC_ROUTE, d).place?.land ?? "china";
+const near = (p, q, reach) => Math.hypot(p.x - q.x, p.y - q.y) < reach;
 
-function landAt(d) {
-  let land = LANDS[0][1];
-  for (const [stop, name] of LANDS) if (at[stop] <= d + 1e-9) land = name;
-  return land;
+// The last place a caravan passed on this trip.
+function behind(trip) {
+  const r = routeFor(trip), d = trip?.d ?? 0;
+  return r.stops.filter((s) => s.d <= d + 1e-9).at(-1) ?? r.stops[0];
 }
 
-// The last stop a caravan passed: east of it on the way out, west of it on the way home.
-function behind(d, back) {
-  const passed = back ? STOPS.filter((s) => s.d >= d - 1e-9) : STOPS.filter((s) => s.d <= d + 1e-9);
-  return back ? passed[0] : passed[passed.length - 1];
-}
+// What a place trades: the road's own lists for the classic stops, the place's card for the rest.
+const BY_NAME = Object.fromEntries(PLACES.map((p) => [p.name, p]));
+const goodsOf = (name) => GOODS[name] ?? (BY_NAME[name]?.goods && !/^(Nothing|Once)/.test(BY_NAME[name].goods)
+  ? BY_NAME[name].goods.toLowerCase().split(/, | and /) : ["salt", "wool", "dried fruit"]);
 
 // ---------- greetings: a hello and its answer, as they are said in each land ----------
 
@@ -129,6 +129,12 @@ export const KEEPSAKES = {
     "I married Roxana in Bactria. Best decision of the campaign.", "My men want to go home. I want to see what's next."] },
   stein: { gift: "a printed page of the Diamond Sutra, dated 868", quotes: ["Have you met Dash? There have been seven of him.",
     "A cave sealed for nine hundred years, full of books. Imagine!", "I left a few toes in the Kunlun. Wrap your feet."] },
+  wangxuance: { gift: "a cake of cane sugar from Magadha", quotes: ["They robbed my escort. So I borrowed an army.",
+    "Through Tibet and Nepal: the new road to India. Mind the snow at Kyirong.", "Have you tasted Indian sugar? The emperor wants the recipe."] },
+  wencheng: { gift: "a pouch of seeds from the gardens of Chang'an", quotes: ["Lhasa is far, but the king rode out to meet me.",
+    "I am bringing the Buddha to Tibet. He is heavy. Very heavy.", "At the pass I stopped looking back. You should too."] },
+  yijing: { gift: "a palm-leaf page of Sanskrit grammar", quotes: ["I came by sea. Two years on ships, and I would do it again.",
+    "Ten years at Nalanda, and still the debates go on past midnight.", "Many set out for India. I write down the names of those who never came home."] },
 };
 const AWE = ["Wait. THE {name}?", "Can I put you in my journal?", "My camel is starstruck.", "Any tips for the road ahead?",
   "Is it true, what they say about you?", "Honoured! Truly. Mind the vultures.", "Nobody at the caravanserai will believe this.",
@@ -276,16 +282,12 @@ export function npcAt(n, now) {
   return { d: n.dir > 0 ? n.from + (n.to - n.from) * t : n.to - (n.to - n.from) * t, t, lap };
 }
 // Flocks and herds grazing on the map: kind, x, y.
-export const HERDS = [
-  ["sheep", 152, 246], ["sheep", 160, 252], ["sheep", 146, 254], ["yak", 168, 240], ["yak", 112, 178],
-  ["sheep", 660, 244], ["sheep", 668, 250], ["sheep", 652, 252], ["sheep", 520, 236], ["sheep", 528, 242],
-  ["sheep", 300, 500], ["sheep", 308, 506], ["sheep", 870, 520],
-];
-// How far along the road each herd grazes, for the ones near enough to call out to a caravan.
-const HERD_D = HERDS.map(([, x, y]) => {
-  let best = [1e9, 0];
-  for (const [rx, ry, d] of ROAD) if ((rx - x) ** 2 + (ry - y) ** 2 < best[0]) best = [(rx - x) ** 2 + (ry - y) ** 2, d];
-  return best[0] < 40 ** 2 ? best[1] : null;
+// Herds grazing beside the road: kind, x, y in map pixels.
+export { HERDS };
+// Where each herd grazes, and the land of the place nearest it.
+const HERD_AT = HERDS.map(([, x, y]) => {
+  const p = PLACES.reduce((best, q) => (Math.hypot(q.x - x, q.y - y) < Math.hypot(best.x - x, best.y - y) ? q : best));
+  return { x, y, land: p.land };
 });
 const placeOf = (key) => LANDMARKS.find((m) => m.key === key)?.name ?? key;
 
@@ -398,6 +400,29 @@ const BRIDGE = {
   Tigris: { open: ["Bridge of boats ahead! Mind the gaps!", "A guffa across? Round boat, straight price!"],
     ice: ["The ford's iced over up here. Slowly does it."] },
 };
+// Rivers with no ferry talk of their own: a ford or a ferry anyone might run.
+const FORD = {
+  open: ["Ford here! Knee-deep today, if you're quick.", "Ferry across! Two coppers a load.", "Hold the camel's tail and walk. That's how we cross."],
+  ice: ["Frozen hard. Walk across, single file.", "The ice will hold. Probably. Go one at a time."],
+};
+// What a town with no calls of its own says to a caravan going by.
+const TOWN_TALK = ["Welcome to {town}! Rest your animals.", "{town} welcomes you! Fresh {good} in the market today!",
+  "Water and fodder, cheap! Stop a while in {town}.", "From {town} the road goes on. Buy {good} before you leave!"];
+// The lands of the southern road: Tibet and India.
+GREET.tibet = [["Tashi delek!", "Tashi delek! May the road be kind."], ["Tashi delek! Butter tea?", "Always. With salt, please."],
+  ["Kale phe! Go slowly!", "Kale shu! Stay well!"]];
+GREET.india = [["Namaste!", "Namaste! The Ganges is high this year."], ["Ram Ram!", "Ram Ram! Where are you bound?"],
+  ["Namaskar!", "Namaskar! Dust and blessings, both."]];
+ALONG.tibet = ["Thin air, thick butter tea. That's the plateau.", "A yak carries the tea, and the tea carries the trade.",
+  "Prayer flags send a prayer every time the wind blows. The wind is very devout up here.",
+  "Four thousand metres up, and the camel is complaining. So am I.", "Tea bricks for Tibetan horses: the oldest swap on the road."];
+ALONG.india = ["The Ganges plain: flat, green, and full of pilgrims.", "Nalanda has thousands of monks and more books than I've ever seen.",
+  "Every river here is holy. Even the small ones.", "Pepper, cotton, indigo: India sells, everyone buys.",
+  "Elephants on the road! Give them room. Lots of room."];
+HERDER.tibet = ["Mind the yaks! They mind nobody.", "Fresh yak butter for your tea!"];
+HERDER.india = ["Mind the cows! They have right of way.", "Fresh curd for a copper!"];
+COURIER.tibet = "Make way! A message for Lhasa!";
+COURIER.india = "The king's runner! Make way!";
 const BRIDGE_REPLY = ["Toll? I'm carrying silk, not coppers.", "Fine, one copper. And a smile.", "Floating bridges make my camel nervous.",
   "Across we go!", "Do camels swim? We're about to find out."];
 const ICE_REPLY = ["Slowly, slowly. If the camel slips, I'm not helping.", "Walking on water! Frozen water, but still.", "Single file. No dancing."];
@@ -449,11 +474,11 @@ function chronicle(road, at, place, text, status) {
 
 // Two caravans pass: they greet each other in the local tongue and swap a load from the last towns they passed.
 function trade(road, a, b, now) {
-  const ta = road.trips[a.address], tb = road.trips[b.address], d = (ta.d + tb.d) / 2;
-  const place = stopAt(d).near, h = hash(`${a.address}|${b.address}|${Math.floor(now / MIN)}`);
-  const from = behind(ta.d, ta.back).name, mine = pick(GOODS[from], h);
-  const wares = GOODS[behind(tb.d, tb.back).name].filter((g) => g !== mine), theirs = wares.length ? pick(wares, h >>> 4) : "salt";
-  const [hello, reply] = pick(GREET[landAt(d)], h >>> 8);
+  const ta = road.trips[a.address], tb = road.trips[b.address];
+  const place = stopAt(ta).near, h = hash(`${a.address}|${b.address}|${Math.floor(now / MIN)}`);
+  const from = behind(ta).name, mine = pick(goodsOf(from), h);
+  const wares = goodsOf(behind(tb).name).filter((g) => g !== mine), theirs = wares.length ? pick(wares, h >>> 4) : "salt";
+  const [hello, reply] = pick(GREET[landAt(ta)], h >>> 8);
   road.talks.unshift({ at: now, lines: [[a.address, hello], [b.address, reply],
     [a.address, fill(pick(OFFERS, h >>> 12), { mine, theirs, from })], [b.address, pick(ANSWERS, h >>> 16)]] });
   ta.cargo = [theirs, ...(ta.cargo ?? []).filter((g) => g !== theirs)].slice(0, 4);
@@ -465,7 +490,7 @@ function trade(road, a, b, now) {
 
 // A traveller of history meets a caravan: a word of their own, and the first time, a keepsake.
 function audience(road, a, visit, now) {
-  const t = road.trips[a.address], who = visit.who, keep = KEEPSAKES[who.key], place = stopAt(t.d).near;
+  const t = road.trips[a.address], who = visit.who, keep = KEEPSAKES[who.key], place = stopAt(t).near;
   const h = hash(`${visit.slot}:${a.address}`), quote = h % keep.quotes.length;
   t.keepsakes ??= {};
   const first = !t.keepsakes[who.key];
@@ -483,9 +508,9 @@ function audience(road, a, visit, now) {
 
 // A town calls out to a caravan going by: what is on there today, or its own news, and word of the road ahead.
 function hail(a, t, i, now) {
-  const stop = STOPS[i], h = hash(`${a.address}@${stop.name}@${Math.floor(now / MIN)}`), at = `stop:${stop.name}`;
+  const stops = routeFor(t).stops, stop = stops[i], h = hash(`${a.address}@${stop.name}@${Math.floor(now / MIN)}`), at = `stop:${stop.id}`;
   const feast = happenings(now).find((x) => x.at.some((p) => placeOf(p) === stop.name));
-  const night = isNight(now), good = pick(GOODS[stop.name], h >>> 3);
+  const night = isNight(now), good = pick(goodsOf(stop.name), h >>> 3);
   let call, answer;
   if (feast) {
     call = feast.small ? pick(HAIL_DOING[feast.key], h) : fill(pick(feast.eve ? HAIL_EVE : HAIL_FEAST, h), { feast: feast.name });
@@ -494,16 +519,16 @@ function hail(a, t, i, now) {
     call = pick(stop.name === "Chang'an" ? CURFEW : HAIL_NIGHT, h);
     answer = pick(REPLY_NIGHT, h >>> 5);
   } else {
-    call = pick([...STOP_TALK[stop.name], ...HAIL_SEASON[seasonNow(now)]], h);
+    call = pick([...(STOP_TALK[stop.name] ?? fill(pick(TOWN_TALK, h >>> 2), { town: stop.name, good }).split("\n")), ...HAIL_SEASON[seasonNow(now)]], h);
     answer = fill(pick(REPLY, h >>> 5), { good });
   }
-  const next = STOPS[i + (t.back ? -1 : 1)], ahead = next && (t.back ? AHEAD_HOME : AHEAD)[next.name];
+  const next = stops[i + 1], ahead = next && (next.x < stop.x ? AHEAD : AHEAD_HOME)[next.name];
   return [[at, call], [a.address, answer], ...(ahead ? [[at, ahead]] : [])];
 }
 
 // Another caravan on the road: a merchant trades news, a courier wants the road, a pilgrim wants alms.
 function passing(a, n, i, now) {
-  const at = `npc:${i}`, d = npcAt(n, now).d, land = landAt(d), h = hash(`${a.address}~npc${i}~${Math.floor(now / MIN)}`);
+  const at = `npc:${i}`, d = npcAt(n, now).d, land = landOn(d), h = hash(`${a.address}~npc${i}~${Math.floor(now / MIN)}`);
   if (n.kind === "horse") return [[at, COURIER[land]], [a.address, pick(COURIER_REPLY, h)]];
   if (n.kind === "monk") return [[at, pick(PILGRIM, h)], [a.address, pick(PILGRIM_REPLY, h >>> 4)]];
   const [hello, reply] = pick(GREET[land], h);
@@ -512,14 +537,14 @@ function passing(a, n, i, now) {
 
 // What a merchant has heard on the stretch of road it travels: a festival, the traveller of history, the weather, prices, bandits.
 function news(n, now, h) {
-  const along = STOPS.filter((s) => s.d >= n.from - 0.01 && s.d <= n.to + 0.01);
+  const along = CLASSIC_ROUTE.stops.filter((s) => s.d >= n.from - 0.01 && s.d <= n.to + 0.01);
   const heard = [...PRICES, `Bandits near ${pick(along, h).name}. Travel in company.`];
   for (const f of happenings(now)) {
     const there = f.at.map(placeOf).find((p) => along.some((s) => s.name === p));
     if (there) heard.push(f.eve ? `They're hanging lanterns in ${there} for ${f.name}.` : `${f.name} in ${there}! The whole town is out.`);
   }
   const visit = visitAt(now);
-  if (visit) heard.push(`${visit.who.name} is on the road near ${stopAt(visit.d).near}, bound for ${visit.who.to}!`);
+  if (visit) heard.push(`${visit.who.name} is on the road near ${visit.near}, bound for ${visit.who.to}!`);
   const season = seasonNow(now), pass = along.find((s) => s.alt > 2400);
   if (season === "winter" && pass) heard.push(`Snow is deep near ${pass.name}. Wrap your camels' feet.`);
   if (season === "summer") heard.push(`It's hot as a kiln back at ${pick(along, h >>> 3).name}.`);
@@ -562,7 +587,7 @@ export function meetings(keeper, list, now, listen = () => null) {
       for (let j = i + 1; j < out.length; j++) {
         const [a, b] = [out[i], out[j]].sort((x, y) => (x.address < y.address ? -1 : 1));
         if (a.status !== "working" && b.status !== "working") continue;
-        if (Math.abs(road.trips[a.address].d - road.trips[b.address].d) > NEAR) continue;
+        if (!near(posOf(road.trips[a.address]), posOf(road.trips[b.address]), NEAR)) continue;
         const pair = `${a.address}|${b.address}`;
         if (now - (road.met[pair] ?? 0) < AGAIN) continue;
         road.met[pair] = now;
@@ -573,7 +598,7 @@ export function meetings(keeper, list, now, listen = () => null) {
     if (visit && visit.t > 0.02 && visit.t < 0.98) {
       for (const a of out) {
         const id = `${visit.slot}:${a.address}`;
-        if (Math.abs(road.trips[a.address].d - visit.d) > NEAR * 1.4 || road.guests.includes(id)) continue;
+        if (!near(posOf(road.trips[a.address]), along(visit.route, visit.d), NEAR * 1.4) || road.guests.includes(id)) continue;
         road.guests.unshift(id);
         road.guests.length = Math.min(road.guests.length, 30);
         audience(road, a, visit, now);
@@ -586,17 +611,18 @@ export function meetings(keeper, list, now, listen = () => null) {
       if (talking(a.address) || now - (t.chatted ?? 0) < CHAT) continue;
       let lines = null;
       if (a.status === "working") {
-        const lap = t.lap ?? 0;
-        const cross = CROSSINGS.findIndex((c) => Math.abs(c.d - t.d) < 0.003);
-        const stop = STOPS.findIndex((s) => Math.abs(s.d - t.d) < 0.004);
-        const npc = NPCS.findIndex((n, i) => Math.abs(npcAt(n, now).t - 0.5) < 0.44 && Math.abs(npcAt(n, now).d - t.d) < NEAR && now - (road.met[`npc${i}|${a.address}`] ?? 0) > AGAIN_LOCAL);
-        const herd = HERD_D.findIndex((d, i) => d != null && Math.abs(d - t.d) < NEAR && now - (road.met[`herd${i}|${a.address}`] ?? 0) > AGAIN_LOCAL);
-        if (cross >= 0 && t.bridged !== `${cross}:${lap}`) {
-          t.bridged = `${cross}:${lap}`;
-          const c = CROSSINGS[cross], ice = c.ice && seasonNow(now) === "winter", h = hash(`${a.address}=${cross}=${lap}`);
-          lines = [[`bridge:${cross}`, pick(BRIDGE[c.river][ice ? "ice" : "open"], h)], [a.address, pick(ice ? ICE_REPLY : BRIDGE_REPLY, h >>> 4)]];
-        } else if (stop >= 0 && t.hailed !== `${STOPS[stop].name}:${lap}`) {
-          t.hailed = `${STOPS[stop].name}:${lap}`;
+        const lap = t.lap ?? 0, r = routeFor(t), here = posOf(t);
+        const cross = r.cross.findIndex((c) => Math.abs(c.d - t.d) * r.km < 25);
+        const stop = r.stops.findIndex((s) => Math.abs(s.d - t.d) * r.km < 30);
+        const npc = NPCS.findIndex((n, i) => Math.abs(npcAt(n, now).t - 0.5) < 0.44 && near(along(CLASSIC_ROUTE, npcAt(n, now).d), here, NEAR) && now - (road.met[`npc${i}|${a.address}`] ?? 0) > AGAIN_LOCAL);
+        const herd = HERD_AT.findIndex((g, i) => near(g, here, 30) && now - (road.met[`herd${i}|${a.address}`] ?? 0) > AGAIN_LOCAL);
+        if (cross >= 0 && t.bridged !== `${r.key}:${cross}:${lap}`) {
+          t.bridged = `${r.key}:${cross}:${lap}`;
+          const c = r.cross[cross], ice = c.ice && seasonNow(now) === "winter", h = hash(`${a.address}=${cross}=${lap}`);
+          const p = along(r, c.d), talk = BRIDGE[c.river] ?? FORD;
+          lines = [[`bridge:${Math.round(p.x)}|${Math.round(p.y)}`, pick(talk[ice ? "ice" : "open"], h)], [a.address, pick(ice ? ICE_REPLY : BRIDGE_REPLY, h >>> 4)]];
+        } else if (stop >= 0 && t.hailed !== `${r.stops[stop].id}:${lap}`) {
+          t.hailed = `${r.stops[stop].id}:${lap}`;
           lines = hail(a, t, stop, now);
         } else if (npc >= 0) {
           road.met[`npc${npc}|${a.address}`] = now;
@@ -604,11 +630,11 @@ export function meetings(keeper, list, now, listen = () => null) {
         } else if (herd >= 0) {
           road.met[`herd${herd}|${a.address}`] = now;
           const h = hash(`${a.address}%${herd}%${Math.floor(now / MIN)}`);
-          lines = [[`herd:${herd}`, pick(HERDER[landAt(HERD_D[herd])], h)], [a.address, pick(HERDER_REPLY, h >>> 4)]];
+          lines = [[`herd:${herd}`, pick(HERDER[HERD_AT[herd].land], h)], [a.address, pick(HERDER_REPLY, h >>> 4)]];
         }
-      } else if (camped(a) && innAt(t.d) && now - (t.chatted ?? 0) > INN_CHAT) {
+      } else if (camped(a) && innAt(t) && now - (t.chatted ?? 0) > INN_CHAT) {
         const h = hash(`${a.address}#${Math.floor(now / MIN)}`);
-        lines = [[`inn:${innAt(t.d).name}`, fill(pick(INNKEEPER, h), { cargo: t.cargo?.[0] ?? "silk" })], [a.address, pick(INN_REPLY, h >>> 4)]];
+        lines = [[`inn:${innAt(t).id}`, fill(pick(INNKEEPER, h), { cargo: t.cargo?.[0] ?? "silk" })], [a.address, pick(INN_REPLY, h >>> 4)]];
       }
       if (lines) {
         t.chatted = now;
@@ -632,17 +658,17 @@ function muse(a, trip, now, ctx, slot) {
   const say = (pool) => fill(pool[(seed + slot) % pool.length], { n: `${ctx.helpers} helper${ctx.helpers === 1 ? "" : "s"}` });
   if (a.status === "blocked") {
     const stage = troubleOf(a, now);
-    return say(stage >= 3 ? (stormAt(trip.d) === "snow" ? SNOWSTORM : SANDSTORM) : stage === 2 ? VULTURES : BLOCKED);
+    return say(stage >= 3 ? (stormAt(trip) === "snow" ? SNOWSTORM : SANDSTORM) : stage === 2 ? VULTURES : BLOCKED);
   }
   if (camped(a)) {
     const rest = a.status === "done" ? DONE : IDLE;
-    const pools = [rest, rest, ALONG[landAt(trip.d)], SEASONS[ctx.season], ...(ctx.lodged ? [LODGED, LODGED] : []), ...(ctx.night ? [NIGHT_CAMP] : [])];
+    const pools = [rest, rest, ALONG[landAt(trip)], SEASONS[ctx.season], ...(ctx.lodged ? [LODGED, LODGED] : []), ...(ctx.night ? [NIGHT_CAMP] : [])];
     return say(pick(pools, h));
   }
-  const land = ALONG[landAt(trip.d)];
+  const land = ALONG[landAt(trip)];
   const pools = [land, land, ON_THE_ROAD, ON_THE_ROAD, SEASONS[ctx.season]];
   if (ctx.night) pools.push(NIGHT);
-  if (altAt(trip.d) > 2800) pools.push(HIGH, HIGH);
+  if (altOf(trip) > 2800) pools.push(HIGH, HIGH);
   if (trip.back) pools.push(HOMEWARD);
   else if (!trip.lap && trip.d < 0.03) pools.push(SETTING_OUT, SETTING_OUT);
   if (ctx.helpers) pools.push(PACK);

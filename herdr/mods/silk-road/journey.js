@@ -1,24 +1,36 @@
 // The road's bookkeeping, shared by the map and the status bar: where every agent is, what it has
 // passed, how long it has waited, and how much of the map its travels have painted.
-import { STOPS, LANDMARKS, TOTAL_KM, ELEV, ALT_TOP, PROFILE, FOG } from "./scene.js";
+import { LANDMARKS, ALT_TOP, PROFILE, FOG, KM_PER_HOUR, PLACES } from "./scene.js";
+import { PLACE, homeOf, plan, routeOf, along, stopAt as stopOn, stretches } from "./routes.js";
 
 const MIN = 60000, HOUR = 3600000;
-// Working time for one crossing of the road. At either end a caravan turns round.
+// An hour of work carries a caravan the length of the classic road, Chang'an to Constantinople.
 export const CROSSING = 60 * MIN;
+const SPEED = KM_PER_HOUR / CROSSING;
 // Minutes a blocked agent waits before its trouble grows: a broken wheel, then vultures, then a storm.
 const TROUBLE = [0, 10, 30];
 // The map stays clear this long after a caravan passes, then the dark closes back in by the second time.
 const FADE = [20 * HOUR, 60 * HOUR];
-// How near a town a caravan must stop to lodge at its caravanserai, as a share of the road.
-const INN_REACH = 0.007;
+// How near a town a caravan must stop to lodge at its caravanserai, in km.
+const INN_REACH = 80;
+// Places with a caravanserai, and the landmark standing at a place.
+const LODGES = new Set(["city", "town", "port", "ruin"]);
+const LANDMARK_AT = Object.fromEntries(LANDMARKS.map((m) => [m.place, m]));
 
 export const thousands = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-export const km = (d) => `${thousands(Math.round((d * TOTAL_KM) / 10) * 10)} km`;
+export const kms = (k) => `${thousands(Math.round(k / 10) * 10)} km`;
 export const clock = (t) => new Date(t).toTimeString().slice(0, 5);
-export const altAt = (d) => ELEV[Math.max(0, Math.min(ELEV.length - 1, Math.round(d * (ELEV.length - 1))))];
-export const metres = (d) => `${thousands(Math.round(altAt(d) / 10) * 10)} m`;
 export const camped = (a) => a.status === "done" || a.status === "idle";
 export const fresh = (trip) => !trip?.d && !trip?.lap;
+
+// A trip's path laid out as one line, and where on it the caravan is.
+export const routeFor = (trip) => routeOf(trip?.path ?? [trip?.home ?? "changan"]);
+export const placeOf = (trip) => along(routeFor(trip), trip?.d ?? 0);
+export const altOf = (trip) => placeOf(trip).alt;
+export const metres = (trip) => `${thousands(Math.round(altOf(trip) / 10) * 10)} m`;
+// How far the caravan is from where it set out on this trip, and from where.
+export const kmFrom = (trip) => { const r = routeFor(trip); return `${kms((trip?.d ?? 0) * r.km)} from ${r.stops[0].name}`; };
+export const homeName = (trip) => PLACE[trip?.home]?.name ?? "home";
 
 export function duration(ms) {
   const m = Math.floor(ms / MIN);
@@ -39,38 +51,27 @@ export function nameOf(a) {
   return a.tab_name && !/^\d+$/.test(a.tab_name) ? a.tab_name : a.program?.name || a.address;
 }
 
-// The town whose caravanserai takes in a caravan stopped at d, if one is near enough.
-export function innAt(d) {
-  const town = STOPS.reduce((best, x) => (Math.abs(x.d - d) < Math.abs(best.d - d) ? x : best));
-  return Math.abs(town.d - d) <= INN_REACH ? town : null;
+// The town whose caravanserai takes in a caravan stopped where its trip has brought it, if one is near enough.
+export function innAt(trip) {
+  const r = routeFor(trip), d = trip?.d ?? 0;
+  const towns = r.stops.filter((s) => LODGES.has(s.kind));
+  if (!towns.length) return null;
+  const town = towns.reduce((best, x) => (Math.abs(x.d - d) < Math.abs(best.d - d) ? x : best));
+  return Math.abs(town.d - d) * r.km <= INN_REACH ? town : null;
 }
 
-export const lodging = (a, trip) => (camped(a) && !fresh(trip) ? innAt(trip.d) : null);
+export const lodging = (a, trip) => (camped(a) && !fresh(trip) ? innAt(trip) : null);
 
-// The stops around d. The next one lies west on the way out and east on the way home.
-export function stopAt(d, back = false) {
-  let i = 0;
-  while (i < STOPS.length - 1 && STOPS[i + 1].d <= d) i++;
-  const west = STOPS[Math.min(i + 1, STOPS.length - 1)];
-  const east = STOPS[i].d < d || i === 0 ? STOPS[i] : STOPS[i - 1];
-  const near = west.d - d < d - STOPS[i].d ? west : STOPS[i];
-  return { leg: STOPS[i].leg, near: near.name, next: back ? east : west };
-}
+// The places around a caravan: the nearest, the next ahead, and the stretch being ridden.
+export const stopAt = (trip) => stopOn(routeFor(trip), trip?.d ?? 0);
 
-export const dOf = (stop) => STOPS.find((s) => s.name === stop)?.d ?? 0;
-
-// How far the road's cross-section rises above its foot, for a picture plotH tall, and where the ground lies at d.
+// How far a road's cross-section rises above its foot, for a picture plotH tall, and where the ground lies at d of a route.
 export function riseOf(m, plotH) {
   const span = PROFILE.h - PROFILE.base - PROFILE.top;
   return (plotH * (PROFILE.base + span * (Math.max(0, m) / ALT_TOP) ** 0.8)) / PROFILE.h;
 }
 
-export function groundY(d, plotH) {
-  const f = Math.max(0, Math.min(1, d)) * (ELEV.length - 1), i = Math.min(ELEV.length - 2, Math.floor(f)), k = f - i;
-  return plotH - riseOf(ELEV[i] + (ELEV[i + 1] - ELEV[i]) * k * k * (3 - 2 * k), plotH);
-}
-
-export const PEAK = { d: ELEV.indexOf(Math.max(...ELEV)) / (ELEV.length - 1), m: Math.round(Math.max(...ELEV) / 10) * 10 };
+export const groundY = (route, d, plotH) => plotH - riseOf(along(route, d).alt, plotH);
 
 // 0 for an agent that is not blocked, then 1 to 3 as its wait grows.
 export function troubleOf(a, now) {
@@ -79,7 +80,7 @@ export function troubleOf(a, now) {
   return waited >= TROUBLE[2] ? 3 : waited >= TROUBLE[1] ? 2 : 1;
 }
 
-export const stormAt = (d) => (altAt(d) > 2800 ? "snow" : "sand");
+export const stormAt = (trip) => (altOf(trip) > 2800 ? "snow" : "sand");
 
 // The map says so each time it draws, so the status bar knows when the map is open to say things itself.
 let mapDrawn = 0;
@@ -88,7 +89,9 @@ export const mapIsOpen = (now) => now - mapDrawn < 12000;
 
 // One record for every copy of the mod, so the map and the status bar read and change the same journeys.
 // Copies do not share localStorage: each keeps its own copy of the record up to date, and the newest one wins at start.
-const road = { trips: {}, events: [], fog: {}, heralded: null, noted: [], stamp: 0 };
+// RECORD changes when journeys are kept in a new shape: an older record is set aside and every caravan starts again at home.
+const RECORD = 2;
+const road = { trips: {}, events: [], fog: {}, heralded: null, noted: [], stamp: 0, record: RECORD };
 let version = 0;
 
 function open(keeper) {
@@ -96,7 +99,7 @@ function open(keeper) {
   keeper.roadVersion = -1;
   try {
     const mine = JSON.parse(localStorage.getItem("road") ?? "null");
-    if (mine && mine.stamp > road.stamp) Object.assign(road, mine);
+    if (mine && mine.record === RECORD && mine.stamp > road.stamp) Object.assign(road, mine);
   } catch { /* a damaged record starts again */ }
 }
 
@@ -110,7 +113,11 @@ function close(keeper, dirty, now) {
   localStorage.setItem("road", JSON.stringify(road));
 }
 
-const HOME = FOG.near.map((runs) => runs.some(([d, r]) => d < 0.015 && r < 70));
+// The squares round the eight home cities are always known.
+const HOME = FOG.near.map((_runs, i) => {
+  const cx = ((i % FOG.cols) + 0.5) * FOG.cell, cy = (Math.floor(i / FOG.cols) + 0.5) * FOG.cell;
+  return PLACES.some((p) => p.home && Math.hypot(p.x - cx, p.y - cy) < 70);
+});
 const gain = (r) => (r < 36 ? 1 : Math.max(0.1, 0.45 - ((r - 36) / 100) * 0.35));
 
 // How clearly square i of the map is known, 0 to 1. Chang'an is home and always known.
@@ -127,27 +134,26 @@ export function chartedShare(fog, now) {
   return sum / FOG.near.length;
 }
 
-// A caravan passing between lo and hi clears the squares that stretch of road runs by: fully beside the road, less further off.
-function paint(fog, lo, hi, now) {
+// The squares of the map each road runs by: road index -> [square, km along the road, how near].
+const BY_ROAD = new Map();
+FOG.near.forEach((near, i) => {
+  for (const [edge, k, r] of near) {
+    if (!BY_ROAD.has(edge)) BY_ROAD.set(edge, []);
+    BY_ROAD.get(edge).push([i, k, r]);
+  }
+});
+
+// A caravan riding a route from km a to km b clears the squares that stretch runs by: fully beside the road, less further off.
+function paint(fog, route, a, b, now) {
   let hit = false;
-  FOG.near.forEach((runs, i) => {
-    for (const [d, r] of runs) {
-      if (d < lo || d > hi) continue;
+  for (const [edge, k0, k1] of stretches(route, a, b)) {
+    for (const [i, k, r] of BY_ROAD.get(edge) ?? []) {
+      if (k < k0 - 1 || k > k1 + 1) continue;
       fog[i] = [Math.round(Math.min(1, charted(fog, i, now) + gain(r)) * 100) / 100, Math.round(now / MIN)];
       hit = true;
     }
-  });
-  return hit;
-}
-
-// The stretches of road covered between two points of a journey counted in crossings, turn by turn.
-function legs(u0, u1) {
-  const out = [];
-  for (let lap = Math.floor(Math.max(u0, u1 - 6)); lap < u1; lap++) {
-    const f0 = Math.max(u0, lap) - lap, f1 = Math.min(u1, lap + 1) - lap, back = lap % 2 === 1;
-    if (f1 > f0) out.push({ lap, back, lo: back ? 1 - f1 : f0, hi: back ? 1 - f0 : f1, turned: u1 >= lap + 1 });
   }
-  return out;
+  return hit;
 }
 
 // Moves every agent's journey on to now. Working time only ever adds up, so a caravan that stops camps where
@@ -175,44 +181,55 @@ export function advance(keeper, list, now) {
       t.halt = a.status === "blocked" ? start : null;
       t.trouble = 0;
     }
-    const u = (t.worked + (t.from != null ? now - t.from : 0)) / CROSSING;
+    t.home ??= homeOf(a.space);
+    const home = PLACE[t.home]?.name ?? "home";
+    const total = (t.worked + (t.from != null ? now - t.from : 0)) * SPEED;
     const [from, worked] = moving ?? [t.from, t.worked];
-    const whenAt = (uu) => Math.round(Math.min(now, from != null ? from + uu * CROSSING - worked : start));
+    const whenAt = (k) => Math.round(Math.min(now, from != null ? from + k / SPEED - worked : start));
     const entries = [];
-    if (t.u == null) {
-      for (const leg of legs(0, u)) paint(fog, leg.lo, leg.hi, now);
-      dirty = true;
-    } else if (u > t.u) {
-      for (const leg of legs(t.u, u)) {
-        if (paint(fog, leg.lo, leg.hi, now)) dirty = true;
-        const at = (d) => whenAt(leg.lap + (leg.back ? 1 - d : d));
-        for (const m of LANDMARKS) {
-          if (m.d > 0 && m.d < 1 && m.d > leg.lo && m.d <= leg.hi) entries.push({ at: at(m.d), text: `Passed ${m.name}`, kind: "pass" });
-        }
-        if (PEAK.d > leg.lo && PEAK.d <= leg.hi) {
-          entries.push({ at: at(PEAK.d), text: `Crossed the Khunjerab Pass at ${thousands(PEAK.m)} m`, kind: "pass" });
-        }
-        if (!leg.turned) continue;
-        const when = whenAt(leg.lap + 1);
-        if (leg.back) {
-          note(when, "Chang'an", `${name} is home in Chang'an and sets out again`, "working");
-          entries.push({ at: when, text: `Came home to Chang'an. Crossing ${leg.lap + 2} begins`, kind: "turn" });
-        } else {
-          note(when, "Constantinople", `${name} reaches Constantinople and turns for home`, "working");
-          entries.push({ at: when, text: "Reached Constantinople and turned for home", kind: "turn" });
+    if (t.lap == null || !t.path) Object.assign(t, { lap: 0, start: 0, path: plan(a.address, t.home, 0), km: 0 });
+    // Ride on lap by lap: each stretch charts the map and is written in the journal; at a path's end the caravan turns.
+    // Only the last few crossings of a long absence are replayed: the fog has closed over anything older.
+    let k = Math.max(t.km ?? 0, t.start, total - 6 * KM_PER_HOUR);
+    for (let guard = 0; guard < 200; guard++) {
+      const r = routeOf(t.path), end = t.start + r.km, to = Math.min(total, end);
+      if (to > k) {
+        if (paint(fog, r, k - t.start, to - t.start, now)) dirty = true;
+        if (t.km != null && t.km > 0) {
+          for (const p of r.stops.slice(1, -1)) {
+            const at = t.start + p.d * r.km, mark = LANDMARK_AT[p.id];
+            if (at <= k || at > to) continue;
+            if (p.kind === "pass" && p.alt > 2000) entries.push({ at: whenAt(at), text: `Crossed the ${p.name} at ${thousands(p.alt)} m`, kind: "pass" });
+            else if (mark || p.kind === "city") entries.push({ at: whenAt(at), text: `Passed ${mark?.name ?? p.name}`, kind: "pass" });
+          }
         }
       }
+      if (total < end) break;
+      const there = r.stops[r.stops.length - 1].name, when = whenAt(end);
+      if (t.km != null && t.km > 0 && end > (t.km ?? 0)) {
+        if (t.lap % 2) {
+          note(when, there, `${name} is home in ${there} and sets out again`, "working");
+          entries.push({ at: when, text: `Came home to ${there}. Trip ${Math.floor(t.lap / 2) + 2} begins`, kind: "turn" });
+        } else {
+          note(when, there, `${name} reaches ${there} and turns for home`, "working");
+          entries.push({ at: when, text: `Reached ${there} and turned for ${home}`, kind: "turn" });
+        }
+      }
+      k = end;
+      t.lap++;
+      t.start = end;
+      t.path = plan(a.address, t.home, t.lap);
     }
-    const lap = Math.floor(u);
-    Object.assign(t, { u, lap, back: lap % 2 === 1, d: lap % 2 === 1 ? 1 - (u - lap) : u - lap });
-    const near = stopAt(t.d).near, inn = innAt(t.d)?.name;
+    const r = routeOf(t.path);
+    Object.assign(t, { km: total, back: t.lap % 2 === 1, d: Math.max(0, Math.min(1, (total - t.start) / r.km)) });
+    const near = stopAt(t).near, inn = innAt(t)?.name;
     if (changed && known) {
       if (a.status === "working" && t.last === "blocked") {
         note(start, near, `${name} rides on`, "working");
         entries.push({ at: start, text: `Rode on after waiting ${duration(start - (halted ?? start))} for your word`, kind: "working" });
       } else if (setOut) {
-        note(start, "Chang'an", `${name} (${a.program?.name ?? "agent"}) sets out on the road`, "working");
-        entries.push({ at: start, text: "Set out from Chang'an", kind: "working" });
+        note(start, home, `${name} (${a.program?.name ?? "agent"}) sets out from ${home}`, "working");
+        entries.push({ at: start, text: `Set out from ${home}, bound for ${routeOf(t.path).stops.at(-1).name}`, kind: "working" });
       } else if (a.status === "working") {
         note(start, near, inn ? `${name} leaves the caravanserai and rides on` : `${name} breaks camp and rides on`, "working");
         entries.push({ at: start, text: inn ? `Left the caravanserai in ${inn} and rode on` : `Broke camp near ${near} and rode on`, kind: "working" });
@@ -230,7 +247,7 @@ export function advance(keeper, list, now) {
     const stage = troubleOf(a, now);
     if (stage > (t.trouble ?? 0)) {
       if (known && stage >= 2 && (t.trouble ?? 0) >= 1) {
-        const storm = stormAt(t.d) === "snow" ? "snowstorm" : "sandstorm", when = start + TROUBLE[stage - 1] * MIN;
+        const storm = stormAt(t) === "snow" ? "snowstorm" : "sandstorm", when = start + TROUBLE[stage - 1] * MIN;
         const text = stage === 2 ? `Vultures gather over ${name}` : `A ${storm} closes in on ${name}`;
         note(when, near, text, "blocked");
         entries.push({ at: when, text: stage === 2 ? "Vultures began to circle overhead" : `A ${storm} closed in`, kind: "blocked" });

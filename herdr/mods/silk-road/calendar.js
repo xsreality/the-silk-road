@@ -151,6 +151,14 @@ export function easter(year) {
   return dayOf(year, month, day) + 13;
 }
 
+// ---------- Full moons, as the day falls in India: Holi and the Buddha's day ----------
+// The day of the first full moon from a given day, in India's time.
+export function fullMoonFrom(day) {
+  let k = lunation(UNIX_JD + day) - 1;
+  while (localDay(newMoon(k) + MONTH / 2, IST) < day) k++;
+  return localDay(newMoon(k) + MONTH / 2, IST);
+}
+
 // ---------- Diwali: the new moon of autumn, as the day falls in India ----------
 const IST = 5.5;
 

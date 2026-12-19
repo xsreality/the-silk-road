@@ -1,6 +1,7 @@
 // Festivals on the map: who gathers where, under which lanterns, and what lights the sky.
 import { div, image } from "gpui-kit";
 import { SQUARES, SITES, LANDMARKS, VILLAGES, SPRITES } from "./scene.js";
+import { PLACE } from "./routes.js";
 import { happenings, comingUp } from "./festivals.js";
 
 const ART = "mods/silk-road/art";
@@ -28,9 +29,9 @@ export const placeName = (key) => landmark(key)?.name ?? key;
 export const title = (s) => s[0].toUpperCase() + s.slice(1);
 
 // Where a festival gathers: the open ground beside the town, or the street in front of it where there is none.
-export function spotOf(key, along) {
+export function spotOf(key) {
   if (SQUARES[key]) return { x: SQUARES[key][0], y: SQUARES[key][1] };
-  const p = along(landmark(key)?.d ?? village(key)?.d ?? 0);
+  const p = PLACE[landmark(key)?.place] ?? village(key) ?? PLACE[key] ?? { x: 0, y: 0 };
   return { x: p.x, y: p.y + 4 };
 }
 
@@ -48,7 +49,7 @@ export function gatherings(now) {
 
 // Everything festive on the map. `ground` pieces are [y, element] so they sort in with the caravans;
 // `glow` goes over the night veil; `sky` over the fog, since fireworks can be seen from far away.
-export function fete(now, s, zk, night, along) {
+export function fete(now, s, zk, night) {
   const ground = [], glow = [], sky = [];
   const halo = (x, y, r, strength) => glow.push(image(svg("glow")).absolute().left((x - r) * s).top((y - r * 0.9) * s).w(2 * r * s).h(1.8 * r * s)
     .opacity(strength).loop("opacity", { from: strength * 0.6, to: strength, period: 900 }));
@@ -66,7 +67,7 @@ export function fete(now, s, zk, night, along) {
         kit.add(name);
       }
     }
-    const { x, y } = spotOf(place, along), id = `fete-${place}`;
+    const { x, y } = spotOf(place), id = `fete-${place}`;
     const decor = [...kit].find((k) => k in DECOR);
     if (decor) {
       const [w, h] = DECOR[decor];

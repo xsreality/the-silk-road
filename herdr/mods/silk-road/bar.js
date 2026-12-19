@@ -2,7 +2,8 @@
 import { div, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, theme, run, notify, window, terminalRows } from "herdr";
-import { advance, nameOf, stopAt, troubleOf, duration, groundY, km, mapIsOpen } from "./journey.js";
+import { advance, nameOf, stopAt, troubleOf, duration, groundY, kmFrom, placeOf, mapIsOpen } from "./journey.js";
+import { CLASSIC_ROUTE, along, classicD } from "./routes.js";
 import { meetings } from "./encounters.js";
 import { listen } from "./sounds.js";
 import { visitAt, nextVisitIn, herald } from "./famous.js";
@@ -47,9 +48,11 @@ export function renderBar(view) {
   announce(view, alerts, now);
   const visit = visitAt(now), feast = feastNews(now);
   const glide = (el) => el.transition("left", { duration: BEAT, easing: "linear" }).transition("top", { duration: BEAT, easing: "linear" });
-  const x = (d) => Math.max(0, Math.min(ROAD_W, d * ROAD_W)), y = (d) => TOP + groundY(d, ROAD_H);
+  // The small road is the classic one; a caravan elsewhere on the network shows at the point of it nearest to where it is.
+  const x = (d) => Math.max(0, Math.min(ROAD_W, d * ROAD_W)), y = (d) => TOP + groundY(CLASSIC_ROUTE, d, ROAD_H);
+  const star = visit ? classicD(along(visit.route, visit.d)) : 0;
   const worst = list.map((a) => [troubleOf(a, now), a]).filter(([n]) => n >= 2).sort((p, q) => q[0] - p[0] || (p[1].since ?? 0) - (q[1].since ?? 0))[0];
-  const word = visit ? { text: `★ ${visit.who.name} · near ${stopAt(visit.d).near}`, color: "#c8962a", bold: true,
+  const word = visit ? { text: `★ ${visit.who.name} · near ${visit.near}`, color: "#c8962a", bold: true,
     tip: `${visit.who.role}, riding to ${visit.who.to}. Click to open the map and hear the tale.` }
     : worst ? { text: `${nameOf(worst[1])} has waited ${duration(now - (worst[1].since ?? now))}`, color: t.blocked, bold: true,
       tip: "Click to open the map." }
@@ -57,11 +60,11 @@ export function renderBar(view) {
         : { text: `Next famous traveller in ${Math.max(1, Math.round(nextVisitIn(now) / 60000))}m`, color: t.dim, bold: false,
           tip: "A traveller of history rides the Silk Road every 40 minutes. Click to open the map." };
   const dots = [...list].sort((a, b) => (a.status === "blocked") - (b.status === "blocked")).map((a) => {
-    const d = trips[a.address]?.d ?? 0, stage = troubleOf(a, now), size = 7 + stage;
+    const t = trips[a.address], d = t ? classicD(placeOf(t)) : 0, stage = troubleOf(a, now), size = 7 + stage;
     return glide(div().id(`bar-${a.address}`).absolute().left(x(d) - size / 2).top(y(d) - size + 1).w(size).h(size).rounded(99)
       .bg(COLOR[a.status]).border(1).border_color("#141827"))
       .when(stage > 0, (el) => el.loop("opacity", { from: 0.3, to: 1, period: 1100 - stage * 220 }))
-      .tooltip(`${nameOf(a)} · ${WORD[a.status]} · near ${stopAt(d).near}, ${km(d)}`);
+      .tooltip(`${nameOf(a)} · ${WORD[a.status]} · near ${stopAt(t).near}, ${kmFrom(t)}`);
   });
   return h_flex().id("silk-bar").size_full().px(12).gap(10).items_center().justify_end().bg(t.chrome).border_t(1).border_color(t.border)
     .text_size(11.8).cursor_pointer().on_click(() => run("mod.open", { name: "silk-road" }))
@@ -73,7 +76,7 @@ export function renderBar(view) {
       .child(div().absolute().left(4).top(0).w(ROAD_W).h(ROAD_H + TOP + 1)
         .child(image(`${ART}/profile.png`).absolute().left(0).top(TOP).w(ROAD_W).h(ROAD_H))
         .children(dots)
-        .when(!!visit, (el) => el.child(glide(div().id(`bar-famous-${visit.slot}`).absolute().left(x(visit.d) - 5).top(y(visit.d) - 13))
+        .when(!!visit, (el) => el.child(glide(div().id(`bar-famous-${visit.slot}`).absolute().left(x(star) - 5).top(y(star) - 13))
           .text_size(11).text_color("#ffd76a").child("★")))));
 }
 

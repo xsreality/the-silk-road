@@ -1,0 +1,632 @@
+{
+ "LANDMARKS": [
+  {
+   "key": "changan",
+   "name": "Chang'an",
+   "what": "Giant Wild Goose Pagoda",
+   "d": 0.0,
+   "x": 872,
+   "y": 26
+  },
+  {
+   "key": "lanzhou",
+   "name": "Lanzhou",
+   "what": "Waterwheel on the Yellow River",
+   "d": 0.0594,
+   "x": 736,
+   "y": 61
+  },
+  {
+   "key": "jiayuguan",
+   "name": "Jiayuguan",
+   "what": "Last fort of the Great Wall",
+   "d": 0.1326,
+   "x": 600,
+   "y": 66
+  },
+  {
+   "key": "dunhuang",
+   "name": "Dunhuang",
+   "what": "Crescent Lake in the singing dunes",
+   "d": 0.1672,
+   "x": 460,
+   "y": 53
+  },
+  {
+   "key": "turpan",
+   "name": "Turpan",
+   "what": "Flaming Mountains and vineyards",
+   "d": 0.2407,
+   "x": 320,
+   "y": 68
+  },
+  {
+   "key": "kashgar",
+   "name": "Kashgar",
+   "what": "Id Kah Mosque",
+   "d": 0.3708,
+   "x": 186,
+   "y": 70
+  },
+  {
+   "key": "karakoram",
+   "name": "Tashkurgan",
+   "what": "Yurts below the Karakoram",
+   "d": 0.393,
+   "x": 132,
+   "y": 192
+  },
+  {
+   "key": "taxila",
+   "name": "Taxila",
+   "what": "Stupas of Gandhara, ancient India",
+   "d": 0.4483,
+   "x": 186,
+   "y": 222
+  },
+  {
+   "key": "khyber",
+   "name": "Khyber Pass",
+   "what": "Gateway between India and Central Asia",
+   "d": 0.4665,
+   "x": 320,
+   "y": 204
+  },
+  {
+   "key": "bamiyan",
+   "name": "Bamiyan",
+   "what": "The great Buddhas in the cliff",
+   "d": 0.501,
+   "x": 456,
+   "y": 204
+  },
+  {
+   "key": "samarkand",
+   "name": "Samarkand",
+   "what": "The Registan",
+   "d": 0.5624,
+   "x": 596,
+   "y": 220
+  },
+  {
+   "key": "bukhara",
+   "name": "Bukhara",
+   "what": "Kalyan Minaret",
+   "d": 0.5867,
+   "x": 736,
+   "y": 232
+  },
+  {
+   "key": "merv",
+   "name": "Merv",
+   "what": "Mausoleum of Sultan Sanjar",
+   "d": 0.6237,
+   "x": 868,
+   "y": 226
+  },
+  {
+   "key": "persia",
+   "name": "Persia",
+   "what": "Caravanserai and windcatchers",
+   "d": 0.7323,
+   "x": 860,
+   "y": 334
+  },
+  {
+   "key": "ctesiphon",
+   "name": "Ctesiphon",
+   "what": "Taq Kasra, the great arch",
+   "d": 0.8082,
+   "x": 792,
+   "y": 398
+  },
+  {
+   "key": "palmyra",
+   "name": "Palmyra",
+   "what": "Colonnades of the desert city",
+   "d": 0.8779,
+   "x": 592,
+   "y": 374
+  },
+  {
+   "key": "cappadocia",
+   "name": "Cappadocia",
+   "what": "Fairy chimneys",
+   "d": 0.9358,
+   "x": 392,
+   "y": 375
+  },
+  {
+   "key": "constantinople",
+   "name": "Constantinople",
+   "what": "Hagia Sophia",
+   "d": 1.0,
+   "x": 200,
+   "y": 358
+  }
+ ],
+ "STOPS": [
+  {
+   "name": "Chang'an",
+   "d": 0.0,
+   "leg": "Leaving Chang'an",
+   "alt": 400
+  },
+  {
+   "name": "Tianshui",
+   "d": 0.0331,
+   "leg": "Into the Gansu hills",
+   "alt": 1100
+  },
+  {
+   "name": "Lanzhou",
+   "d": 0.0594,
+   "leg": "Crossing the Yellow River",
+   "alt": 1520
+  },
+  {
+   "name": "Wuwei",
+   "d": 0.085,
+   "leg": "Through the Hexi Corridor",
+   "alt": 1530
+  },
+  {
+   "name": "Zhangye",
+   "d": 0.1094,
+   "leg": "Through the Hexi Corridor",
+   "alt": 1480
+  },
+  {
+   "name": "Jiayuguan",
+   "d": 0.1326,
+   "leg": "Through the last gate of the Great Wall",
+   "alt": 1700
+  },
+  {
+   "name": "Dunhuang",
+   "d": 0.1672,
+   "leg": "Leaving the caves of Dunhuang",
+   "alt": 1140
+  },
+  {
+   "name": "Hami",
+   "d": 0.2017,
+   "leg": "Along the edge of the Gobi",
+   "alt": 760
+  },
+  {
+   "name": "Turpan",
+   "d": 0.2407,
+   "leg": "Through the Flaming Mountains",
+   "alt": 30
+  },
+  {
+   "name": "Kucha",
+   "d": 0.3002,
+   "leg": "Skirting the Taklamakan",
+   "alt": 1070
+  },
+  {
+   "name": "Aksu",
+   "d": 0.325,
+   "leg": "Skirting the Taklamakan",
+   "alt": 1100
+  },
+  {
+   "name": "Kashgar",
+   "d": 0.3708,
+   "leg": "Climbing toward the Karakoram",
+   "alt": 1290
+  },
+  {
+   "name": "Tashkurgan",
+   "d": 0.393,
+   "leg": "Over the Khunjerab Pass",
+   "alt": 3090
+  },
+  {
+   "name": "Gilgit",
+   "d": 0.4176,
+   "leg": "Down the gorges of the Indus",
+   "alt": 1500
+  },
+  {
+   "name": "Taxila",
+   "d": 0.4483,
+   "leg": "Among the stupas of Gandhara",
+   "alt": 550
+  },
+  {
+   "name": "Peshawar",
+   "d": 0.4616,
+   "leg": "Toward the Khyber Pass",
+   "alt": 330
+  },
+  {
+   "name": "Khyber Pass",
+   "d": 0.4665,
+   "leg": "Through the Khyber Pass",
+   "alt": 1070
+  },
+  {
+   "name": "Kabul",
+   "d": 0.4869,
+   "leg": "Over the Hindu Kush",
+   "alt": 1790
+  },
+  {
+   "name": "Bamiyan",
+   "d": 0.501,
+   "leg": "Past the great Buddhas",
+   "alt": 2550
+  },
+  {
+   "name": "Balkh",
+   "d": 0.5267,
+   "leg": "Crossing the Oxus",
+   "alt": 365
+  },
+  {
+   "name": "Samarkand",
+   "d": 0.5624,
+   "leg": "Leaving Samarkand's bazaars",
+   "alt": 720
+  },
+  {
+   "name": "Bukhara",
+   "d": 0.5867,
+   "leg": "Into the Karakum",
+   "alt": 225
+  },
+  {
+   "name": "Merv",
+   "d": 0.6237,
+   "leg": "Across Khorasan",
+   "alt": 225
+  },
+  {
+   "name": "Nishapur",
+   "d": 0.6579,
+   "leg": "Along the Alborz",
+   "alt": 1250
+  },
+  {
+   "name": "Rayy",
+   "d": 0.7323,
+   "leg": "Across the Persian plateau",
+   "alt": 1180
+  },
+  {
+   "name": "Hamadan",
+   "d": 0.7631,
+   "leg": "Down through the Zagros",
+   "alt": 1850
+  },
+  {
+   "name": "Ctesiphon",
+   "d": 0.8082,
+   "leg": "Following the Euphrates",
+   "alt": 35
+  },
+  {
+   "name": "Dura-Europos",
+   "d": 0.8531,
+   "leg": "Into the Syrian desert",
+   "alt": 220
+  },
+  {
+   "name": "Palmyra",
+   "d": 0.8779,
+   "leg": "Toward the coast",
+   "alt": 400
+  },
+  {
+   "name": "Antioch",
+   "d": 0.9073,
+   "leg": "Through the Cilician Gates",
+   "alt": 80
+  },
+  {
+   "name": "Tarsus",
+   "d": 0.9225,
+   "leg": "Over the Taurus",
+   "alt": 25
+  },
+  {
+   "name": "Konya",
+   "d": 0.949,
+   "leg": "Across Anatolia",
+   "alt": 1020
+  },
+  {
+   "name": "Nicaea",
+   "d": 0.9899,
+   "leg": "The last miles",
+   "alt": 90
+  },
+  {
+   "name": "Constantinople",
+   "d": 1.0,
+   "leg": "Arrived",
+   "alt": 30
+  }
+ ],
+ "SPRITES": {
+  "camel": {
+   "w": 23.7,
+   "h": 27.0
+  },
+  "horse": {
+   "w": 19.5,
+   "h": 24.7
+  },
+  "monk": {
+   "w": 9.1,
+   "h": 21.8
+  },
+  "packcamel": {
+   "w": 23.7,
+   "h": 23.1
+  },
+  "packhorse": {
+   "w": 19.5,
+   "h": 20.2
+  },
+  "hero-camel": {
+   "w": 23.7,
+   "h": 27.0
+  },
+  "hero-horse": {
+   "w": 19.5,
+   "h": 24.7
+  },
+  "folk-0": {
+   "w": 5.9,
+   "h": 13.3
+  },
+  "folk-1": {
+   "w": 5.9,
+   "h": 13.0
+  },
+  "folk-2": {
+   "w": 5.9,
+   "h": 13.7
+  },
+  "skiff": {
+   "w": 12.4,
+   "h": 12.4
+  },
+  "raft": {
+   "w": 13.7,
+   "h": 11.2
+  },
+  "guffa": {
+   "w": 8.3,
+   "h": 8.8
+  },
+  "felucca": {
+   "w": 13.5,
+   "h": 16.4
+  },
+  "fisher": {
+   "w": 8.3,
+   "h": 7.2
+  },
+  "washer": {
+   "w": 6.3,
+   "h": 7.9
+  },
+  "heron": {
+   "w": 5.9,
+   "h": 6.8
+  },
+  "duck": {
+   "w": 3.6,
+   "h": 2.2
+  },
+  "buffalo": {
+   "w": 7.7,
+   "h": 4.3
+  },
+  "icefisher": {
+   "w": 5.6,
+   "h": 8.6
+  },
+  "sheep": {
+   "w": 8.5,
+   "h": 7.5
+  },
+  "yak": {
+   "w": 11.0,
+   "h": 9.5
+  },
+  "tent": {
+   "w": 23.2,
+   "h": 16.8
+  },
+  "bales": {
+   "w": 9.2,
+   "h": 8.0
+  },
+  "inn": {
+   "w": 40.0,
+   "h": 28.0
+  },
+  "fire": {
+   "w": 10,
+   "h": 10
+  },
+  "bubble": {
+   "w": 11,
+   "h": 13
+  },
+  "bonfire": {
+   "w": 16,
+   "h": 16
+  },
+  "brokenwheel": {
+   "w": 14,
+   "h": 11
+  },
+  "vulture-a": {
+   "w": 13,
+   "h": 6
+  },
+  "vulture-b": {
+   "w": 13,
+   "h": 6
+  }
+ },
+ "SQUARES": {
+  "changan": [
+   820,
+   88
+  ],
+  "jiayuguan": [
+   540,
+   126
+  ],
+  "dunhuang": [
+   408,
+   116
+  ],
+  "bukhara": [
+   708,
+   258
+  ],
+  "persia": [
+   860,
+   418
+  ],
+  "ctesiphon": [
+   754,
+   456
+  ],
+  "palmyra": [
+   618,
+   452
+  ],
+  "cappadocia": [
+   340,
+   454
+  ],
+  "Wuwei": [
+   641,
+   200
+  ],
+  "Zhangye": [
+   582,
+   173
+  ],
+  "Hami": [
+   386,
+   189
+  ],
+  "Kucha": [
+   255,
+   226
+  ],
+  "Balkh": [
+   514,
+   374
+  ],
+  "Dura-Europos": [
+   708,
+   503
+  ],
+  "Antioch": [
+   504,
+   526
+  ],
+  "Konya": [
+   427,
+   507
+  ]
+ },
+ "WHEEL": [
+  694.5,
+  74.5,
+  67.5,
+  44.0
+ ],
+ "SITES": {
+  "changan": [
+   872,
+   106
+  ],
+  "lanzhou": [
+   736,
+   102
+  ],
+  "jiayuguan": [
+   600,
+   104
+  ],
+  "dunhuang": [
+   460,
+   106
+  ],
+  "turpan": [
+   320,
+   108
+  ],
+  "kashgar": [
+   186,
+   106
+  ],
+  "karakoram": [
+   132,
+   226
+  ],
+  "taxila": [
+   186,
+   274
+  ],
+  "khyber": [
+   320,
+   272
+  ],
+  "bamiyan": [
+   456,
+   274
+  ],
+  "samarkand": [
+   596,
+   272
+  ],
+  "bukhara": [
+   736,
+   276
+  ],
+  "merv": [
+   868,
+   274
+  ],
+  "persia": [
+   860,
+   384
+  ],
+  "ctesiphon": [
+   792,
+   438
+  ],
+  "palmyra": [
+   592,
+   434
+  ],
+  "cappadocia": [
+   392,
+   440
+  ],
+  "constantinople": [
+   200,
+   436
+  ]
+ },
+ "PROFILE": {
+  "w": 2800,
+  "h": 132,
+  "base": 9,
+  "top": 6
+ }
+}

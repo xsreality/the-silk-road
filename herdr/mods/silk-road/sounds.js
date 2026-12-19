@@ -1,7 +1,5 @@
 // The sounds of the road: a short cue when the chronicle has news, and now and then, if wanted, the place a caravan is in.
 import { playSound, settings, window, checking, layoutOptions } from "herdr";
-import { STOPS, CROSSINGS } from "./scene.js";
-import { altAt } from "./journey.js";
 import { seasonOn, today } from "./calendar.js";
 
 const DIR = "mods/silk-road/sounds";
@@ -9,7 +7,6 @@ const SEC = 1000, MIN = 60000;
 // Cues come no closer than this, except a caravan in trouble; ambience waits a few minutes and gives way to cues.
 const GAP = 6 * SEC, AIR_EVERY = [3 * MIN, 6 * MIN], AIR_AFTER_CUE = 20 * SEC;
 // The deserts the road crosses: Gobi and Taklamakan, Karakum, Syria.
-const DESERTS = [[0.13, 0.37], [0.58, 0.63], [0.85, 0.89]];
 
 // The first that fits a chronicle line is its cue. Earlier in the list is more urgent when news comes together.
 const CUES = [
@@ -109,17 +106,15 @@ export function listen(events, now) {
 function placeOf(where, now) {
   const hour = new Date(now).getHours(), night = hour < 6 || hour >= 20;
   const s = seasonOn(today(now)), season = s.t >= 0.5 ? s.to : s.from;
-  const d = where.d, near = (list, r) => list.some((p) => Math.abs(p.d - d) < r);
   if (night) return season === "summer" || (season === "spring" && hour % 2 === 0) ? "crickets" : "owl";
-  if (near(CROSSINGS.filter((c) => !(c.ice && season === "winter")), 0.006)) return "river";
-  if (altAt(d) > 2800) return "gale";
-  if (near(STOPS, 0.005)) return "town";
-  if (DESERTS.some(([a, b]) => d >= a && d <= b)) return "wind";
+  if (where.river.some((c) => !(c.ice && season === "winter"))) return "river";
+  if (where.alt > 2800) return "gale";
+  if (where.town) return "town";
   if ((season === "spring" || season === "summer") && Math.floor(now / MIN) % 3 === 0) return "cuckoo";
   return where.camped ? "wind" : "road";
 }
 
-// Every few minutes, a few seconds of the place `where` ({d, camped}) is in: wind, water, a town, the night.
+// Every few minutes, a few seconds of the place `where` ({alt, town, river, camped}) is in: wind, water, a town, the night.
 export function air(where, now, soon = false) {
   if (!audio.ambience || !where || !allowed()) return;
   if (!soon && (now < nextAir || now - lastCue < AIR_AFTER_CUE)) return;

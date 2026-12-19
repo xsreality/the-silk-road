@@ -177,6 +177,22 @@
           "label": "The whole map"
         }
       ]
+    },
+    "motion": {
+      "kind": "choice",
+      "label": "Motion",
+      "description": "Let the map move, or keep it still so it costs next to nothing. X on the map also switches it.",
+      "default": "moving",
+      "choices": [
+        {
+          "value": "moving",
+          "label": "Moving"
+        },
+        {
+          "value": "still",
+          "label": "Still"
+        }
+      ]
     }
   },
   "children": [

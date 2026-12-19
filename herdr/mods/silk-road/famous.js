@@ -1,5 +1,52 @@
 // Travellers of history who ride the road now and then, each along the stretch they really travelled.
-import { dOf, heraldOnce } from "./journey.js";
+import { heraldOnce } from "./journey.js";
+import { PLACES } from "./scene.js";
+import { routeOf, stopAt, journey } from "./routes.js";
+
+const ID = Object.fromEntries(PLACES.map((p) => [p.name, p.id]));
+
+// The places each traveller's real journey passed, in order. The roads between them fill in the rest; a journey that
+// went on beyond the map leaves by its edge.
+const VIA = {
+  zhangqian: ["changan", "lanzhou", "dunhuang", "hami", "turpan", "kucha", "kashgar", "osh", "khujand", "samarkand", "termez", "balkh",
+    "kunduz", "faizabad", "wakhjir", "tashkurgan", "yarkand", "khotan", "niya", "cherchen", "miran", "yangguan", "dunhuang", "changan"],
+  ganying: ["kucha", "kashgar", "osh", "samarkand", "merv", "nishapur", "rayy", "hamadan", "ctesiphon", "basra"],
+  faxian: ["changan", "lanzhou", "zhangye", "dunhuang", "yangguan", "miran", "cherchen", "niya", "khotan", "yarkand", "tashkurgan", "gilgit",
+    "taxila", "peshawar", "lahore", "mathura", "kannauj", "lumbini", "kushinagar", "vaishali", "pataliputra", "rajgir", "bodhgaya", "varanasi",
+    "pataliputra", "tamralipti", "to_lanka"],
+  kumarajiva: ["kucha", "karashahr", "turpan", "hami", "dunhuang", "wuwei", "lanzhou", "changan"],
+  xuanzang: ["changan", "lanzhou", "wuwei", "dunhuang", "hami", "turpan", "karashahr", "kucha", "aksu", "bedel", "karakol", "suyab", "taraz",
+    "tashkent", "samarkand", "termez", "kunduz", "balkh", "bamiyan", "kabul", "peshawar", "taxila", "jalandhar", "thanesar", "kannauj",
+    "prayag", "varanasi", "vaishali", "pataliputra", "bodhgaya", "nalanda", "kannauj", "taxila", "kabul", "kunduz", "faizabad", "wakhjir",
+    "tashkurgan", "kashgar", "yarkand", "khotan", "niya", "cherchen", "dunhuang", "changan"],
+  silkprincess: ["changan", "lanzhou", "dunhuang", "yangguan", "miran", "cherchen", "niya", "khotan"],
+  miwnay: ["dunhuang", "hami", "turpan", "kucha", "aksu", "kashgar", "osh", "khujand", "samarkand"],
+  silkmonks: ["khotan", "kashgar", "samarkand", "merv", "rayy", "tabriz", "erzurum", "trebizond", "constantinople"],
+  duhuan: ["taraz", "tashkent", "samarkand", "bukhara", "merv", "nishapur", "rayy", "hamadan", "baghdad", "basra", "to_india_seas"],
+  marcopolo: ["acre", "ayas", "cappadocia", "erzurum", "tabriz", "isfahan", "yazd", "kerman", "hormuz", "kerman", "balkh", "faizabad",
+    "wakhjir", "tashkurgan", "kashgar", "yarkand", "khotan", "niya", "cherchen", "charklik", "miran", "dunhuang", "jiuquan", "zhangye",
+    "wuwei", "lanzhou", "changan", "luoyang", "to_beijing"],
+  barsauma: ["to_beijing", "luoyang", "changan", "lanzhou", "wuwei", "dunhuang", "yangguan", "miran", "khotan", "kashgar", "suyab", "taraz",
+    "samarkand", "merv", "tus", "rayy", "maragheh", "baghdad", "tabriz", "erzurum", "trebizond", "constantinople", "to_rome"],
+  ibnbattuta: ["bukhara", "samarkand", "termez", "balkh", "herat", "balkh", "kunduz", "kabul", "ghazni", "multan", "lahore", "delhi"],
+  alexander: ["nicaea", "konya", "cilicia", "tarsus", "ayas", "antioch", "tyre", "acre", "gaza", "pelusium", "alexandria", "pelusium", "gaza",
+    "damascus", "palmyra", "dura", "baghdad", "babylon", "susa", "persepolis", "isfahan", "hamadan", "rayy", "herat", "kandahar", "ghazni",
+    "kabul", "balkh", "samarkand", "khujand", "samarkand", "balkh", "kabul", "khyber", "taxila", "lahore", "jalandhar", "lahore", "multan",
+    "barbarikon", "hormuz", "kerman", "persepolis", "susa", "babylon"],
+  stein: ["gilgit", "hunza", "khunjerab", "tashkurgan", "kashgar", "yarkand", "khotan", "keriya", "niya", "cherchen", "miran", "yangguan",
+    "dunhuang"],
+  wangxuance: ["changan", "lanzhou", "xining", "riyue", "gyaring", "yushu", "nagqu", "damxung", "lhasa", "shigatse", "lhatse", "kyirong",
+    "kathmandu", "vaishali", "pataliputra", "bodhgaya"],
+  wencheng: ["changan", "tianshui", "lanzhou", "xining", "riyue", "gyaring", "yushu", "nagqu", "damxung", "lhasa"],
+  yijing: ["to_lanka", "tamralipti", "pataliputra", "nalanda"],
+};
+
+// A list of places joined up by the roads between each one and the next.
+function pathOf(via) {
+  const out = [via[0]];
+  for (let i = 1; i < via.length; i++) out.push(...journey(via[i - 1], via[i]).slice(1));
+  return out;
+}
 
 const MIN = 60000;
 // One traveller sets out at the start of every slot and is on the road for the first part of it.
@@ -104,6 +151,27 @@ export const FAMOUS = [
       "Among them was a copy of the Diamond Sutra printed in the year 868. It is the oldest printed book in the world that carries a date, nearly six hundred years older than Gutenberg's Bible. In Britain Stein was knighted. In China he is remembered as a thief. Libraries in both countries now work together to put the cave's contents online.",
       "He covered about 40,000 km of Central Asia on foot and on horseback, and lost several toes to frostbite in the Kunlun mountains. A fox terrier always went with him, and every one was named Dash. There were seven in all. He died in Kabul at eighty, days after finally getting permission to explore Afghanistan.",
     ] },
+  { key: "wangxuance", name: "Wang Xuance", years: "missions 643 to about 661", role: "Tang envoy to India", kind: "hero-horse",
+    from: "Chang'an", to: "Bodh Gaya", route: "Chang'an to Magadha by way of Tibet and Nepal, 643 to 661",
+    tales: [
+      "Wang Xuance went to India as the Tang emperor's envoy at least three times, taking the new road through Tibet and Nepal. On a cliff in Kyirong, near the Nepal border, an inscription of 658 still records his passing.",
+      "In 648 he arrived to find King Harsha dead and a usurper on the throne, who attacked his escort and robbed it. Wang escaped to Nepal, came back with Tibetan and Nepali soldiers, defeated the usurper and took him to Chang'an as a prisoner.",
+      "Emperor Taizong was curious about Indian sugar. Chinese envoys of these years brought back the way cane juice is boiled into sugar in Magadha, and Chinese sugar-makers learned the art from them.",
+    ] },
+  { key: "wencheng", name: "Princess Wencheng", years: "about 623 to 680", role: "Tang princess, queen of Tibet", kind: "hero-horse",
+    from: "Chang'an", to: "Lhasa", route: "Chang'an to Lhasa by the Tang road through Xining, 640 to 641",
+    tales: [
+      "In 641 the Tang emperor sent Princess Wencheng to marry Songtsen Gampo, the king who had united Tibet. She travelled for months by Xining and the source lakes of the Yellow River, and by tradition the king came to meet her there.",
+      "She brought with her a statue of the Buddha as a young man. Today it is the Jowo, the most sacred image in Tibet, kept in the Jokhang temple in Lhasa, where pilgrims still walk round it day and night.",
+      "Legend says she carried a mirror that showed her home, and at the Sun and Moon Pass she threw it down so she would stop looking back. Tibetans remember her as a bringer of crafts, crops and books.",
+    ] },
+  { key: "yijing", name: "Yijing", years: "635 to 713", role: "Buddhist pilgrim who went by sea", kind: "monk",
+    from: "Tamralipti", to: "Nalanda", route: "Guangzhou to India by sea, 671 to 695",
+    tales: [
+      "Yijing sailed from Guangzhou in 671 on a Persian merchant ship. He stopped in Srivijaya on Sumatra to learn Sanskrit, and landed at Tamralipti, the port of Bengal, in 673.",
+      "He studied at Nalanda for about ten years. He wrote down how its monks lived: the bells that marked the hours, the rules of the kitchen, and how a student was examined before he could take part in debate.",
+      "He came home by sea in 695 with about four hundred texts. He also wrote short lives of some sixty monks who had gone to India before him. Many of them died on the way.",
+    ] },
 ];
 
 // Each run through the list is in a new order, so the same faces do not always follow each other.
@@ -123,8 +191,9 @@ export function visitAt(now) {
   const slot = Math.floor(now / SLOT), t = (now - slot * SLOT) / RIDE;
   if (t >= 1) return null;
   const cycle = Math.floor(slot / FAMOUS.length), who = FAMOUS[order(cycle)[slot % FAMOUS.length]];
-  const from = dOf(who.from), to = dOf(who.to);
-  return { slot, who, t, d: from + (to - from) * t, back: to < from, left: (1 - t) * RIDE };
+  // Each rides the roads between the places their journey really joined, in order.
+  const route = routeOf(pathOf(VIA[who.key] ?? [ID[who.from], ID[who.to]]));
+  return { slot, who, t, d: t, route, near: stopAt(route, t).near, back: false, left: (1 - t) * RIDE };
 }
 
 export const nextVisitIn = (now) => (Math.floor(now / SLOT) + 1) * SLOT - now;
