@@ -1,0 +1,290 @@
+{
+ "at": "2026-12-19T21:29:12",
+ "label": "baseline at 2cecf84",
+ "cases": {
+  "band/empty": {
+   "built": 3622,
+   "nodes": 3622,
+   "loops": 422,
+   "ms": 2.5,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "e8fb8c6dc597"
+  },
+  "band/one": {
+   "built": 3670,
+   "nodes": 3671,
+   "loops": 418,
+   "ms": 2.78,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "1dfdd50d403e"
+  },
+  "band/five": {
+   "built": 3198,
+   "nodes": 3198,
+   "loops": 418,
+   "ms": 2.35,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "9bfd50a92b22",
+   "wakeups": 461,
+   "renders": 154
+  },
+  "band/five/close": {
+   "built": 1901,
+   "nodes": 1899,
+   "loops": 359,
+   "ms": 2.1,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "26eeeab7abf7"
+  },
+  "band/twenty": {
+   "built": 2994,
+   "nodes": 2999,
+   "loops": 498,
+   "ms": 2.93,
+   "writes": 0.6,
+   "bytes": 23975,
+   "visible": "650058e8dda5"
+  },
+  "band/resting": {
+   "built": 3650,
+   "nodes": 3653,
+   "loops": 416,
+   "ms": 2.64,
+   "writes": 0.2,
+   "bytes": 1312,
+   "visible": "a5170fc96e5b",
+   "wakeups": 461,
+   "renders": 154
+  },
+  "band/night": {
+   "built": 2409,
+   "nodes": 2406,
+   "loops": 417,
+   "ms": 2.24,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "56b5a01e89ec"
+  },
+  "band/festival": {
+   "built": 2283,
+   "nodes": 2276,
+   "loops": 445,
+   "ms": 1.8,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "0b9a319d6531"
+  },
+  "band/still": {
+   "built": 3198,
+   "nodes": 3198,
+   "loops": 0,
+   "ms": 2.53,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "9d9243dcfa6d",
+   "wakeups": 461,
+   "renders": 15
+  },
+  "band/covered": {
+   "built": 1027,
+   "nodes": 60,
+   "loops": 0,
+   "ms": 1.05,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "918f109874d2",
+   "wakeups": 461,
+   "renders": 156
+  },
+  "dialog/empty": {
+   "built": 3473,
+   "nodes": 3473,
+   "loops": 357,
+   "ms": 2.66,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "5277acbb1d3a"
+  },
+  "dialog/five": {
+   "built": 3336,
+   "nodes": 3336,
+   "loops": 355,
+   "ms": 2.96,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "c1379d5bd70d",
+   "wakeups": 462,
+   "renders": 156
+  },
+  "dialog/five/close": {
+   "built": 2410,
+   "nodes": 2408,
+   "loops": 367,
+   "ms": 2.48,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "97a36b420438"
+  },
+  "dialog/five/west": {
+   "built": 2742,
+   "nodes": 2740,
+   "loops": 604,
+   "ms": 2.74,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "ab20a2b950f9"
+  },
+  "dialog/five/city": {
+   "built": 1345,
+   "nodes": 1343,
+   "loops": 223,
+   "ms": 1.57,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "12e88af734d9"
+  },
+  "dialog/five/desert": {
+   "built": 1857,
+   "nodes": 1857,
+   "loops": 288,
+   "ms": 1.91,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "c48671b3fd0c"
+  },
+  "dialog/twenty": {
+   "built": 3490,
+   "nodes": 3495,
+   "loops": 435,
+   "ms": 2.94,
+   "writes": 0.6,
+   "bytes": 23975,
+   "visible": "6d3b89bb0800"
+  },
+  "dialog/twenty/city": {
+   "built": 1658,
+   "nodes": 1660,
+   "loops": 303,
+   "ms": 2.35,
+   "writes": 0.6,
+   "bytes": 23975,
+   "visible": "3921b14192d0"
+  },
+  "dialog/night/close": {
+   "built": 2062,
+   "nodes": 2059,
+   "loops": 366,
+   "ms": 2.06,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "39207b56e9eb"
+  },
+  "dialog/festival/close": {
+   "built": 2090,
+   "nodes": 2083,
+   "loops": 394,
+   "ms": 1.68,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "175ee61e1b97"
+  },
+  "dialog/still/close": {
+   "built": 2410,
+   "nodes": 2408,
+   "loops": 0,
+   "ms": 2.32,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "5e0484a648e8"
+  },
+  "dialog/five/north": {
+   "built": 1356,
+   "nodes": 1354,
+   "loops": 230,
+   "ms": 1.53,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "67372da1f6fe"
+  },
+  "dialog/five/south": {
+   "built": 1576,
+   "nodes": 1574,
+   "loops": 260,
+   "ms": 1.62,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "32b1fd209e2f"
+  },
+  "dialog/five/east": {
+   "built": 1525,
+   "nodes": 1523,
+   "loops": 259,
+   "ms": 1.67,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "fb2f933020fb"
+  },
+  "dialog/five/westEdge": {
+   "built": 1450,
+   "nodes": 1448,
+   "loops": 327,
+   "ms": 1.69,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "b1b9618589a8"
+  },
+  "band/twenty/city": {
+   "built": 1268,
+   "nodes": 1270,
+   "loops": 318,
+   "ms": 1.99,
+   "writes": 0.6,
+   "bytes": 23975,
+   "visible": "42b434493ba3"
+  },
+  "sidebar/five": {
+   "built": 168,
+   "nodes": 168,
+   "loops": 0,
+   "ms": 0.24,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "10ec73500e19",
+   "wakeups": 461,
+   "renders": 154
+  },
+  "sidebar/twenty": {
+   "built": 336,
+   "nodes": 336,
+   "loops": 0,
+   "ms": 0.71,
+   "writes": 0.6,
+   "bytes": 23975,
+   "visible": "c872a4603a2c"
+  },
+  "bar/five": {
+   "built": 12,
+   "nodes": 12,
+   "loops": 1,
+   "ms": 0.16,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "36058df9e41e",
+   "wakeups": 250,
+   "renders": 4
+  },
+  "bar/empty": {
+   "built": 7,
+   "nodes": 7,
+   "loops": 0,
+   "ms": 0.13,
+   "writes": 0,
+   "bytes": 0,
+   "visible": "042cfe29c318"
+  }
+ }
+}

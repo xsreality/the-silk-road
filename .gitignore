@@ -4,3 +4,4 @@ jsconfig.json
 tools/.venv/
 tools/geo/raw/
 herdr/mods/silk-road/tools/cpu-history.jsonl
+herdr/mods/silk-road/tools/render-history.jsonl
