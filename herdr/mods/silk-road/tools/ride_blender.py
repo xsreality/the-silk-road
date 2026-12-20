@@ -7,6 +7,7 @@ sunlight with cast shadows, the surface direction and the depth as PNGs in OUT/N
 feet and of the points ropes and banners hang from in OUT/NAME/points.json."""
 import json
 import math
+import random
 import sys
 from pathlib import Path
 
@@ -434,7 +435,9 @@ CAMEL_SHAPE = {
 }
 
 
-def camel(hide="#c39058"):
+def camel(hide="#c39058", pose=None):
+    """A Bactrian camel. `pose`, given the beast, sets the shape it is drawn in, so its long hair hangs down from it;
+    by default it walks."""
     arm, meshes = load("alpaca", 0.5)
     body = meshes[0]
     hooves_on_legs(arm, body)
@@ -467,7 +470,97 @@ def camel(hide="#c39058"):
         f.use_smooth = True
     beast = Beast(arm, body, "AnimalArmature|Walk", CAMEL_SHAPE, centre)
     arm.data.pose_position = "POSE"
+    shaggy(beast, "#" + "".join(f"{int(v * 0.51):02x}" for v in rgb(main)), pose or (lambda b: b.pose_at(None)))
     return beast
+
+
+CAMEL_BULK = {"Torso": 1.0, "Torso2": 1.0, "Torso3": 0.8, "Back": 0.6, "Body": 0.6, "Neck1": 0.9, "Neck2": 0.8, "Neck3": 0.5,
+        "FrontShoulder.L": 0.6, "FrontShoulder.R": 0.6, "BackShoulder.L": 0.4, "BackShoulder.R": 0.4,
+        "FrontUpperLeg.L": 0.35, "FrontUpperLeg.R": 0.35, "BackLeg.L": 0.3, "BackLeg.R": 0.3}
+# Where the long hair grows: groups, which way the skin must face, how long the locks are, and how they hang
+# (0 straight out from the skin, 1 straight down).
+CAMEL_HAIR = [
+    (("Neck1", "Neck2", "Neck3"), lambda n: n.z < -0.1, 1.6, 0.92),       # the long beard down the whole throat
+    (("Neck1", "Neck2", "Neck3"), lambda n: abs(n.z) <= 0.4, 0.5, 0.9),      # shaggy sides of the neck
+    (("Head", "Ear1.L", "Ear1.R"), lambda n: n.z > 0.15, 1.0, 0.5),       # the shaggy mop on top of the head
+    (("Neck2", "Neck3", "Head"), lambda n: n.z > 0.4, 0.6, 0.2),             # the crest and the forelock
+    (("Torso2",), lambda n: n.z > 0.6, 0.45, 0.1),                           # tufts on the hump tops
+    (("FrontUpperLeg.L", "FrontUpperLeg.R", "FrontShoulder.L", "FrontShoulder.R"), lambda n: abs(n.z) < 0.8, 1.0, 0.9),  # leg chaps
+]
+
+
+def shaggy(beast, dark, pose, bulk=0.05, hair=0.085):
+    """A Bactrian camel in its winter coat: the body and neck filled out, and long hair hanging from the throat, the
+    head, the neck and the upper forelegs, darker than the rest."""
+    body = beast.body
+    vs = body.data.vertices
+    lo = Vector([min(v.co[i] for v in vs) for i in range(3)]); hi = Vector([max(v.co[i] for v in vs) for i in range(3)])
+    size = (hi - lo).length
+    names = {g.index: g.name for g in body.vertex_groups}
+    w = [{names[e.group]: e.weight for e in v.groups} for v in vs]
+    for v, g in zip(vs, w):
+        k = min(1.0, sum(g.get(n, 0) * s for n, s in CAMEL_BULK.items()))
+        v.co += v.normal * size * bulk * k
+    body.data.update()
+    update()
+    # The back is higher now: the saddle, and so the rider, sit on it, not sunk into it.
+    beast.top = ray(beast.top + UP * 3, -UP) or beast.top
+    # The hair: locks hang from the skin where it grows, bound to the same bones as their roots. Which way is down,
+    # and which way the skin faces, are judged in the shape the camel is drawn in, not its model's rest.
+    pose(beast)
+    update()
+    fur = body.copy()
+    fur.data = bpy.data.meshes.new("camel-hair")
+    for m in list(fur.modifiers):
+        if m.type == "SUBSURF":
+            fur.modifiers.remove(m)
+    bpy.context.collection.objects.link(fur)
+    for g in body.vertex_groups:
+        if g.name not in fur.vertex_groups:
+            fur.vertex_groups.new(name=g.name)
+    index = {g.name: g.index for g in fur.vertex_groups}
+    arm = beast.arm
+    update()
+    to_arm = (arm.matrix_world.inverted() @ body.matrix_world).to_3x3()
+    world_down = (arm.matrix_world.inverted().to_3x3() @ Vector((0, 0, -1))).normalized()
+    turns = {}
+    for pb in arm.pose.bones:
+        m = (pb.matrix @ pb.bone.matrix_local.inverted()).to_3x3()
+        turns[pb.name] = (m, m.inverted())
+    bm = bmesh.new()
+    dl = bm.verts.layers.deform.verify()
+    rnd = random.Random(7)
+    for v, g in zip(vs, w):
+        main = max(g, key=g.get) if g else None
+        if main not in turns:
+            continue
+        m, back = turns[main]
+        normal = (m @ (to_arm @ v.normal)).normalized()
+        for groups, faces, long, hang in CAMEL_HAIR:
+            if sum(g.get(n, 0) for n in groups) <= 0.5 or not faces(normal):
+                continue
+            for _ in range(3):
+                if rnd.random() > 0.7:
+                    continue
+                way = (normal * (1 - hang) + world_down * hang).normalized()
+                way = (to_arm.inverted() @ (back @ way)).normalized()
+                reach = size * hair * long * (0.5 + 0.9 * rnd.random())
+                side = way.cross(Vector((1, 0, 0)) if abs(way.x) < 0.9 else Vector((0, 1, 0))).normalized()
+                other = way.cross(side)
+                r = size * hair * 0.22
+                root = v.co - v.normal * r * 0.5 + (side * rnd.uniform(-1, 1) + other * rnd.uniform(-1, 1)) * r
+                ring = [bm.verts.new(root + (side * math.cos(a) + other * math.sin(a)) * r) for a in (0, 2.1, 4.2)]
+                tip = bm.verts.new(root + way * reach)
+                for q in ring + [tip]:
+                    for name, wt in g.items():
+                        q[dl][index[name]] = wt
+                for i in range(3):
+                    bm.faces.new((ring[i], ring[(i + 1) % 3], tip))
+            break
+    bm.to_mesh(fur.data)
+    bm.free()
+    fur.data.materials.append(material("camel-hair", dark))
+    return fur
 
 
 def horse(hide="#8a4f2a"):
@@ -706,7 +799,13 @@ def person(look, scale=0.95, robe=True, turban="#f1ebdd"):
     # A long robe from the waist to the shins, bound to the legs so it swings with them.
     if robe:
         gown(arm, look, hips, scale)
+    # The crown is found by a ray from above, which must meet this head and nothing built before it.
+    others = [o for o in bpy.context.scene.objects if o.type == "MESH" and o not in meshes and not o.hide_viewport]
+    for o in others:
+        o.hide_viewport = True
     crown = ray(head + UP * 2, -UP) or top
+    for o in others:
+        o.hide_viewport = False
     if look != "monk":
         ornament(arm, "Head", crown - UP * 0.03 * scale - fwd * 0.015 * scale, (0.15 * scale, 0.155 * scale, 0.095 * scale), turban, f"turban-{look}")
     if look.startswith("rider") or look == "lute":
@@ -947,7 +1046,7 @@ def turned(beast):
 def resting_camel(lead):
     def build(out, name):
         s = reset()
-        b = camel()
+        b = camel(pose=couch)
         couch(b)
         update()
         if lead:
