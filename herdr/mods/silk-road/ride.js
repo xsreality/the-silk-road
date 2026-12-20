@@ -725,8 +725,8 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       if (party) label(m, i ? lead + seats[i - 1]*u + 14*u : seat.x, g + 22*u);
     });
     if (companion) guest(u, g, size, at);
-    // Standing about at the halt, each now and then waves, stretches or looks round.
-    else seated.forEach((m, i) => {
+    // Standing about at the halt, before the fire is lit, each now and then waves, stretches or looks round.
+    if (at === 0) seated.forEach((m, i) => {
       const gesture = ["idle", "wave", "idle", "reach"][(Math.floor(clock / 8) + i*3) % 4], [w, h] = CAMP[`stand-${gesture}`] ?? CAMP["camp-sitter"];
       const x = lead - 70*u + i*34*u;
       if (CAMP[`stand-${gesture}`]) piece(`stand-${gesture}-r`, x - w*cu/2, g + 3);

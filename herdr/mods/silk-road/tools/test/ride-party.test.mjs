@@ -100,6 +100,14 @@ test("scouts riding side by side talk a while, taking turns, and stand about at 
   assert.ok(halt.some((s) => s.some((f) => /stand-(wave|reach)-r/.test(f))));
 });
 
+test("once the fire is lit the party sits round it and no one also stands", () => {
+  for (const stage of ["fire", "tents", "settled"]) for (let k = 0; k < 4; k++) {
+    const s = sources(draw({ members: crew(3, "resting"), stage, now: NOW + k*8000 }));
+    assert.ok(s.some((f) => /camp-sitter/.test(f)), stage);
+    assert.ok(!s.some((f) => /stand-(idle|wave|reach)|walk-guide-still/.test(f)), stage);
+  }
+});
+
 test("at a ford the party wades through shallow water, but not in a town's streets", () => {
   const fords = EDGES.filter((x) => x.cross?.length && !x.sea).map((e) => draw({ trip: { path: [e.a, e.b], d: e.cross[0][0] / e.km } }));
   assert.ok(fords.some((tree) => has(tree, /party-ford/) && has(tree, /party-ripple-/)));
