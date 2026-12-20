@@ -8,7 +8,7 @@ import { book } from "../../book.js";
 const find = (tree, id) => [...walk(tree)].find((el) => el.elId === id);
 const ids = (tree) => [...walk(tree)].map((el) => el.elId).filter(Boolean);
 
-test("a new expedition shows its departure card, and its cargo can be chosen", async () => {
+test("a new expedition shows its departure card, where its cargo and its journey can be chosen", async () => {
   const { view } = await stage("fresh", "sidebar");
   // First in this file: module state is shared, and this space has not set out in any test before it.
   const tree = view.render();
@@ -17,6 +17,11 @@ test("a new expedition shows its departure card, and its cargo can be chosen", a
   find(tree, `goods-${e.id}-tea`).handlers.on_click({}, new Cx());
   assert.equal(e.goods, "tea");
   assert.ok(find(view.render(), `trace-${e.id}`));
+  find(view.render(), `way-${e.id}-discover`).handlers.on_click({}, new Cx());
+  assert.equal(e.journey?.mode, "discover");
+  assert.equal(e.path.at(-1), e.journey.to);
+  assert.equal(e.goods, "tea");
+  assert.ok(find(view.render(), `way-${e.id}-jade`));
 });
 
 test("the caravanserai lists who needs your word first, oldest wait first, with a way to go to it", async () => {
@@ -74,4 +79,18 @@ test("with the layout's Pace option, the book points to Settings instead of offe
   host.options = {};
   assert.equal(find(tree, "pace-express"), undefined);
   assert.ok([...walk(tree)].some((el) => el.kids.some((k) => typeof k === "string" && k.includes("Settings > Look > Pace"))));
+});
+
+test("the passport shows each region, and a place not found yet can be made the next journey", async () => {
+  const map = (await stage("five", "dialog")).view;
+  if (!find(map.render(), "book")) map.key({ key: "b", modifiers: {} }, new Cx(), []);
+  let tree = map.render();
+  assert.ok(find(tree, "region-china") && find(tree, "region-rome"));
+  find(tree, "region-persia").handlers.on_click({}, new Cx());
+  tree = map.render();
+  const go = [...walk(tree)].find((el) => el.elId?.startsWith("go-"));
+  assert.ok(go, "a place not found yet can be chosen");
+  go.handlers.on_click({}, new Cx());
+  const queued = Object.values(book.ledger.expeditions).find((x) => x.nextJourney?.mode === "place");
+  assert.equal(queued?.nextJourney.to, go.elId.slice(3));
 });

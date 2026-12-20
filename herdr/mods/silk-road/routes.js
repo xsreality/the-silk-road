@@ -21,8 +21,9 @@ export function hash(s) {
 // The home city of a space, the same for every copy of the mod.
 export const homeOf = (space) => HOMES[hash(String(space ?? "")) % HOMES.length];
 
-// The cheapest way from a to b. weight(edge index, km) prices each road; leaves of the map's edge are never passed through.
-function shortest(a, b, weight) {
+// The cheapest ways out of a, by weight(edge index, km), as far as b when it is given. to(p) is the path to p, or null
+// when no road leads there; km(p) its length. Leaves of the map's edge are never passed through.
+export function reach(a, weight, b = null) {
   const best = new Map([[a, 0]]), from = new Map(), done = new Set(), todo = [[0, a]];
   while (todo.length) {
     let k = 0;
@@ -36,15 +37,27 @@ function shortest(a, b, weight) {
       const c = cost + weight(l.edge, EDGES[l.edge].km);
       if (c < (best.get(l.to) ?? Infinity)) {
         best.set(l.to, c);
-        from.set(l.to, n);
+        from.set(l.to, [n, l.edge]);
         todo.push([c, l.to]);
       }
     }
   }
-  const path = [b];
-  while (path[0] !== a && from.has(path[0])) path.unshift(from.get(path[0]));
-  return path[0] === a ? path : [a, b];
+  const to = (p) => {
+    if (p === a) return [a];
+    if (!from.has(p)) return null;
+    const path = [p];
+    while (path[0] !== a) path.unshift(from.get(path[0])[0]);
+    return path;
+  };
+  const km = (p) => {
+    let sum = 0;
+    for (let n = p; n !== a && from.has(n); n = from.get(n)[0]) sum += EDGES[from.get(n)[1]].km;
+    return sum;
+  };
+  return { to, km };
 }
+
+const shortest = (a, b, weight) => reach(a, weight, b).to(b) ?? [a, b];
 
 // The cheapest way between two places by distance.
 const journeys = new Map();

@@ -10,7 +10,7 @@ import { heraldFeasts } from "./festivals.js";
 import { placeName } from "./fete.js";
 import { PLACE } from "./routes.js";
 import { book, open as openBook, touched, save } from "./book.js";
-import { spaceFor, step as moveExpedition, tripOf, setPace } from "./expedition.js";
+import { spaceFor, step as moveExpedition, tripOf, setPace, setOut, queue } from "./expedition.js";
 import { ITINERARIES, LETTERS } from "./itineraries.js";
 import { PACES } from "./ledger.js";
 
@@ -165,20 +165,17 @@ export const choose = {
     // A choice counts only until the fork is reached.
     if (choice && !letter.decided) letter.choice = choice;
   }),
+  // Before it sets out, an expedition can take another journey: "jade", "discover" or "wander".
   departure: (keeper, id, { cargo, itinerary }, now = Date.now()) => change(keeper, now, (l) => {
     const e = l.expeditions[id];
     if (!e || e.km > e.start) return false;
     if (cargo) e.goods = cargo;
-    if (itinerary === "wander" && e.itinerary) {
-      e.itinerary = null;
-      e.lap = -1;
-      e.path = [e.path[0]];
-    } else if (itinerary && itinerary !== "wander" && !e.itinerary) e.next = itinerary;
+    if (itinerary) setOut(l, e, itinerary, now);
   }),
-  next: (keeper, id, itinerary, now = Date.now()) => change(keeper, now, (l) => {
+  // What comes after the present journey: "auto", "jade", "wander" or a place id (expedition.js queue).
+  next: (keeper, id, choice, now = Date.now()) => change(keeper, now, (l) => {
     const e = l.expeditions[id];
-    if (!e || e.itinerary) return false;
-    e.next = itinerary;
+    return !!e && queue(e, choice);
   }),
   continueWith: (keeper, spaceId, id, now = Date.now()) => change(keeper, now, (l) => {
     const s = l.spaces[spaceId];

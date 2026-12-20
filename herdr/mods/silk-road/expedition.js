@@ -2,10 +2,14 @@
 // Distance is anchored: each stretch of work is added at the pace in force while it was done, so changing the pace
 // never moves a caravan back or on. The places it passes become discoveries, for good.
 import { PLACE, plan, routeOf, journey, homeOf } from "./routes.js";
+import { HOMES } from "./scene.js";
 import { ITINERARIES, LETTERS } from "./itineraries.js";
 import { rateOf } from "./ledger.js";
+import { explore, wayTo, edgesOf } from "./explore.js";
 
 const JOURNAL = 400;
+// A space whose caravan has not been looked at for this long is taken as closed: others may ride where it rode.
+const ACTIVE = 3 * 86400000;
 
 // A path through each place in turn, by the roads between them.
 export function joined(places) {
@@ -33,7 +37,64 @@ function riding(e) {
   return { it, stage, places: new Set(places) };
 }
 
-// The path an expedition takes once it reaches the end of its leg.
+// The caravans of the other spaces still open.
+const company = (l, e, at) => Object.values(l.spaces).filter((s) => s.id !== e.space).map((s) => l.expeditions[s.expedition])
+  .filter((x) => x && at - x.at < ACTIVE);
+
+// The home of a new space: its own by the hash when no open space lives there, else the next one free, else the one
+// fewest open spaces share.
+function homeFor(l, space, at) {
+  const used = new Map();
+  for (const s of Object.values(l.spaces)) {
+    const x = l.expeditions[s.expedition];
+    if (s.id !== space && x && at - x.at < ACTIVE) used.set(x.home, (used.get(x.home) ?? 0) + 1);
+  }
+  const start = HOMES.indexOf(homeOf(space));
+  let best = null;
+  for (let k = 0; k < HOMES.length; k++) {
+    const h = HOMES[(start + k) % HOMES.length];
+    if (best == null || (used.get(h) ?? 0) < (used.get(best) ?? 0)) best = h;
+  }
+  return best;
+}
+
+// Sets out from `here` on a journey ({ mode: "discover" | "wander" | "place", to }) and returns its path, or null
+// when it leads nowhere. Somewhere new is worked out now, from the passport and where the other caravans are.
+function begin(l, e, choice, here, at) {
+  if (choice.mode === "wander") {
+    e.journey = { mode: "wander" };
+    if (here !== e.home) return journey(here, e.home);
+    e.lap = (e.lap ?? -1) + 1;
+    if (e.lap % 2) e.lap++;
+    return plan(e.seed, e.home, e.lap);
+  }
+  const ways = { found: l.discoveries, at, seed: `${e.seed}#${e.legs}` };
+  if (choice.mode === "place" && PLACE[choice.to] && choice.to !== here) {
+    const path = wayTo(here, choice.to, ways);
+    if (path) { e.journey = { mode: "place", to: choice.to }; return path; }
+  }
+  const others = company(l, e, at);
+  const pick = explore(here, { ...ways, crowd: new Set(others.flatMap((x) => [PLACE[x.path[0]]?.land, PLACE[endOf(x)]?.land])),
+    taken: new Set(others.map(endOf)) });
+  if (!pick) return null;
+  e.journey = { mode: "discover", to: pick.to };
+  return pick.path;
+}
+
+// Home at the end of a journey: a wanderer by its own road back, anyone else by the roads most worth riding, shunning
+// the way out.
+function homeward(l, e, here, at) {
+  if (!e.journey || e.journey.mode === "wander") {
+    e.lap = (e.lap ?? -1) + 1;
+    const path = plan(e.seed, e.home, e.lap);
+    return path[0] === here ? path : journey(here, e.home);
+  }
+  e.journey = { ...e.journey, home: true };
+  return wayTo(here, e.home, { found: l.discoveries, at, seed: `${e.seed}#${e.legs}`, avoid: edgesOf(e.path) }) ?? journey(here, e.home);
+}
+
+// The path an expedition takes once it reaches the end of its leg: the chapter being ridden, then what was chosen
+// next, then home; from home, a journey chosen for it unless one was chosen by hand.
 function nextPath(l, e, events, at) {
   const here = endOf(e), it = e.itinerary && ITINERARIES[e.itinerary.id];
   if (!it && e.next) {
@@ -44,10 +105,10 @@ function nextPath(l, e, events, at) {
   if (it) {
     const i = e.itinerary.stage, stage = it.stages[i];
     if (!stage) {
-      // The chapter is over: home by the shortest road, then out and back again as before.
       e.itinerary = null;
       e.lap = -1;
-      return here === e.home ? nextPath(l, e, events, at) : journey(here, e.home);
+      e.journey = { mode: "chapter" };
+      return nextPath(l, e, events, at);
     }
     e.itinerary.stage = i + 1;
     e.itinerary.riding = i;
@@ -61,10 +122,44 @@ function nextPath(l, e, events, at) {
     note(l, `${e.id}:fork:${stage.fork}`, at, e, "fork", fork.at, `Took the road ${fork.options[took].label.replace(/^By /, "by ").replace(/^Over /, "over ")}${letter?.choice ? "" : ", as no word came"}`);
     return ride(here, fork.options[took].via);
   }
-  // Out to another home city and back, as a caravan of the classic road does, from wherever the last leg ended.
-  e.lap = (e.lap ?? -1) + 1;
-  const path = plan(e.seed, e.home, e.lap);
-  return path[0] === here ? path : journey(here, e.home);
+  if (e.nextJourney) {
+    const choice = e.nextJourney;
+    e.nextJourney = null;
+    const path = begin(l, e, choice, here, at);
+    if (path) return path;
+  }
+  if (here !== e.home) return homeward(l, e, here, at);
+  return begin(l, e, { mode: e.way ?? "discover" }, here, at) ?? [here];
+}
+
+// A new start for an expedition still at home: "jade", "discover" or "wander".
+export function setOut(l, e, way, at) {
+  const here = e.path[0];
+  Object.assign(e, { next: null, nextJourney: null, journey: null, itinerary: null, lap: -1 });
+  if (way === "jade") {
+    e.itinerary = { id: "jade", version: ITINERARIES.jade.version, stage: 1, riding: 0 };
+    e.path = ride(here, ITINERARIES.jade.stages[0].to);
+    return;
+  }
+  e.way = way === "wander" ? "wander" : null;
+  e.path = begin(l, e, { mode: way }, here, at) ?? [here];
+}
+
+// What an expedition does once its present journey is over: "auto" leaves it to be chosen then (somewhere new), "jade"
+// rides the chapter, "wander" goes out to the home cities and back from then on, and a place id goes there.
+export function queue(e, choice) {
+  if (choice === "jade") {
+    if (e.itinerary?.id === "jade") return false;
+    e.next = "jade";
+    e.nextJourney = null;
+    return true;
+  }
+  if (choice !== "auto" && choice !== "wander" && !(PLACE[choice] && PLACE[choice].kind !== "edge")) return false;
+  e.next = null;
+  if (PLACE[choice]) { e.nextJourney = { mode: "place", to: choice }; return true; }
+  e.way = choice === "wander" ? "wander" : null;
+  e.nextJourney = e.way ? { mode: "wander" } : null;
+  return true;
 }
 
 // A stop passed: a discovery the first time, and whatever the chapter being ridden makes of it.
@@ -131,20 +226,16 @@ function ride_(l, e, to, events) {
 
 // A new expedition for a space, from its home city. With `legacy`, it carries on an older caravan's trip exactly
 // where it was, on the same roads that caravan would have taken.
-export function found(l, space, now, { legacy = null, n = 0 } = {}) {
+export function found(l, space, now, { legacy = null, n = 0, home = null } = {}) {
   const id = legacy ? `x:${space}:${legacy.address}` : `x:${space}:${n}`;
-  const home = legacy?.home ?? homeOf(space);
+  home = legacy?.home ?? home ?? homeOf(space);
   const e = legacy
     ? { id, space, seed: legacy.address, home, lap: legacy.lap, legs: legacy.lap, path: [...legacy.path], start: legacy.start, km: legacy.km,
       itinerary: null, legacy: legacy.address }
-    : { id, space, seed: id, home, lap: 0, legs: 0, path: plan(id, home, 0), start: 0, km: 0,
-      itinerary: { id: "jade", version: ITINERARIES.jade.version, stage: 0, riding: null }, legacy: null };
-  if (!legacy) {
-    e.path = ride(home, ITINERARIES.jade.stages[0].to);
-    e.itinerary.stage = 1;
-    e.itinerary.riding = 0;
-  }
+    : { id, space, seed: id, home, lap: 0, legs: 0, path: [home], start: 0, km: 0, itinerary: null, legacy: null };
   Object.assign(e, { created: now, at: now, halt: now, rate: rateOf(l.settings.pace), runFrom: null, worked: legacy?.worked ?? 0, arrived: [], chapters: [], route: [] });
+  // The first sets out on the Jade Road; while another open space rides it, a new one goes somewhere new instead.
+  if (!legacy) setOut(l, e, company(l, e, now).some((x) => x.itinerary?.id === "jade") ? "discover" : "jade", now);
   l.expeditions[id] = e;
   return e;
 }
@@ -152,7 +243,7 @@ export function found(l, space, now, { legacy = null, n = 0 } = {}) {
 // The space record for a space seen now, with an expedition: an older caravan of the space carries on if there is
 // one (the furthest travelled; the rest are kept to choose from), else a new one sets out from home.
 export function spaceFor(l, sp, members, now) {
-  const s = l.spaces[sp.id] ??= { id: sp.id, name: sp.name, home: homeOf(sp.id), expedition: null, archived: [] };
+  const s = l.spaces[sp.id] ??= { id: sp.id, name: sp.name, home: null, expedition: null, archived: [] };
   if (sp.name) s.name = sp.name;
   if (s.expedition && l.expeditions[s.expedition]) return s;
   // A caravan that never left home has no journey to carry on: the space sets out afresh, on the Jade Road.
@@ -164,8 +255,10 @@ export function spaceFor(l, sp, members, now) {
       if (!s.expedition) s.expedition = e.id; else s.archived.push(e.id);
     }
   } else {
-    s.expedition = found(l, sp.id, now, { n: s.archived.length + Object.values(l.expeditions).filter((x) => x.space === sp.id).length }).id;
+    s.home ??= homeFor(l, sp.id, now);
+    s.expedition = found(l, sp.id, now, { home: s.home, n: s.archived.length + Object.values(l.expeditions).filter((x) => x.space === sp.id).length }).id;
   }
+  s.home ??= l.expeditions[s.expedition].home;
   return s;
 }
 

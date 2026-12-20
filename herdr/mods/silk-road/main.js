@@ -1983,7 +1983,7 @@ export default class SilkRoad extends View {
         .child(h_flex().flex_wrap().gap(4).children(chips)
           .child(div().flex_none().px(6).py(1).rounded(3).border(1).border_color("#e2bf6a55").font_family(SERIF).italic().text_size(10.5)
             .text_color(GOLD).tooltip("This space's caravans set out from here and come home here")
-            .child(`home · ${PLACE[homeOf(sp?.id ?? members[0]?.space)]?.name ?? ""}`)))
+            .child(`home · ${PLACE[expedition?.home ?? homeOf(sp?.id ?? members[0]?.space)]?.name ?? ""}`)))
         .when(!!expedition, (el) => el.child(div().font_family(SERIF).italic().text_size(11).text_color(DIM)
           .child(`${whereabouts(this.book, expedition)}${party && departed(expedition) ? ` · ${party.sea ? (party.working ? "under sail" : "at anchor")
             : party.working ? "on the move" : CAMP_WORD[party.stage]}` : ""}`))
