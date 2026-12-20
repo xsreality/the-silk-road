@@ -13,7 +13,7 @@ import { step, close as closeWorld } from "./world.js";
 import { attention, letters, departure, bookSheet, expeditionOf, departed, whereabouts, foundCount, unreadCount, FINDABLE } from "./pages.js";
 import { fete, gatherings, spotOf, placeName, title, feastNews } from "./fete.js";
 import { PLACE, CLASSIC_ROUTE, along as alongRoute, stopAt as stopOn, homeOf, routeOf } from "./routes.js";
-import { rideAlong, FRAME } from "./ride.js";
+import { rideAlong, landscape, FRAME } from "./ride.js";
 import { partyOf, WORD as ROLE_WORD } from "./party.js";
 import { haltOf } from "./expedition.js";
 import { BENCH } from "./bench.js";
@@ -699,16 +699,24 @@ export default class SilkRoad extends View {
     return BANNERS[this.bannerOf[a.space] ?? 0];
   }
 
-  // Where the ambience comes from: the caravan the camera follows, or else the one selected.
+  // Where the ambience comes from: the caravan riding along, or the one the camera follows, or else the one selected.
   whereAbout(chosen, now) {
-    const around = (route, d, camp) => {
-      const k = d * route.km, p = alongRoute(route, d);
-      return { alt: p.alt, camped: camp, town: route.stops.some((x) => Math.abs(x.d * route.km - k) < 40),
-        river: route.cross.filter((c) => Math.abs(c.km - k) < 50) };
+    const s = seasonOn(today(now)), season = s.t >= 0.5 ? s.to : s.from, sk = sky(now, this.mode);
+    const around = (trip, kind, moving, wagon, still) => {
+      const l = landscape(trip, season), sea = l.biome === "sea";
+      const town = l.site && ["city", "town", "port"].includes(l.site.kind) ? Math.abs(l.site.delta) : null;
+      return { biome: l.biome, alt: l.altitude, land: (l.site ?? l.prev ?? l.next)?.land, season, kind, sea, moving, wagon,
+        camped: still && !sea, night: sk.night > 0.5, dusk: sk.dusk > 0.25, town, arrive: town != null && town < 8,
+        river: l.crossing ? Math.abs(l.crossing.delta) : null, frozen: !!l.crossing?.ice && season === "winter", cinema: this.cinema };
     };
-    if (this.follow === "famous") { const v = visitAt(now); return v ? around(v.route, v.d, false) : null; }
-    const a = agents().find((x) => x.address === this.follow) ?? chosen, t = a && this.trips[a.address];
-    return t ? around(routeFor(t), t.d ?? 0, camped(a)) : null;
+    if (this.follow === "famous" && !this.cinema) {
+      const v = visitAt(now);
+      return v ? around({ path: v.route.path, d: v.d }, v.who.kind, true, false, false) : null;
+    }
+    const a = (this.cinema && chosen) || agents().find((x) => x.address === this.follow) || chosen, t = a && this.trips[a.address];
+    if (!t) return null;
+    const p = this.parties?.get(a.space), moving = p ? p.working > 0 : a.status === "working";
+    return around(t, typeOf(a), moving, !!p, p ? !moving : camped(a));
   }
 
   dismiss() {
@@ -2431,9 +2439,13 @@ export default class SilkRoad extends View {
     // Others on the road pass in the far lane; a party's own members ride with it.
     const company = list.filter((a) => a.address !== agent.address && !(party && a.space === agent.space))
       .map((a) => ({ address: a.address, status: a.status, kind: typeOf(a), trip: this.trips[a.address] }));
+    // What the party carries: the goods of its trades and the keepsakes given it, whoever is carrying them.
+    const carriers = party ? party.members.map((m) => this.trips[m.address]).filter(Boolean) : [this.trips[agent.address]].filter(Boolean);
+    const goods = { cargo: [...new Set(carriers.flatMap((t) => t.cargo ?? []))],
+      keepsakes: [...new Set(carriers.flatMap((t) => Object.keys(t.keepsakes ?? {})))] };
     return rideAlong({ trip: this.trips[agent.address], agent, name: nameOf(agent), kind: typeOf(agent),
       season: name, sky, width, height, elapsed: this.rideElapsed, now, still: motion.still, company, said, talks,
-      visit: this.visit, party, leave: (_e, cx) => this.toggleRide(cx) });
+      visit: this.visit, party, banner: this.bannerOf[agent.space] ?? null, goods, leave: (_e, cx) => this.toggleRide(cx) });
   }
 
   atlas({ mapW, mapH, base, now, band, chosen, list, helpers, visit, season, sk, dark, known, share }) {
@@ -2635,11 +2647,11 @@ export default class SilkRoad extends View {
           motion.still ? "The map stands still. Click to let it move again  (x)" : "Click to stop every animation, so the map costs next to nothing  (x)",
           (_e, cx) => { setStill(!motion.still); this.cut++; cx.notify(); }))
         .child(mapButton("sound", div().text_color(sound().on ? GOLD : "#5c6378").child("♪"),
-          sound().on ? "Sounds on: a bell, a fire, a breaking wheel as things happen. Click to mute  (s)" : "Sounds off. Click to hear the road  (s)",
+          sound().on ? "Sounds on: a bell, a fire, a breaking wheel as things happen. Click to mute every sound  (s)" : "Sounds off. Click to hear the road  (s)",
           (_e, cx) => { toggleSound(); cx.notify(); }))
         .child(mapButton("ambience", div().text_color(sound().ambience && sound().on ? GOLD : "#5c6378").child("≋"),
-          sound().ambience ? "Ambience on: every few minutes, wind, water, a town or the night where your caravan is. Click to stop  (a)"
-            : "Ambience off. Click to hear, every few minutes, the place your caravan is in  (a)",
+          sound().ambience && sound().on ? "Ambience on: now and then, hooves, bells, water, a market or the night where your caravan is, more often as you ride along. Click to stop  (a)"
+            : "Ambience off. Click to hear, now and then, the road where your caravan is  (a)",
           (_e, cx) => { toggleAmbience(this.whereAbout(chosen, Date.now())); cx.notify(); })))
       .when(z > 1, (el) => el.child(div().absolute().left(band ? 84 : 10).top(10).max_w(mapW - (band ? 84 : 10) - 56).truncate().px(8).py(2).rounded(3).bg("#1c2132e0").border(1).border_color(BRONZE)
         .font_family(SERIF).italic().text_size(11).text_color(DIM)

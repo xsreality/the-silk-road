@@ -1,0 +1,166 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { walk } from "./scene.mjs";
+import { rideAlong, landscape, lands, drying } from "../../ride.js";
+import * as TOWNS from "../../ride-cities.js";
+import { routeFor } from "../../journey.js";
+import { EDGES, PLACES } from "../../scene.js";
+import { arrival, festivalNear, lookOf, stageAt, CITIES, REACH } from "../../ride-cities.js";
+
+const mod = new URL("../../", import.meta.url);
+const NOON = { hour: 12, dawn: 0, dusk: 0, night: 0, moon: 4, moonlight: 1 };
+const NIGHT = { hour: 23, dawn: 0, dusk: 0, night: 1, moon: 4, moonlight: 1 };
+const SUMMER = Date.UTC(2026, 6, 14, 12);
+const km = (path, id, g) => {
+  const route = routeFor({ path }), stop = route.stops.find((s) => s.id === id);
+  return { path, d: Math.max(0, Math.min(1, (stop.d * route.km + g) / route.km)) };
+};
+const ride = (trip, { sky = NOON, now = SUMMER, still = false, season = "summer", working = true, width = 1584 } = {}) =>
+  rideAlong({ trip, agent: { address: "a", status: working ? "working" : "idle" }, name: "a", kind: "camel", season, sky,
+    width, height: 390, elapsed: 2600, now, still });
+const images = (tree) => [...walk(tree)].filter((el) => el.src);
+const sources = (tree) => images(tree).map((el) => el.src.replace("mods/silk-road/art/", ""));
+const has = (tree, re) => sources(tree).some((s) => re.test(s));
+const count = (tree) => [...walk(tree)].length;
+
+const ARRIVE = ["country", "traffic", "skyline", "gate", "streets"];
+const sequence = (path, id, gs) => {
+  const route = routeFor({ path }), at = route.stops.find((s) => s.id === id).d * route.km;
+  const seen = gs.map((g) => arrival(route, at + g)?.stage).filter((s, i, all) => s !== all[i - 1]);
+  return seen;
+};
+
+test("a town comes in stages by distance, and goes in the same stages reversed", () => {
+  const before = Array.from({ length: 76 }, (_, i) => -75 + i);
+  const after = Array.from({ length: 76 }, (_, i) => i);
+  assert.deepEqual(sequence(["bukhara", "samarkand"], "samarkand", before), ARRIVE);
+  assert.deepEqual(sequence(["samarkand", "bukhara"], "samarkand", after), [...ARRIVE].reverse());
+  assert.deepEqual(sequence(["luoyang", "changan"], "changan", before), ARRIVE);
+  const route = routeFor({ path: ["samarkand", "bukhara"] });
+  assert.equal(arrival(route, 5).departing, true);
+  assert.equal(arrival(routeFor({ path: ["bukhara", "samarkand"] }), route.km - 5).departing, false);
+  assert.equal(stageAt(REACH + 1), null);
+});
+
+test("what is drawn follows the stage: farms, then traffic and the skyline, the gate, the streets, and back", () => {
+  const path = ["bukhara", "samarkand"];
+  const far = ride(km(path, "samarkand", -70));
+  assert.ok(has(far, /ride\/town-(orchard|canal|garden)-summer|ride\/hamlet-/), "farms and orchards");
+  assert.ok(!has(far, /town-samarkand-(gate|street)/));
+  const road = ride(km(path, "samarkand", -44));
+  assert.ok(has(road, /ride\/town-load-(skin|bundle|jar)/) || images(road).filter((el) => /walk-(guide|wagon|camel|horse|monk)/.test(el.src)).length > 2,
+    "people on the road");
+  assert.ok(has(road, /town-samarkand-skyline-back/), "the skyline over the valley");
+  const gate = ride(km(path, "samarkand", -24));
+  assert.ok(has(gate, /town-samarkand-gate\.png/) && has(gate, /town-samarkand-gate-front\.png/));
+  const inside = ride(km(path, "samarkand", 0));
+  assert.ok(has(inside, /town-samarkand-street-[ab]\.png/) && has(inside, /town-samarkand-near-[ab]/) && has(inside, /^folk-/));
+  assert.ok(!has(inside, /ride\/site-samarkand\.png/) || has(inside, /town-samarkand-skyline/), "the landmark stands in the skyline");
+  const gone = ride(km(["samarkand", "bukhara"], "samarkand", 70));
+  assert.ok(!has(gone, /town-samarkand-(gate|street)/));
+});
+
+test("each of the six cities has its own pictures; other towns use their region's", () => {
+  const neighbour = (id) => EDGES.find((e) => !e.sea && (e.a === id || e.b === id));
+  for (const id of CITIES) {
+    const e = neighbour(id), path = [e.a === id ? e.b : e.a, id];
+    const inside = ride(km(path, id, -3)), gate = ride(km(path, id, -(routeFor({ path }).stops.at(-1).kind === "city" ? 24 : 13)));
+    assert.ok(has(inside, new RegExp(`town-${id}-street-[ab]`)), id);
+    assert.ok(has(gate, new RegExp(`town-${id}-gate`)), id);
+    assert.ok(has(inside, new RegExp(`town-${id}-skyline`)), id);
+  }
+  const place = (id) => PLACES.find((p) => p.id === id);
+  assert.equal(lookOf(place("bukhara")), "persia");
+  assert.equal(lookOf(place("wuwei")), "china");
+  assert.equal(lookOf(place("kucha")), "tarim");
+  assert.equal(lookOf(place("antioch")), "syria");
+  assert.equal(lookOf(place("konya")), "anatolia");
+  assert.equal(lookOf(place("lhasa")), "tibet");
+  assert.equal(lookOf(place("varanasi")), "india");
+  assert.ok(has(ride(km(["merv", "bukhara"], "bukhara", -3)), /town-persia-street-[ab]/));
+});
+
+test("the gates, streets and farms keep their place on the ground as the party moves", () => {
+  const path = ["luoyang", "changan"];
+  const left = (tree, re) => images(tree).filter((el) => re.test(el.src)).map((el) => el.style.left).sort((a, b) => a - b)[0];
+  const a = ride(km(path, "changan", -26)), b = ride(km(path, "changan", -25));
+  const scale = 390 / 180, perKm = (1584 / scale) * .017 + 2;
+  const moved = left(a, /town-changan-gate-front\.png/) - left(b, /town-changan-gate-front\.png/);
+  assert.ok(Math.abs(moved - perKm*scale) <= 2, `${moved} px for one km`);
+  const halted = ride(km(path, "changan", -26), { working: false });
+  assert.equal(left(halted, /town-changan-gate-front\.png/), left(a, /town-changan-gate-front\.png/));
+});
+
+test("a festival on its day dresses its own town and no other", () => {
+  const christmas = Date.UTC(2026, 11, 25, 12);
+  const path = ["nicaea", "constantinople"];
+  const there = ride(km(path, "constantinople", -2), { now: christmas, season: "winter" });
+  assert.ok(has(there, /town-fete-garland/) && has(there, /town-fete-lamps/), "garlands and lamps in Constantinople");
+  const fete = festivalNear(routeFor({ path }), routeFor({ path }).km - 2, christmas);
+  assert.equal(fete.stop.id, "constantinople");
+  assert.ok(fete.names.includes("Christmas"));
+  const route = routeFor({ path: ["bukhara", "samarkand"] });
+  assert.equal(festivalNear(route, route.km - 2, christmas), null);
+  assert.ok(!has(ride(km(["bukhara", "samarkand"], "samarkand", -2), { now: christmas, season: "winter" }), /town-fete-/));
+  const before = ride(km(path, "constantinople", -2), { now: Date.UTC(2026, 11, 20, 12), season: "winter" });
+  assert.ok(!has(before, /town-fete-(garland|lamps)/));
+});
+
+test("Still holds the townsfolk, the traffic and the festival where they are", () => {
+  const trip = km(["nicaea", "constantinople"], "constantinople", -30), christmas = Date.UTC(2026, 11, 25, 12);
+  const town = (tree) => images(tree).filter((el) => /walk-|folk-|town-/.test(el.src)).map((el) => `${el.src}@${el.style.left},${el.style.top}`);
+  assert.deepEqual(town(ride(trip, { still: true, now: christmas })), town(ride(trip, { still: true, now: christmas + 7000 })));
+  assert.notDeepEqual(town(ride(trip, { now: christmas })), town(ride(trip, { now: christmas + 7000 })));
+});
+
+// The elements this module adds to one redraw, counted on a scene built as rideAlong builds it.
+const drawn = (trip, { sky = NOON, now = SUMMER, season = "winter", still = false } = {}) => {
+  const span = 1584 / (390/180), unitsPerKm = span*.017 + 2, route = routeFor(trip), km = trip.d * route.km;
+  const mix = lands(trip, season), pieces = drying(mix);
+  let n = 0;
+  const tile = (src, x, y, w, h, opacity = 1, box = null) => {
+    if (opacity <= 0 || x >= span || x + w <= 0 || box && (x >= box.r || x + w <= box.l)) return;
+    n++;
+    if (box) box.children.push(src);
+  };
+  const scene = { span, scale: 390/180, unit: 1, lead: span*.46, unitsPerKm, distance: km, km, route, trip, mix, pieces, season, sky,
+    here: landscape(trip, season), glow: 0, night: sky.night, now, clock: still ? 0 : now/1000, still, sea: false, working: true,
+    weather: { kind: "clear", amount: 0, wind: 0 }, hide: new Set(), tile, veil: () => {},
+    groundX: (d) => span*.68 + d*unitsPerKm,
+    groundAt: (d) => { const p = pieces.find((p) => d < p.to) ?? pieces.at(-1); return p.step ?? p.land.terrain; },
+    landAt: (d) => (mix.find((m) => d < m.to) ?? mix.at(-1)).land,
+    clipped: (l, r, y0, y1, draw) => { const box = { l, r, y0, children: [] }; draw(box); if (box.children.length) n++; } };
+  for (const depth of ["prepare", "sky", "far", "field", "verge", "front", "near", "air", "night"]) TOWNS[depth]?.(scene);
+  return n;
+};
+
+test("a town costs a bounded number of elements, and nothing away from towns", () => {
+  const edge = EDGES.filter((e) => !e.sea && e.km > 2*REACH + 120).sort((a, b) => b.km - a.km)[0];
+  assert.equal(drawn({ path: [edge.a, edge.b], d: .5 }), 0);
+  const christmas = Date.UTC(2026, 11, 25, 12);
+  const costs = [];
+  for (const [path, id] of [[["nicaea", "constantinople"], "constantinople"], [["luoyang", "changan"], "changan"], [["kermanshah", "baghdad"], "baghdad"]])
+    for (let g = -76; g <= 0; g += 4) for (const sky of [NOON, NIGHT]) costs.push(drawn(km(path, id, g), { sky, now: christmas }));
+  assert.ok(Math.max(...costs) < 60, `at most ${Math.max(...costs)} elements`);
+});
+
+test("every town picture exists, by day, by night and under snow", () => {
+  const looks = [...CITIES, "china", "tarim", "tibet", "persia", "india", "syria", "anatolia"];
+  const files = looks.flatMap((l) => [
+    ...["skyline-back", "skyline", "gate", "gate-front", "street-a", "street-b"].flatMap((p) => [p, `${p}-lit`, `${p}-snow`]),
+    "near-a", "near-b"].map((p) => `art/ride/town-${l}-${p}.png`));
+  for (const season of ["spring", "summer", "autumn", "winter"]) for (const k of ["orchard", "canal", "garden"]) files.push(`art/ride/town-${k}-${season}.png`);
+  for (const f of files) assert.ok(existsSync(new URL(f, mod)), f);
+  for (const [path, id, g, opts] of [[["luoyang", "changan"], "changan", -3, { sky: NIGHT, season: "winter" }],
+    [["kermanshah", "baghdad"], "baghdad", -36, {}], [["yarkand", "khotan"], "khotan", -36, {}],
+    [["nicaea", "constantinople"], "constantinople", -1, { now: Date.UTC(2026, 11, 25, 22), sky: NIGHT }]]) {
+    for (const s of sources(ride(km(path, id, g), opts))) assert.ok(existsSync(new URL(`art/${s}`, mod)), s);
+  }
+});
+
+test("riding through a town leaves the trip as it was", () => {
+  const trip = km(["luoyang", "changan"], "changan", -5), copy = structuredClone(trip);
+  ride(trip, { now: Date.UTC(2026, 1, 16, 20), sky: NIGHT });
+  assert.deepEqual(trip, copy);
+});

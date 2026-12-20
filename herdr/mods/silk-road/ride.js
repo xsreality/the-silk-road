@@ -10,8 +10,13 @@ import { NPCS, hash } from "./encounters.js";
 import { routeFor } from "./journey.js";
 import { SHIFT } from "./party.js";
 import { SERIF, BRONZE, GOLD, PARCH, INK, button } from "./palette.js";
+import * as SKY from "./ride-sky.js";
+import * as TOWNS from "./ride-cities.js";
+import * as LIFE from "./ride-life.js";
 
 const ART = "mods/silk-road/art";
+// The modules that dress the scene, in the order they paint at each depth. See `paint` in rideAlong.
+const SCENERY = [SKY, TOWNS, LIFE];
 const marks = new Map(LANDMARKS.map((m) => [m.place, m]));
 const seasons = ["spring", "summer", "autumn", "winter"];
 const clamp = (x) => Math.min(1, Math.max(0, x));
@@ -55,29 +60,75 @@ export function landscape(trip, season) {
     site: stop && Math.abs(offset(stop)) < 55 ? { ...stop, delta: offset(stop), mark: marks.get(stop.id) } : null };
 }
 
-// Each kind of land holds a stretch of the road. Stretches within REACH km either side are found on a fixed km grid
-// and their ends refined by halving, so they hold still as the trip moves. from and to are km from the traveller.
-// REACH is wide enough that a short strip's far end, which sizes the drying steps, is found before they come into view.
-const REACH = 75, GRID = 3;
+// Each kind of land holds a stretch of the road. Stretches are found on a fixed km grid with their ends refined by
+// halving, so they hold still as the trip moves, CHUNK km at a time and kept, so each piece of road is worked out
+// once. lands() gives those within REACH km either side, from and to in km from the traveller. REACH is wide enough
+// that a short strip's far end, which sizes the drying steps, is found before they come into view.
+const REACH = 75, GRID = 3, CHUNK = 60, ROADS = new Map();
 const kindOf = (l) => `${l.edge?.a}>${l.edge?.b}|${l.biome}|${l.terrain}|${l.valley}`;
+// A stretch of ground shorter than SHORT km, such as a few km of dunes in the steppe, is too brief to read as a land of
+// its own, so it takes the look of the last long stretch before it, or of the road's first. Water keeps its own look
+// and lends none.
+const SHORT = 40;
+const look = (l) => `${l.biome}|${l.terrain}|${l.valley}`;
+
+// The changes of land in one chunk: [{ from, land }], each where the land differs from the grid mark before it.
+function chunkOf(road, i) {
+  if (road.chunks.has(i)) return road.chunks.get(i);
+  const { total, at } = road, out = [];
+  let k = Math.max(GRID, i * CHUNK), was = kindOf(at(Math.max(0, k - GRID)));
+  if (i === 0) out.push({ from: 0, land: at(0) });
+  for (; k < (i + 1) * CHUNK && k < total + GRID; k += GRID) {
+    const b0 = Math.min(k, total), land = at(b0);
+    if (kindOf(land) === was) continue;
+    let lo = k - GRID, hi = b0;
+    for (let j = 0; j < 12; j++) { const m = (lo+hi)/2; if (kindOf(at(m)) === was) lo = m; else hi = m; }
+    out.push({ from: hi, land });
+    was = kindOf(land);
+  }
+  road.chunks.set(i, out);
+  return out;
+}
+
 export function lands(trip, season) {
   const route = routeFor(trip), total = route.km, k0 = clamp(trip.d ?? 0) * total;
-  const at = (k) => landscape({ ...trip, d: clamp(k / total) }, season);
-  if (!total) return [{ land: at(0), from: -Infinity, to: Infinity }];
-  const lo = Math.max(0, k0 - REACH), hi = Math.min(total, k0 + REACH);
-  const marks = [lo];
-  for (let k = Math.ceil(lo / GRID) * GRID; k < hi; k += GRID) if (k > lo) marks.push(k);
-  marks.push(hi);
-  // A strip narrower than the grid can fall between marks. It is then skipped at every position, not just some.
-  const runs = [{ from: lo, land: at(lo) }];
-  for (let i = 1; i < marks.length; i++) {
-    const land = at(marks[i]), was = kindOf(runs.at(-1).land);
-    if (kindOf(land) === was) continue;
-    let a = marks[i-1], b = marks[i];
-    for (let j = 0; j < 12; j++) { const m = (a+b)/2; if (kindOf(at(m)) === was) a = m; else b = m; }
-    runs.push({ from: b, land });
+  if (!total) return [{ land: landscape({ ...trip, d: 0 }, season), from: -Infinity, to: Infinity }];
+  const key = `${route.stops.map((x) => x.id).join(">")}|${season}`;
+  let road = ROADS.get(key);
+  if (!road) {
+    road = { total, chunks: new Map(), at: (k) => landscape({ path: trip.path, home: trip.home, d: clamp(k / total) }, season) };
+    ROADS.set(key, road);
+    if (ROADS.size > 12) ROADS.delete(ROADS.keys().next().value);
   }
-  return runs.map((r, i) => ({ land: r.land, from: i ? r.from - k0 : -Infinity, to: i + 1 < runs.length ? runs[i+1].from - k0 : Infinity }));
+  const lo = k0 - REACH, hi = k0 + REACH, last = Math.floor(total / CHUNK);
+  let ia = Math.max(0, Math.floor(lo / CHUNK)), ib = Math.min(last, Math.floor(hi / CHUNK));
+  for (;;) {
+    // The runs of land known from chunk ia to ib; the first begins earlier unless ia is the first chunk.
+    const runs = [];
+    if (ia > 0) runs.push({ from: ia * CHUNK - GRID, land: road.at(ia * CHUNK - GRID), open: true });
+    for (let i = ia; i <= ib; i++) for (const c of chunkOf(road, i)) runs.push({ ...c });
+    runs.forEach((r, i) => { r.to = i + 1 < runs.length ? runs[i+1].from : ib === last ? Infinity : (ib + 1) * CHUNK - GRID; });
+    const groups = [];
+    for (const r of runs) {
+      const g = groups.at(-1);
+      if (g && look(g.land) === look(r.land)) { g.to = r.to; g.runs.push(r); }
+      else groups.push({ land: r.land, from: r.from, to: r.to, open: !!r.open, runs: [r] });
+    }
+    // Every short stretch in reach must be measured whole, and must find the long one before it.
+    const long = (g) => g.to - g.from >= SHORT || g.land.biome === "sea";
+    const f = groups.findIndex((g) => g.to > lo), l = groups.findLastIndex((g) => g.from < hi);
+    let j = f;
+    while (j > 0 && !long(groups[j])) j--;
+    if (j === 0 && groups[0].open && !long(groups[0])) { ia--; continue; }
+    if (l === groups.length - 1 && ib < last && !long(groups[l])) { ib++; continue; }
+    let donor = null;
+    for (const g of groups) {
+      if (long(g) || g === groups[0] && !g.open) donor = g.land.biome === "sea" ? null : g.land;
+      else if (donor && !g.open) for (const r of g.runs) r.land = { ...r.land, biome: donor.biome, terrain: donor.terrain, valley: donor.valley };
+    }
+    const near = runs.filter((r) => r.to > lo && r.from < hi);
+    return near.map((r, i) => ({ land: r.land, from: i ? r.from - k0 : -Infinity, to: i + 1 < near.length ? r.to - k0 : Infinity }));
+  }
 }
 
 // Between green land and the dunes the ground dries in steps a few km wide, centred where the land changes.
@@ -125,6 +176,24 @@ const tally = (party, sea) => {
 const LOOKS = { camel: "camel-rider", horse: "horse-rider", packcamel: "camel-pack", packhorse: "horse-pack",
   "hero-camel": "camel-lead", "hero-horse": "horse-lead", monk: "monk" };
 
+// Each agent keeps one look all journey: its robe, saddle cloth, baggage and the coat of its animal
+// (LOOKS in tools/ride_blender.py). A monk keeps the monk's robe.
+const LOOK_COUNT = 6;
+export function riderOf(kind, address, first = "rider") {
+  if (kind === "monk") return "monk";
+  const animal = kind === "horse" ? "horse" : "camel", v = hash(`look:${address}`) % LOOK_COUNT;
+  return v && WALK[`${animal}-rider-v${v}`] ? `${animal}-rider-v${v}` : `${animal}-${first}`;
+}
+// What goods look like when lashed on behind: [shape, colour] by what the trades named.
+const WARES = [[/silk|brocade|cloth|textile|wool|felt|carpet/, "bale"], [/jade|porcelain|glass|lacquer|books|paper|knives|iron|copper/, "crate"],
+  [/wine|oil|honey|perfume|ink/, "jar"]];
+const HUES = ["crimson", "indigo", "saffron", "jade", "undyed", "umber", "white", "black"];
+export function wareOf(good) {
+  const shape = WARES.find(([re]) => re.test(good))?.[1] ?? "sack", h = hash(`ware:${good}`);
+  const hue = shape === "crate" ? ["umber", "undyed", "black"][h % 3] : shape === "jar" ? ["umber", "jade", "white", "indigo"][h % 4]
+    : /jade/.test(good) ? "jade" : /silk/.test(good) ? ["crimson", "saffron", "indigo"][h % 3] : HUES[h % HUES.length];
+  return `party-cargo-${shape}-${hue}`;
+}
 // One tick draws one scene. No native loops or transitions survive between ticks.
 export const FRAME = 160;
 // Seconds per stride: one frame of the walk per redraw.
@@ -132,7 +201,8 @@ const CYCLE = FRAME * FRAMES / 1000;
 // `party`, in the Expedition style: the agent's whole company as { members: [{ address, name, kind, status, since,
 // role }], stage, working }, roles and stage as party.js gives them. Without it the agent rides alone.
 export function rideAlong({ trip, agent, name, kind, season, sky, width, height, elapsed, leave,
-  now = 0, still = false, company = [], said = new Map(), talks = [], visit = null, party = null }) {
+  now = 0, still = false, company = [], said = new Map(), talks = [], visit = null, party = null, banner = null,
+  goods = { cargo: [], keepsakes: [] } }) {
   const mix = lands(trip, season);
   const here = landscape(trip, season);
   const { edge, fraction, prev, next, biome, altitude, distance, remaining, crossing, site } = here;
@@ -142,6 +212,8 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   // One frame of the walk is a twelfth of a stride. The road moves the same distance a frame, so planted feet hold.
   const step = Math.floor(phase / CYCLE * FRAMES);
   const scale = height / 180, span = width / scale, layers = [];
+  const unit = Math.min(1, span/445), clock = still ? 0 : now / 1000;
+  const camped = !working && !blocked && !sea;
   // Trees, crossings and buildings share one ground coordinate. A landmark's
   // offset from its grove is constant through the approach, stop and departure.
   const unitsPerKm = span*.017 + 2, lead = span*.46;
@@ -173,7 +245,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   };
   const tile = (src, x, y, w, h, opacity = 1, box = null) => {
     if (opacity <= 0 || x >= span || x+w <= 0 || box && (x >= box.r || x+w <= box.l)) return;
-    const el = image(`${ART}/${src}.png`).absolute().left(Math.round(x*scale) - (box ? Math.round(box.l*scale) : 0))
+    const el = (src.endsWith(".svg") ? svg(`${ART}/${src}`) : image(`${ART}/${src}.png`)).absolute().left(Math.round(x*scale) - (box ? Math.round(box.l*scale) : 0))
       .top(Math.round(y*scale) - (box ? Math.round(box.y0*scale) : 0)).w(Math.ceil(w*scale)).h(Math.ceil(h*scale)).opacity(opacity);
     (box ? box.children : layers).push(el);
   };
@@ -197,6 +269,16 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     if (opacity > .01) layers.push(div().absolute().left(0).top(0).w(width).h(height).bg(color).opacity(opacity));
   };
   const glow = Math.max(sky.dawn, sky.dusk), night = sky.night * (1 - glow*.76);
+  const route = routeFor(trip), km = clamp(trip.d ?? 0) * route.km;
+  // What the scenery modules see and draw with. Each module paints at named depths, back to front: sky; far, over
+  // the ridges; field, over the valley; verge, on the road behind the party; front, before it; near, over the
+  // foreground; air, weather under the night veil; night, lights over it. prepare runs first and may hide parts.
+  const scene = { width, height, span, scale, unit, lead, unitsPerKm, distance, km, route, trip, here, mix, pieces, season,
+    sky, glow, night, now, clock, still, working, blocked, camped, sea, party, agent, kind, layers, tile, clipped, veil,
+    groundX, groundAt, landAt, edgeAt, hide: new Set() };
+  scene.weather = SKY.weatherAt(scene);
+  for (const m of SCENERY) m.prepare?.(scene);
+  const paint = (depth) => { for (const m of SCENERY) m[depth]?.(scene); };
   // Images keep their proportions in their box, so wide views repeat the sky and scale the ridge evenly.
   // Repeats overlap by a unit: a scaled picture's outermost pixels blend with the clear space beyond it.
   const skies = Math.ceil(span / 768) + 1, grow = Math.max(1, span / 768);
@@ -204,12 +286,11 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     for (let i = 0; i < skies; i++) tile(`ride/sky-${light}`, (span - skies*767)/2 + i*767, 0, 768, 180, alpha);
   const sunX = span * (sky.hour < 12 ? .28 : .72);
   tile("ride/sun", sunX-48, 35+glow*32-48, 96, 96, 1-night);
-  if (night > .5) layers.push(div().absolute().left(width*.72).top(height*.18).w(10*scale).h(10*scale)
-    .rounded(100).bg("#ffedc8").opacity(night*(.3+.7*sky.moonlight)));
+  paint("sky");
   // Each road's mountains sink to the plain past its towns, where the next road's rise; the two overlap there,
   // so one range gives way to the next. TAPER matches tools/ride_scenery.py.
   if (!sea) {
-    const TAPER = 80, route = routeFor(trip), km = clamp(trip.d ?? 0) * route.km;
+    const TAPER = 80;
     route.segs.forEach((g, j) => {
       const e = EDGES[g.edge], travel = Math.min(1500, Math.max(120, Math.round(e.km))), progress = (km - g.k0) / (g.k1 - g.k0);
       const left = (span - 768*grow)/2 - progress*travel*grow, from = left + (384 - TAPER)*grow, to = left + (384 + travel + TAPER)*grow;
@@ -218,10 +299,11 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
         tile(`ride/ridge-${e.a}-${e.b}`, left, 112 - 112*grow, (768+travel)*grow, 112*grow, 1, box));
     });
   }
+  paint("far");
   // The valley hides the foot of the site. Its lowest horizon is at row
   // 83 in dunes, 102 in Persia and 106 elsewhere (180-unit canvas).
   const landmark = site?.mark;
-  if (landmark && !sea) {
+  if (landmark && !sea && !scene.hide.has("landmark")) {
     const file = `ride/site-${landmark.key}`;
     const cliff = landmark.key === "bisotun";
     const w = cliff ? 230 : 128, h = cliff ? 80 : 64;
@@ -234,8 +316,8 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   plane("valley", scroll, [52, 180]);
   if (crossing && !sea) tile("ride/river", groundX(crossing.delta)-130, 98, 260, 34);
   // Away from the towns a farm or hamlet stands back from the road every so often, a little farther or nearer.
-  if (!sea) {
-    const EVERY = 18, route = routeFor(trip), km = clamp(trip.d ?? 0) * route.km, way = (trip.path ?? []).join(">");
+  if (!sea && !scene.hide.has("hamlets")) {
+    const EVERY = 18, way = (trip.path ?? []).join(">");
     for (let k = Math.floor((km - 30) / EVERY); k * EVERY < km + 30; k++) {
       const roll = hash(`hamlet:${way}:${k}`), delta = k*EVERY + (roll >>> 4) % 10 - km;
       if (roll % 10 < 4 || site && Math.abs(delta - site.delta) < 30 || crossing && Math.abs(delta - crossing.delta) < 8) continue;
@@ -245,13 +327,14 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       tile(`ride/hamlet-${housing(land)}-${(roll >>> 12) % 3}`, groundX(delta) - 50*size, foot - 44*size, 100*size, 44*size);
     }
   }
-  if (site && !landmark && !sea && ["city", "town", "port"].includes(site.kind)) {
+  if (site && !landmark && !sea && !scene.hide.has("village") && ["city", "town", "port"].includes(site.kind)) {
     tile(site.land === "china" ? "ride/village-tile" : "ride/village-adobe", groundX(site.delta)-90, 62, 180, 60);
   }
-  const unit = Math.min(1, span/445);
   // The road moves by the lead's stride, so its planted feet stay put.
   const leader = WALK[kind === "monk" ? "monk" : `${kind}-lead`] ?? WALK["camel-lead"], pace = leader.stride/FRAMES * unit;
+  paint("field");
   plane("road", Math.floor(step * pace), [112, 180]);
+  paint("verge");
   const sprite = (id, x, size, index) => {
     const pose = Math.floor(phase*2.5+index*.5) % 2;
     const frame = pose ? "b" : "a";
@@ -284,9 +367,78 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       layers.push(globalThis.window.paint_path(PathBuilder.stroke(width*u*scale/2).add_polygon(pts, false).build(), color)
         .absolute().left(left*scale).top(top*scale).w(w*scale).h(h*scale));
   };
+  const wind = scene.weather.wind, lamps = [];
+  const cold = season === "winter" || biome === "snow" || biome === "alpine" || night > .5 && altitude > 1500;
+  // The banner, in the space's colour, streams away from the wind and beats faster as it blows harder; in still air
+  // it trails behind as the party rides. (px, py) is the hand or the foot of the pole; k scales it.
+  const flag = (px, py, k) => {
+    const right = wind > .4, beat = still ? 0 : Math.floor(clock * (1.5 + Math.abs(wind) * 4)) % 2;
+    tile(`ride/pennant-${banner != null ? `b${banner}-` : ""}${beat}${right ? "-r" : ""}`, right ? px - 2.4*k : px - 45.6*k, py - 53.2*k, 48*k, 54*k);
+  };
+  // In the cold, breath shows at the mouth now and then.
+  const breath = (x, y, i, k = unit) => {
+    if (!cold || still) return;
+    const t = (clock + i*.9) % 3;
+    if (t < 1.2) tile(`ride/party-breath-${t < .6 ? 0 : 1}`, x + (1 + t*3)*k, y - (3 + t*2)*k, (t < .6 ? 8 : 11)*k, (t < .6 ? 5 : 6.5)*k, .8 - t*.4);
+  };
+  // After dark the leader carries a torch; its light is drawn over the night.
+  const torch = (x, y, k = unit) => {
+    if (night < .35) return;
+    tile(`ride/party-torch-${still ? 0 : Math.floor(clock*3) % 2}`, x - 3.6*k, y - 17.6*k, 7.2*k, 17.6*k);
+    lamps.push({ x, y: y - 14*k, r: 60*k });
+  };
+  // In sand and snow the road keeps the party's tracks up to its leader, fading behind it; they move with the road.
+  const soft = () => ["sand", "dunes"].includes(groundAt(0)) ? "sand" : landAt(0).biome === "snow" ? "snow" : null;
+  const tracks = (front) => {
+    const ground = !sea && soft();
+    if (!ground || front <= 0) return;
+    const shift = Math.floor(step * pace) % 384;
+    [[0, .3, .3], [.3, .6, .55], [.6, 1, .8]].forEach(([a, b, o]) => clipped(front * a, front * b, 144, 156, (box) => {
+      for (let x = -shift; x < span; x += 383) tile(`ride/party-tracks-${ground}`, x, 145, 384, 10, o, box);
+    }));
+  };
+  // Where the road fords a river, the party wades through shallow water that catches the sky.
+  const inTown = ["gate", "streets"].includes(scene.town?.stage);
+  const ford = crossing && !sea && !inTown && Math.abs(groundX(crossing.delta) - lead) < 260*unit ? groundX(crossing.delta) : null;
+  const ripples = () => {
+    if (ford == null) return;
+    const f = still ? 0 : Math.floor(clock*2) % 2;
+    for (const dx of [-70, 10]) tile(`ride/party-ripple-${f}`, ford + dx*unit, 150, 60*unit, 7*unit, .7);
+  };
+  // Goods from the trades lashed on behind, two by two, and keepsakes from the travellers of history hung along the side.
+  const SIZES = { bale: [16, 8], sack: [11, 10], crate: [12, 10], jar: [8, 11] };
+  const lashed = (x, foot, k) => (goods.cargo ?? []).slice(0, 4).forEach((g, i) => {
+    const name = wareOf(g), [w, h] = SIZES[name.split("-")[2]];
+    tile(`ride/${name}`, x - (i % 2 ? w*.85 : 0)*k, foot - h*k - Math.floor(i/2)*8*k, w*k, h*k);
+  });
+  const charms = (x, y, k) => (goods.keepsakes ?? []).slice(0, 6).forEach((key, i) =>
+    tile(`keepsake-${key}.svg`, x + i*8*k, y, 6.5*k, 6.5*k));
+  // Now and then a scout rides back from ahead with a letter, hands it over beside the leader, and rides off again.
+  const messenger = (front) => {
+    if (still || !working || sea) return;
+    const PERIOD = 300000, slot = Math.floor(now / PERIOD), t = (now - slot*PERIOD) / 1000;
+    if (t > 34 || hash(`letter:${(trip.path ?? []).join(">")}:${slot}`) % 3) return;
+    const near = front + 70*unit, enter = span + 60, gait = Math.floor(clock*7) % FRAMES;
+    const [x, east, f] = t < 16 ? [enter - (enter - near) * t/16, false, gait] : t < 20 ? [near, true, FRAMES] : [near + (t - 20)*45, true, gait];
+    const b = beast(WALK["horse-rider-v4"] ? "horse-rider-v4" : "horse-rider", x, 141, f, .82, east);
+    if (t < 18) tile("ride/party-letter", b.pole[0] - 4*unit, b.pole[1] - 3*unit, 8*unit, 4.5*unit);
+  };
+  // Two scouts riding side by side talk a while, taking turns.
+  const chatting = (pair) => !still && working && (Math.floor(clock / 9) + pair*2) % 5 === 0;
+  // Now and then a branch of a roadside tree reaches over the top of the picture, passing faster than the road.
+  const branches = () => {
+    if (sea || inTown || !(["fields", "steppe", "alpine"].includes(biome) || here.terrain.startsWith("persia-"))) return;
+    const EVERY = 6, near = 1.6;
+    for (let k = Math.floor((distance - 30) / EVERY); k*EVERY < distance + 30; k++) {
+      const roll = hash(`branch:${k}`);
+      if (roll % 8) continue;
+      const x = lead + (k*EVERY - distance) * unitsPerKm * near, size = .9 + (roll >>> 4) % 4 * .1;
+      const k3 = (roll >>> 8) % 3;
+      tile(`ride/party-branch-${k3}-${season}`, x, -[8, 5, 12][k3] - (roll >>> 12) % 5, 170*size, 64*size);
+    }
+  };
   // Others on this stretch walk the far lane. Agents stand at their real distance. The road's caravans and the
   // traveller of history move too fast for a walk at this scale, so they pass at walking pace when the map has them pass.
-  const clock = still ? 0 : now / 1000;
   const walker = (look, x, east, moving, ground = 137) => {
     const f = moving ? Math.floor(clock / CYCLE * FRAMES) % FRAMES : FRAMES;
     return beast(look, x, ground, f, .7, east);
@@ -403,22 +555,34 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     const riders = shown.map((m, i) => ({ m, i, far: i % 2,
       x: ashore(wagonX + 60*u + (slot(i) - wagonX - 60*u) * eased(m.since), shown.length - 1 - i) }));
     const ride = ({ m, i = 9, far, x }, n) => {
-      const look = m.kind === "monk" ? "monk" : `${m.kind === "horse" ? "horse" : "camel"}-rider`;
-      const b = beast(look, x, far ? 141 : 150, frame(n, look), far ? .82 : 1);
-      if (i === 0 && m.kind !== "monk") {
-        const [px, py] = b.pole;
-        tile("ride/pennant-"+(Math.floor(step/2) % 2), px - 45.6*u, py - 53.2*u, 48*u, 54*u);
-      }
+      const look = riderOf(m.kind, m.address), k = far ? .82 : 1;
+      const b = beast(look, x, far ? 141 : 150, frame(n, look), k);
+      if (i === 0 && m.kind !== "monk") flag(b.pole[0], b.pole[1], u*k);
+      if (i === (shown.length > 2 ? 2 : 0)) torch(b.top[0] + 10*u*k, b.top[1] + 14*u*k, 1.25*u*k);
+      if (i < 3) breath(b.head[0], b.head[1], i, u*k);
       label(m, b.top[0], b.top[1] - 4);
+      const pair = Math.floor(i/2);
+      if (i < 8 && chatting(pair) && Math.floor(clock/3) % 2 === i % 2 && shown[i ^ 1]) {
+        const w = Math.min(130, 14 + m.name.length*5.6)/scale;
+        tile(`ride/party-talk-${Math.floor(clock*2) % 2}`, b.top[0] + w/2 + 1, b.top[1] - 4 - 15/scale, 13*u, 10*u);
+      }
       if (said.has(m.address)) talk.push({ id: `ride-say-${m.address}`, text: said.get(m.address), x: b.top[0], y: b.top[1] - 20 });
       return b;
     };
+    tracks((riders.length ? Math.max(...riders.map((r) => r.x)) : wagonX) + 20*u);
+    if (ford != null) tile("ride/party-ford", ford - 120*u, 141, 240*u, 16*u, .9);
+    messenger(riders.length ? Math.max(...riders.map((r) => r.x)) : wagonX);
     [...riders, ...leaving].filter((r) => r.far).forEach((r, n) => ride(r, n + 4));
     const shafts = wagonX + (W.head[0] - W.ox)*u;
     const animal = beast(draft, shafts - (D.tail[0] - D.ox)*u - 4*u, 149, frame(1, draft));
     const wagon = beast("wagon", wagonX, 152, frame(2, "wagon"));
+    const [bx, by] = [wagonX - W.ox*u, 152 - W.oy*u];
+    lashed(bx + 2*u, by + 33*u, u);
+    charms(bx + 24*u, by + 34*u, u);
+    breath(animal.head[0], animal.head[1], 3);
+    if (night > .35) lamps.push({ x: wagon.head[0] - 8*u, y: wagon.top[1] + 6*u, r: 45*u });
     if (working && biome !== "snow" && biome !== "fields") for (const b of [animal, wagon])
-      tile("ride/dust", b.tail[0] - 36*u - step%2*4, 135, 44*u, 14*u);
+      tile(glow > .3 ? "ride/dust-gold" : "ride/dust", b.tail[0] - 36*u - step%2*4, 135, 44*u, 14*u);
     const resting = members.filter((m) => m.role === "resting"), mine = resting.find((m) => m.address === agent.address);
     if (resting.length) label(mine ?? resting[0], wagon.top[0], wagon.top[1] - 4,
       mine ? `${mine.name}${resting.length > 1 ? ` and ${resting.length - 1} resting` : " resting"}` : `${resting.length} resting`);
@@ -428,6 +592,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     let top = wagon.top[1];
     [...riders, ...leaving].filter((r) => !r.far).forEach((r, n) => { const b = ride(r, n); if (r.i === 0) top = b.top[1]; });
     if (scouts.length > SHOWN) label({ address: "" }, Math.min(span - 40, slot(SHOWN - 1) + 60*u), 112, `+${scouts.length - SHOWN} more`);
+    ripples();
     return top;
   };
   // At sea the party is aboard one dhow, never camped: under sail while anyone works, at anchor with the sail furled
@@ -460,8 +625,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     return deck - 60*u;
   };
   const talk = [];
-  if (!sea) roadfolk();
-  const camped = !working && !blocked && !sea;
+  if (!sea && !scene.hide.has("roadfolk")) roadfolk();
   // A night's camp: the animals couched or grazing unsaddled, the goods off their backs, the traveller at the fire.
   // The camp spans about 560 units, so a narrow view draws it smaller rather than cutting it off.
   const cu = Math.min(unit, span/560), fireX = lead + 100*cu, seat = { x: lead + 50*cu, y: 148 - 30*cu };
@@ -482,7 +646,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     if (party) beast("wagon", lead + (at >= 2 ? 30 : 175)*u, at >= 2 ? g - 24 : g + 2, FRAMES, size * (at >= 2 ? .7 : 1));
     if (at >= 2) {
       const home = piece(felt ? "camp-yurt" : "camp-tent", lead + 140*u, g - 4);
-      if (kind !== "monk" && at >= 3) tile("ride/pennant-0", lead + 140*u + home + 4*u, g - 74*u, 62*u, 70*u);
+      if (kind !== "monk" && at >= 3) flag(lead + 140*u + home + 62.9*u, g - 5.4*u, 1.29*u);
     }
     if (at >= 3) piece("camp-lantern", lead + 126*u);
     const couched = kind === "horse" ? "camp-horse" : "camp-camel", standing = kind === "horse" ? "horse-pack" : "camel-pack";
@@ -506,15 +670,19 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       else piece(friends[(roll + i) % friends.length], lead + [124, 72, 168][i - 1]*u, g + 2 + (i === 2 ? 3 : 0));
       if (party) label(m, i ? lead + [124, 72, 168][i - 1]*u + 14*u : seat.x, g + 22*u);
     });
+    // Standing about at the halt, each now and then waves, stretches or looks round.
     else seated.forEach((m, i) => {
-      const body = beast("guide", lead - 70*u + i*34*u, g + 3, FRAMES, size);
-      if (party) label(m, body.top[0], body.top[1] - 4);
+      const gesture = ["idle", "wave", "idle", "reach"][(Math.floor(clock / 5) + i*3) % 4], [w, h] = CAMP[`stand-${gesture}`] ?? CAMP["camp-sitter"];
+      const x = lead - 70*u + i*34*u;
+      if (CAMP[`stand-${gesture}`]) piece(`stand-${gesture}-r`, x - w*cu/2, g + 3);
+      else beast("guide", x, g + 3, FRAMES, size);
+      if (party) label(m, x, g + 3 - h*cu - 4);
     });
     flagged.forEach((m, i) => signal(m, lead - (at >= 1 ? 40 : 170)*u - i*34*u, g + 4, FRAMES, size));
     if (at >= 3) piece("camp-pot", fireX - 13.5*u, g + 2);
     if (at >= 1 && sky.night < .5 && biome !== "snow") for (let i = 0; i < 3; i++) {
       const drift = (clock*3 + i*9) % 27;
-      layers.push(svg(`${ART}/smoke.svg`).absolute().left((fireX - 4*u + drift*.6*u)*scale).top((g - (34 + drift*1.6)*u)*scale)
+      layers.push(svg(`${ART}/smoke.svg`).absolute().left((fireX - 4*u + drift*(wind < -.15 ? -.6 : .6 + wind*.6)*u)*scale).top((g - (34 + drift*1.6)*u)*scale)
         .w((7 + drift*.3)*u*scale).h((7 + drift*.3)*u*scale).opacity(.55 - drift/60));
     }
     if (at >= 2 && sky.night < .5) for (let i = 0; i < 3; i++) {
@@ -550,29 +718,42 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     // Walkers with a shorter or longer stride than the lead step faster or slower to keep its pace.
     const frame = (i, look) => working ? Math.floor((step + i*3) * (leader.stride / WALK[look].stride) + 1e-6) % FRAMES : FRAMES;
     const train = [];
+    tracks(lead + 20*unit);
+    if (ford != null) tile("ride/party-ford", ford - 120*unit, 141, 240*unit, 16*unit, .9);
+    messenger(lead + 30*unit);
     for (let i = 2; i >= 1; i--) train.push(beast(pack, lead - (kind === "monk" ? 30*unit : 0) - gap*i, 148 + i%2*2, frame(i, pack)));
-    const look = kind === "monk" ? "monk" : `${kind}-lead`;
+    lashed(train[0].tail[0] + 8*unit, train[0].top[1] + 10*unit, unit);
+    charms(train[1].tail[0] + 4*unit, train[1].top[1] + 12*unit, unit);
+    const look = riderOf(kind, agent.address, "lead");
     const head = beast(look, lead, 148, frame(0, look));
-    if (kind !== "monk") {
-      const [px, py] = head.pole;
-      tile("ride/pennant-"+(Math.floor(step/2) % 2), px - 45.6*unit, py - 53.2*unit, 48*unit, 54*unit);
-    }
+    breath(head.head[0], head.head[1], 0);
+    if (kind !== "monk") flag(head.pole[0], head.pole[1], unit);
     rope(train[0].head, train[1].tail, horse);
     rope(train[1].head, head.tail, horse);
     if (working && biome !== "snow" && biome !== "fields") for (const b of [...train, head])
-      tile("ride/dust", b.tail[0] - 36*unit - step%2*4, 135, 44*unit, 14*unit);
+      tile(glow > .3 ? "ride/dust-gold" : "ride/dust", b.tail[0] - 36*unit - step%2*4, 135, 44*unit, 14*unit);
     if (kind !== "monk") {
       const guide = beast("guide", head.head[0] + 26*unit, 151, frame(3, "guide"));
       rope(head.head, guide.head, horse);
-    }
+      torch(guide.pole[0] + 2*unit, guide.pole[1]);
+      breath(guide.top[0] + 4*unit, guide.top[1] + 6*unit, 1);
+    } else torch(head.pole[0] + 2*unit, head.pole[1]);
+    ripples();
     leadTop = head.top[1];
   }
+  paint("front");
   plane("near", Math.floor(step * pace * 1.4), [130, 180]);
+  branches();
+  paint("near");
   if (!party && said.has(agent.address)) talk.unshift({ id: "ride-say", text: said.get(agent.address),
     ...(camped ? { x: seat.x, y: seat.y - 3 } : { x: lead, y: leadTop - 3 }) });
+  paint("air");
   veil("#e87931", glow*.12);
   veil("#0a1039", night*.57);
   if (camped) lights();
+  for (const { x, y, r } of lamps) layers.push(svg(`${ART}/glow.svg`).absolute().left((x - r)*scale).top((y - r)*scale)
+    .w(2*r*scale).h(2*r*scale).opacity(Math.min(1, night*1.2)));
+  paint("night");
   if (blocked && !sea) layers.push(image(`${ART}/brokenwheel.svg`).absolute().left((lead+32*unit)*scale).top((151-23*unit)*scale)
     .w(23*unit*scale).h(23*unit*scale));
   const detail = sea ? "At sea" : crossing ? crossing.river : landmark ? landmark.what : `${Math.round(altitude)} m`;

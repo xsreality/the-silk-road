@@ -100,7 +100,7 @@ const scene = (members, stage = "moving", extra = {}) => {
     name: members[0][0], kind: "camel", season: "summer", sky: { hour: 12, dawn: 0, dusk: 0, night: 0 }, width: 1584, height: 390,
     elapsed: 2600, now: NOW, party, ...extra });
 };
-const riderLefts = (tree) => [...walk(tree)].filter((el) => /walk-camel-rider-\d+\.png$/.test(el.src ?? "")).map((el) => el.style.left);
+const riderLefts = (tree) => [...walk(tree)].filter((el) => /walk-camel-rider(-v\d)?-\d+\.png$/.test(el.src ?? "")).map((el) => el.style.left);
 
 test("Ride Along shows every member: named scouts ahead, the wagon with those resting, a pennant for each that needs you", () => {
   const tree = scene([["ana", "scout"], ["bo", "scout"], ["cy", "scout"], ["di", "resting"], ["ed", "resting"], ["fa", "waiting"], ["gu", "error"]]);

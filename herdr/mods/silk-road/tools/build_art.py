@@ -1940,6 +1940,22 @@ def keepsakes(art):
     c.rect(2, 2, 4, 4, "#a8503a")
     for y in (3, 5, 7, 9):
         c.line(7 if y < 6 else 2, y, 9, y, "#3a2a1a")
+    c = icons["wangxuance"] = Canvas(12, 12)
+    c.ellipse(6, 6.5, 4.6, 3.6, "#c8925a")
+    c.ellipse(5.5, 5.8, 3.2, 2.2, "#e0b47a")
+    for x, y in ((4, 5), (7, 6), (5, 8), (8, 8)):
+        c.set(x, y, "#f6ecd0")
+    c = icons["wencheng"] = Canvas(12, 12)
+    c.ellipse(6, 7.5, 4, 3.5, "#b03a3a")
+    c.ellipse(5, 6.5, 1.5, 1.2, "#d06050")
+    c.rect(4, 3, 4, 1, GOLD)
+    c.line(6, 3, 8, 1, GOLD)
+    c = icons["yijing"] = Canvas(12, 12)
+    c.rect(1, 4, 10, 4, "#c8a868")
+    c.rect(1, 4, 10, 1, "#d8b878")
+    for y in (5, 6):
+        c.line(2, y, 9, y, "#5a3a20")
+    c.set(6, 7, "#7a4a26")
     for key, icon in icons.items():
         (art / f"keepsake-{key}.svg").write_text(icon.outline(soft=True).svg())
 

@@ -8,6 +8,8 @@ Your coding agents travel the Silk Road as caravans on a pixel-art map of the re
 
 Select a caravan and click **Ride Along** at the bottom of the map, or press `r` with the map focused. Press `r` or Escape to return. The skyline follows the terrain along each road. You pass local landmarks and river crossings, and board a sailing boat on sea lanes. Press `x` to hold the animation still.
 
+On the road, each agent rides in its own colours under the space's banner, with the goods it has traded. Weather comes and goes with the land and the season, and at night the moon shows its real phase. Gazelles, cranes, farmers and shepherds pass, and now and then something rare: a wedding, an army on the horizon, an eclipse. Cities come in stages: farms, traffic, the skyline, the gate and the streets, dressed up on festival days. Turn on Ambience and Music in Settings to hear the road.
+
 **Caravan** is the default pace. Four working hours cover the reference crossing from Chang'an to Constantinople. Change it in **Settings → Look → Pace**, or in the Book of Roads when using the standalone mod.
 
 ## Herdr

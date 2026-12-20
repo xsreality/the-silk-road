@@ -156,6 +156,19 @@ test("green land dries to the dunes in steps, and a short strip shares its room"
   oasis.slice(1).forEach((p, i) => assert.ok(Math.abs(p.from - oasis[i].to) < 1e-9 && p.to > p.from, `piece ${i + 1}`));
 });
 
+test("no stretch of ground is too short to read as a land of its own, except water", async () => {
+  const { lands } = await import("../../ride.js");
+  const look = (l) => `${l.biome}|${l.terrain}|${l.valley}`;
+  for (const e of EDGES) for (const season of ["summer", "winter"]) for (let d = 0; d <= 1; d += .1) {
+    const runs = [];
+    for (const m of lands({ path: [e.a, e.b], d }, season)) {
+      if (runs.length && look(runs.at(-1).land) === look(m.land)) runs.at(-1).to = m.to;
+      else runs.push({ ...m });
+    }
+    for (const r of runs.slice(1, -1)) if (r.land.biome !== "sea") assert.ok(r.to - r.from >= 40, `${e.a}>${e.b} ${season}: ${r.land.terrain} ${(r.to - r.from).toFixed(1)} km`);
+  }
+});
+
 test("a change of ground comes in from ahead and moves with it, never fading", async () => {
   const { CLASSIC_ROUTE } = await import("../../routes.js");
   const ground = /ride\/(valley|road|near|ridge)-/, width = 1536;
@@ -172,13 +185,13 @@ test("a change of ground comes in from ahead and moves with it, never fading", a
       if (el.style.overflow_hidden && el.style.absolute) {
         const srcs = new Set(el.kids.map((k) => k.src).filter((src) => ground.test(src)));
         for (const src of srcs) seen(src, el.style);
-        for (const k of el.kids) assert.equal(k.style.opacity ?? 1, 1, k.src);
+        for (const k of el.kids) if (ground.test(k.src)) assert.equal(k.style.opacity ?? 1, 1, k.src);
         return;
       }
       if (el.kind === "image" && ground.test(el.src)) {
         seen(el.src, el.style);
       }
-      if (el.kind === "image") assert.equal(el.style.opacity ?? 1, 1, el.src);
+      if (el.kind === "image" && ground.test(el.src)) assert.equal(el.style.opacity ?? 1, 1, el.src);
       for (const k of el.kids) visit(k);
     };
     visit(rideAlong({ trip: { path, d }, season: "summer", agent: { status: "idle" }, kind: "camel",
@@ -255,7 +268,7 @@ test("each redraw moves the walk one frame and the road one frame of the lead's 
   let was = null;
   for (let k = 0; k < FRAMES*2; k++) {
     const tree = draw(k * FRAME + 50);
-    const lead = tree.find((el) => /walk-camel-lead-\d/.test(el.src)).src;
+    const lead = tree.find((el) => /walk-camel-(lead|rider-v\d)-\d/.test(el.src)).src;
     assert.ok(lead.endsWith(`-${k % FRAMES}.png`), lead);
     const road = Math.min(...tree.filter((el) => el.src.includes("/road-")).map((el) => el.style.left));
     if (was != null) assert.ok(Math.abs(((was - road) / (360/180)) - WALK["camel-lead"].stride/FRAMES*unit) <= 1, `${was} → ${road}`);

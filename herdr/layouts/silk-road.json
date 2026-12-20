@@ -133,7 +133,7 @@
     "sounds": {
       "kind": "choice",
       "label": "Sounds",
-      "description": "A short sound when something happens on the road. The ♪ button on the map (or s) also switches it.",
+      "description": "A short sound when something happens on the road. Off silences every sound, ambience and music too. The ♪ button on the map (or s) also switches it.",
       "default": "on",
       "choices": [
         {
@@ -146,10 +146,30 @@
         }
       ]
     },
+    "cue_volume": {
+      "kind": "choice",
+      "label": "Sound volume",
+      "description": "How loud the sounds for news on the road are. A caravan in trouble, a storm or vultures always sound at least at medium.",
+      "default": "medium",
+      "choices": [
+        {
+          "value": "low",
+          "label": "Low"
+        },
+        {
+          "value": "medium",
+          "label": "Medium"
+        },
+        {
+          "value": "high",
+          "label": "High"
+        }
+      ]
+    },
     "ambience": {
       "kind": "choice",
       "label": "Ambience",
-      "description": "Every few minutes, a few seconds of the place your caravan is in. The ≋ button on the map (or a) also switches it.",
+      "description": "Now and then, a few seconds of the place your caravan is in, more often as you ride along. The ≋ button on the map (or a) also switches it.",
       "default": "off",
       "choices": [
         {
@@ -159,6 +179,50 @@
         {
           "value": "off",
           "label": "Off"
+        }
+      ]
+    },
+    "ambience_volume": {
+      "kind": "choice",
+      "label": "Ambience volume",
+      "description": "How loud the ambience is: hooves, bells, wind, water, a market or the night.",
+      "default": "medium",
+      "choices": [
+        {
+          "value": "low",
+          "label": "Low"
+        },
+        {
+          "value": "medium",
+          "label": "Medium"
+        },
+        {
+          "value": "high",
+          "label": "High"
+        }
+      ]
+    },
+    "music": {
+      "kind": "choice",
+      "label": "Music",
+      "description": "Now and then, a few quiet notes of the music of the land your caravan is in: a pipa or a flute in China, an oud or a ney from Persia to Syria, a sitar or a bansuri in India. Most often at camp, at dusk and on arrival. Muting sounds on the map also stops it.",
+      "default": "off",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "low",
+          "label": "Low"
+        },
+        {
+          "value": "medium",
+          "label": "Medium"
+        },
+        {
+          "value": "high",
+          "label": "High"
         }
       ]
     },

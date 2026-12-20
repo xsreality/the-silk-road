@@ -384,11 +384,12 @@ CAMEL_SHAPE = {
 }
 
 
-def camel():
+def camel(hide="#c39058"):
     arm, meshes = load("alpaca", 0.5)
     body = meshes[0]
     hooves_on_legs(arm, body)
-    colour(meshes, {"Main": "#c39058", "Main_Light": "#d6aa72", "Main_Dark": "#a97a4b", "Muzzle": "#80603f", "Hooves": "#5e4836"})
+    light, main, dark = ("#d6aa72", "#c39058", "#a97a4b") if hide == "#c39058" else coat(hide)
+    colour(meshes, {"Main": main, "Main_Light": light, "Main_Dark": dark, "Muzzle": "#80603f", "Hooves": "#5e4836"})
     arm.data.pose_position = "REST"
     update()
     front, back = bone(arm, "Torso2", "head"), bone(arm, "Torso", "head")
@@ -419,9 +420,10 @@ def camel():
     return beast
 
 
-def horse():
+def horse(hide="#8a4f2a"):
     arm, meshes = load("horse", 0.42)
-    colour(meshes, {"Main": "#8a4f2a", "Main_Light": "#a8683a", "Main_Dark": "#6a3a20", "Hair": "#2a1d18", "Muzzle": "#3a2a22", "Hooves": "#3a302a"})
+    light, main, dark = ("#a8683a", "#8a4f2a", "#6a3a20") if hide == "#8a4f2a" else coat(hide)
+    colour(meshes, {"Main": main, "Main_Light": light, "Main_Dark": dark, "Hair": "#2a1d18", "Muzzle": "#3a2a22", "Hooves": "#3a302a"})
     arm.data.pose_position = "REST"
     update()
     centre = bone(arm, "Torso2", "head") * 0.4 + bone(arm, "Torso", "head") * 0.6
@@ -560,6 +562,35 @@ PEOPLE = {
 }
 
 
+# Each agent rides in a look of its own: robe, turban, saddle cloth, baggage and the coat of its animal.
+# The first is the rider as first drawn; the others are walkers named camel-rider-v1, horse-rider-v2 and so on.
+LOOKS = [
+    {"robe": ("#2f4f8f", "#26355c"), "turban": "#f1ebdd", "cloth": ("#9b2a28", "#d8a443", "#f0cf7a", "#2b2f57"),
+     "horse_cloth": ("#273f78", "#c9963c", "#e9c46a", "#8d2a25"), "bales": ("#2c4a86", "#6b4429"), "camel": "#c39058", "horse": "#8a4f2a"},
+    {"robe": ("#3f7a4a", "#2c5734"), "turban": "#e9dcc0", "cloth": ("#2b3f78", "#d8a443", "#f0cf7a", "#7a2a25"),
+     "horse_cloth": ("#7a2a25", "#d8a443", "#f0cf7a", "#2b3f78"), "bales": ("#b0782c", "#5a3a26"), "camel": "#b07c4a", "horse": "#5c5a5e"},
+    {"robe": ("#8f2f3a", "#64202a"), "turban": "#f6f0e2", "cloth": ("#1f6f6a", "#e8d6a8", "#f4e6c0", "#3a2a20"),
+     "horse_cloth": ("#1f6f6a", "#e8d6a8", "#f4e6c0", "#3a2a20"), "bales": ("#e2d2a8", "#7a4a26"), "camel": "#d2a46c", "horse": "#3a2a24"},
+    {"robe": ("#b5802e", "#86591c"), "turban": "#3a2c26", "cloth": ("#3f6a3a", "#a83a2a", "#e8c27a", "#20243a"),
+     "horse_cloth": ("#3f6a3a", "#a83a2a", "#e8c27a", "#20243a"), "bales": ("#5e7a3a", "#8c3a2c"), "camel": "#a8774a", "horse": "#a8643a"},
+    {"robe": ("#5e3f78", "#402a56"), "turban": "#e8c27a", "cloth": ("#2a2630", "#d8a443", "#f0cf7a", "#8a2a3a"),
+     "horse_cloth": ("#2a2630", "#d8a443", "#f0cf7a", "#8a2a3a"), "bales": ("#8a2a3a", "#4a3022"), "camel": "#c8a070", "horse": "#d8d0c2"},
+    {"robe": ("#8a6a4a", "#5e4630"), "turban": "#2a2226", "cloth": ("#b0302a", "#f2e8d0", "#f2e8d0", "#2a2226"),
+     "horse_cloth": ("#b0302a", "#f2e8d0", "#f2e8d0", "#2a2226"), "bales": ("#2f6f8f", "#b0302a"), "camel": "#8f6440", "horse": "#6a3a20"},
+]
+
+
+def coat(base):
+    """A coat's light, mid and dark tones from its mid tone."""
+    c = rgb(base)
+    tone = lambda k: "#" + "".join(f"{int(min(255, max(0, v * k))):02x}" for v in c)
+    return tone(1.12), base, tone(0.84)
+
+
+for i, look in enumerate(LOOKS):
+    PEOPLE[f"rider-v{i}"] = {**PEOPLE["rider"], "Brown": look["robe"][0], "LightBlue": look["robe"][1]}
+
+
 def ornament(arm, bone_name, at, size, hexa, name):
     bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=10, location=at, scale=size)
     o = bpy.context.object
@@ -609,7 +640,7 @@ def gown(arm, look, hips, scale):
     bpy.ops.object.parent_set(type="ARMATURE_AUTO")
 
 
-def person(look, scale=0.95, robe=True):
+def person(look, scale=0.95, robe=True, turban="#f1ebdd"):
     arm, meshes = load("farmer", scale)
     colour(meshes, PEOPLE[look])
     repaint(meshes, ("Wrist", "Index", "Middle", "Ring", "Pinky", "Thumb"), material(f"hands-{look}", PEOPLE[look]["Skin"]))
@@ -627,8 +658,8 @@ def person(look, scale=0.95, robe=True):
         gown(arm, look, hips, scale)
     crown = ray(head + UP * 2, -UP) or top
     if look != "monk":
-        ornament(arm, "Head", crown - UP * 0.03 * scale - fwd * 0.015 * scale, (0.15 * scale, 0.155 * scale, 0.095 * scale), "#f1ebdd", f"turban-{look}")
-    if look in ("rider", "lute"):
+        ornament(arm, "Head", crown - UP * 0.03 * scale - fwd * 0.015 * scale, (0.15 * scale, 0.155 * scale, 0.095 * scale), turban, f"turban-{look}")
+    if look.startswith("rider") or look == "lute":
         ornament(arm, "Head", crown - UP * 0.24 * scale + fwd * 0.08 * scale, (0.05 * scale, 0.06 * scale, 0.065 * scale), "#2a1c16", "beard")
     return arm, fwd
 
@@ -650,8 +681,8 @@ SEATED = {
 }
 
 
-def mount(beast, look, up=0.0, along=0.0):
-    man, _ = person(look)
+def mount(beast, look, up=0.0, along=0.0, turban="#f1ebdd"):
+    man, _ = person(look, turban=turban)
     face(man, beast.forward)
     for name, rot in SEATED.items():
         man.pose.bones[name].rotation_quaternion = turn(rot)
@@ -674,11 +705,11 @@ def frame_and_shoot(s, out, name, beast, extra_points, width=190, height=210, dr
     shoot(s, out / name, [lambda i=i: beast.pose(i) for i in range(FRAMES + 1)], cam, lambda: {**beast.points(), **extra_points()}, beast.metres)
 
 
-def camel_walker(rider=True, pack=False):
+def camel_walker(rider=True, pack=False, look=None):
     def build(out, name):
         s = reset()
-        b = camel()
-        saddle_cloth(b, 1.1, 0.95, seed=3 if pack else 1)
+        b = camel(look["camel"]) if look else camel()
+        saddle_cloth(b, 1.1, 0.95, seed=3 if pack else 1, **({"colours": look["cloth"]} if look else {}))
         extra = lambda: {}
         if pack:
             bundles(b, [(-0.05, 0.12, 0.15, 0.8), (-0.05, -0.12, 0.15, 0.8), (0.02, 0.0, 0.12, 0.6)],
@@ -687,26 +718,30 @@ def camel_walker(rider=True, pack=False):
             bags(b, 0.3, 0.3, "#4f5f3a", (0.11, 0.18, 0.15))
             extra = lambda: {"pole": b.top + UP * 0.35, "top": b.top + UP * 0.55}
         if rider:
-            bundles(b, [(-0.42, 0.0, 0.12, 0.55)], ["#2c4a86"])
-            bags(b, -0.42, 0.34, "#6b4429")
-            man = mount(b, "rider", up=0.12, along=0.05)
+            bundles(b, [(-0.42, 0.0, 0.12, 0.55)], [look["bales"][0] if look else "#2c4a86"])
+            bags(b, -0.42, 0.34, look["bales"][1] if look else "#6b4429")
+            man = mount(b, f"rider-v{LOOKS.index(look)}" if look else "rider", up=0.12, along=0.05,
+                        turban=look["turban"] if look else "#f1ebdd")
             extra = lambda: {"pole": bone(man, "Wrist.R", "head"), "top": bone(man, "Head") + UP * 0.12}
         frame_and_shoot(s, out, name, b, extra)
     return build
 
 
-def horse_walker(rider=True, pack=False):
+def horse_walker(rider=True, pack=False, look=None):
     def build(out, name):
         s = reset()
-        b = horse()
-        saddle_cloth(b, 0.62, 0.7, seed=5 if pack else 2, colours=("#273f78", "#c9963c", "#e9c46a", "#8d2a25"))
+        b = horse(look["horse"]) if look else horse()
+        saddle_cloth(b, 0.62, 0.7, seed=5 if pack else 2, colours=look["horse_cloth"] if look else ("#273f78", "#c9963c", "#e9c46a", "#8d2a25"))
         extra = lambda: {}
         if pack:
             bundles(b, [(0.0, 0.0, 0.12, 0.55), (0.0, 0.0, 0.1, 0.4)], ["#7a3a2c", "#d6b26a"])
             bags(b, 0.0, 0.25, "#6b4429")
             extra = lambda: {"pole": b.top + UP * 0.3, "top": b.top + UP * 0.45}
         if rider:
-            man = mount(b, "rider", up=0.05, along=0.18)
+            if look:
+                bags(b, -0.2, 0.26, look["bales"][1], (0.1, 0.18, 0.14))
+            man = mount(b, f"rider-v{LOOKS.index(look)}" if look else "rider", up=0.05, along=0.18,
+                        turban=look["turban"] if look else "#f1ebdd")
             extra = lambda: {"pole": bone(man, "Wrist.R", "head"), "top": bone(man, "Head") + UP * 0.12}
         frame_and_shoot(s, out, name, b, extra, width=170, height=190)
     return build
@@ -919,6 +954,17 @@ def sitter(look, holds):
         elif holds == "beads":
             bpy.ops.mesh.primitive_torus_add(major_radius=0.05, minor_radius=0.012, location=hand)
             bpy.context.object.data.materials.append(material("beads", "#5a2a1a"))
+        still(s, out, name)
+    return build
+
+
+def gesture(look, action, u):
+    """Someone standing at a halt, caught in a moment of an idle gesture: a wave, a stretch, a look round."""
+    def build(out, name):
+        s = reset()
+        man, _ = person(look)
+        face(man, EAST)
+        sample(man, f"CharacterArmature|{action}", u)
         still(s, out, name)
     return build
 
@@ -1156,6 +1202,9 @@ CAMP = {
     "camp-pot": pot,
     "camp-hearth": hearth,
     "camp-lantern": lantern,
+    "stand-idle": gesture("rider", "Idle", 0.3),
+    "stand-wave": gesture("rider", "Wave", 0.35),
+    "stand-reach": gesture("rider", "Interact", 0.45),
     "ship-sail": ship(False),
     "ship-anchored": ship(True),
 }
@@ -1170,6 +1219,7 @@ WALKERS = {
     "guide": walking("guide"),
     "monk": walking("monk"),
     "wagon": wagon,
+    **{f"{kind}-rider-v{i}": (camel_walker if kind == "camel" else horse_walker)(look=LOOKS[i]) for kind in ("camel", "horse") for i in range(1, len(LOOKS))},
 }
 
 if __name__ == "__main__":

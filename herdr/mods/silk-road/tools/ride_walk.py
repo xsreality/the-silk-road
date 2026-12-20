@@ -23,6 +23,8 @@ FRAMES = 12
 # Ride units for each pixel of a sprite.
 UNIT = 0.6
 WALKERS = ["camel-lead", "camel-rider", "camel-pack", "horse-lead", "horse-rider", "horse-pack", "guide", "monk", "wagon"]
+# Riders in the looks of tools/ride_blender.py LOOKS, one look to each agent.
+WALKERS += [f"{kind}-rider-v{i}" for kind in ("camel", "horse") for i in range(1, 6)]
 # Sunlight thresholds between the five light steps, and each step's brightness and tint: cool shadows, warm light.
 STEPS = [0.05, 0.28, 0.6, 0.88]
 SHADE = np.array([0.36, 0.56, 0.78, 1.0, 1.16])
@@ -31,8 +33,8 @@ LINE = np.array([0.3, 0.24, 0.32])
 # Camp pieces. Animals and people are saved facing right (-r) and left; the hearth becomes two frames of fire.
 CAMP = ["camp-camel", "camp-camel-lead", "camp-horse", "camp-horse-lead", "camp-sitter", "camp-sitter-lute", "camp-sitter-tea",
         "camp-sitter-monk", "camp-tent", "camp-yurt", "camp-bags", "camp-rug", "camp-pot", "camp-hearth", "camp-lantern",
-        "ship-sail", "ship-anchored"]
-FACING = ("camp-camel", "camp-horse", "camp-sitter")
+        "ship-sail", "ship-anchored", "stand-idle", "stand-wave", "stand-reach"]
+FACING = ("camp-camel", "camp-horse", "camp-sitter", "stand-")
 # Lantern glass and the like keep their colour whatever the light.
 GLOW = np.array([0xff, 0xd3, 0x6b]) / 255
 
