@@ -372,7 +372,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   // The banner, in the space's colour, streams away from the wind and beats faster as it blows harder; in still air
   // it trails behind as the party rides. (px, py) is the hand or the foot of the pole; k scales it.
   const flag = (px, py, k) => {
-    const right = wind > .4, beat = still ? 0 : Math.floor(clock * (1.5 + Math.abs(wind) * 4)) % 2;
+    const right = wind > .4, beat = still ? 0 : Math.floor(clock * (.7 + Math.abs(wind) * 1.6)) % 2;
     tile(`ride/pennant-${banner != null ? `b${banner}-` : ""}${beat}${right ? "-r" : ""}`, right ? px - 2.4*k : px - 45.6*k, py - 53.2*k, 48*k, 54*k);
   };
   // In the cold, breath shows at the mouth now and then.
@@ -384,7 +384,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   // After dark the leader carries a torch; its light is drawn over the night.
   const torch = (x, y, k = unit) => {
     if (night < .35) return;
-    tile(`ride/party-torch-${still ? 0 : Math.floor(clock*3) % 2}`, x - 3.6*k, y - 17.6*k, 7.2*k, 17.6*k);
+    tile(`ride/party-torch-${still ? 0 : Math.floor(clock*2) % 2}`, x - 3.6*k, y - 17.6*k, 7.2*k, 17.6*k);
     lamps.push({ x, y: y - 14*k, r: 60*k });
   };
   // In sand and snow the road keeps the party's tracks up to its leader, fading behind it; they move with the road.
@@ -402,7 +402,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   const ford = crossing && !sea && !inTown && Math.abs(groundX(crossing.delta) - lead) < 260*unit ? groundX(crossing.delta) : null;
   const ripples = () => {
     if (ford == null) return;
-    const f = still ? 0 : Math.floor(clock*2) % 2;
+    const f = still ? 0 : Math.floor(clock) % 2;
     for (const dx of [-70, 10]) tile(`ride/party-ripple-${f}`, ford + dx*unit, 150, 60*unit, 7*unit, .7);
   };
   // Goods from the trades lashed on behind, two by two, and keepsakes from the travellers of history hung along the side.
@@ -417,11 +417,11 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   const messenger = (front) => {
     if (still || !working || sea) return;
     const PERIOD = 300000, slot = Math.floor(now / PERIOD), t = (now - slot*PERIOD) / 1000;
-    if (t > 34 || hash(`letter:${(trip.path ?? []).join(">")}:${slot}`) % 3) return;
-    const near = front + 70*unit, enter = span + 60, gait = Math.floor(clock*7) % FRAMES;
-    const [x, east, f] = t < 16 ? [enter - (enter - near) * t/16, false, gait] : t < 20 ? [near, true, FRAMES] : [near + (t - 20)*45, true, gait];
+    if (t > 80 || hash(`letter:${(trip.path ?? []).join(">")}:${slot}`) % 3) return;
+    const near = front + 70*unit, enter = span + 60, gait = Math.floor(clock*5) % FRAMES;
+    const [x, east, f] = t < 40 ? [enter - (enter - near) * t/40, false, gait] : t < 46 ? [near, true, FRAMES] : [near + (t - 46)*18, true, gait];
     const b = beast(WALK["horse-rider-v4"] ? "horse-rider-v4" : "horse-rider", x, 141, f, .82, east);
-    if (t < 18) tile("ride/party-letter", b.pole[0] - 4*unit, b.pole[1] - 3*unit, 8*unit, 4.5*unit);
+    if (t < 43) tile("ride/party-letter", b.pole[0] - 4*unit, b.pole[1] - 3*unit, 8*unit, 4.5*unit);
   };
   // Two scouts riding side by side talk a while, taking turns.
   const chatting = (pair) => !still && working && (Math.floor(clock / 9) + pair*2) % 5 === 0;
@@ -564,7 +564,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       const pair = Math.floor(i/2);
       if (i < 8 && chatting(pair) && Math.floor(clock/3) % 2 === i % 2 && shown[i ^ 1]) {
         const w = Math.min(130, 14 + m.name.length*5.6)/scale;
-        tile(`ride/party-talk-${Math.floor(clock*2) % 2}`, b.top[0] + w/2 + 1, b.top[1] - 4 - 15/scale, 13*u, 10*u);
+        tile(`ride/party-talk-${Math.floor(clock*.8) % 2}`, b.top[0] + w/2 + 1, b.top[1] - 4 - 15/scale, 13*u, 10*u);
       }
       if (said.has(m.address)) talk.push({ id: `ride-say-${m.address}`, text: said.get(m.address), x: b.top[0], y: b.top[1] - 20 });
       return b;
@@ -672,7 +672,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     });
     // Standing about at the halt, each now and then waves, stretches or looks round.
     else seated.forEach((m, i) => {
-      const gesture = ["idle", "wave", "idle", "reach"][(Math.floor(clock / 5) + i*3) % 4], [w, h] = CAMP[`stand-${gesture}`] ?? CAMP["camp-sitter"];
+      const gesture = ["idle", "wave", "idle", "reach"][(Math.floor(clock / 8) + i*3) % 4], [w, h] = CAMP[`stand-${gesture}`] ?? CAMP["camp-sitter"];
       const x = lead - 70*u + i*34*u;
       if (CAMP[`stand-${gesture}`]) piece(`stand-${gesture}-r`, x - w*cu/2, g + 3);
       else beast("guide", x, g + 3, FRAMES, size);

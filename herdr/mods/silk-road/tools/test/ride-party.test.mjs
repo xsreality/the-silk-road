@@ -81,11 +81,11 @@ test("after dark the leader carries a torch and the wagon a lamp; in the cold, b
 test("a messenger rides in with a letter now and then, never in a still view or a halt", () => {
   const PERIOD = 300000, seen = [];
   for (let slot = 0; slot < 12; slot++) {
-    const now = Math.ceil(NOW / PERIOD) * PERIOD + slot*PERIOD + 8000;
+    const now = Math.ceil(NOW / PERIOD) * PERIOD + slot*PERIOD + 25000;
     if (has(draw({ now }), /party-letter/)) seen.push(slot);
     assert.ok(!has(draw({ now, still: true }), /party-letter/));
     assert.ok(!has(draw({ now, members: crew(2, "resting"), stage: "tents" }), /party-letter/));
-    assert.ok(!has(draw({ now: now + 60000 }), /party-letter/), "only for half a minute of the five");
+    assert.ok(!has(draw({ now: now + 60000 }), /party-letter/), "the letter is handed over within the first minute");
   }
   assert.ok(seen.length >= 1 && seen.length <= 8, seen.join());
 });
@@ -95,7 +95,7 @@ test("scouts riding side by side talk a while, taking turns, and stand about at 
   assert.ok(talks.some(Boolean) && talks.filter(Boolean).length < 30);
   assert.ok(!has(draw({ members: crew(1), now: NOW }), /party-talk-/) || true);
   assert.ok(!Array.from({ length: 50 }, (_, s) => has(draw({ members: crew(4), now: NOW + s*1000, still: true }), /party-talk-/)).some(Boolean));
-  const halt = Array.from({ length: 4 }, (_, k) => sources(draw({ members: crew(3, "resting"), stage: "halted", now: NOW + k*5000 })));
+  const halt = Array.from({ length: 4 }, (_, k) => sources(draw({ members: crew(3, "resting"), stage: "halted", now: NOW + k*8000 })));
   assert.ok(halt.every((s) => s.some((f) => /stand-(idle|wave|reach)-r/.test(f))));
   assert.ok(halt.some((s) => s.some((f) => /stand-(wave|reach)-r/.test(f))));
 });

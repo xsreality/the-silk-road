@@ -142,7 +142,7 @@ export function sky(scene) {
     const n = Math.floor(clock / 9), t = clock - n*9, r = mix(`meteor:${n}`);
     if (r % 100 < 12 && t < .7) scene.tile("ride/wx-meteor", span*(.1 + (r >>> 8) % 70/100) + t*40, 8 + (r >>> 16) % 40 + t*11, 40, 12, 1 - t/.7);
   }
-  const drift = clock*weather.wind*1.5 - distance*unitsPerKm*.04;
+  const drift = clock*weather.wind*.6 - distance*unitsPerKm*.04;
   band(scene, "ride/sky-fx-clouds", drift, 4, 768, 84, smooth(v.cover*1.6) * (1 - .4*smooth((v.cover - .6) / .4)));
   band(scene, "ride/sky-fx-overcast", drift*.6 + 300, 0, 768, 128, smooth((v.cover - .35) / .6) * (.55 + v.dark));
   if (weather.kind === "storm" && v.frequent) {
@@ -159,10 +159,10 @@ export function far(scene) {
 
 export function field(scene) {
   const { clock, weather, distance, unitsPerKm, night } = scene, v = look(scene);
-  if (v.mist > .02) band(scene, "ride/wx-mist", clock*weather.wind*2 - distance*unitsPerKm*.7, 90, 768, 44, v.mist*(1 - night*.4));
+  if (v.mist > .02) band(scene, "ride/wx-mist", clock*weather.wind*.8 - distance*unitsPerKm*.3, 90, 768, 44, v.mist*(1 - night*.4));
   if (v.heat > .02) {
     const top = scene.groundAt(0) === "dunes" ? 80 : 101;
-    band(scene, `ride/wx-shimmer-${Math.floor(clock*3) % 2}`, 0, top, 768, 8, v.heat*.8);
+    band(scene, `ride/wx-shimmer-${Math.floor(clock*.8) % 2}`, 0, top, 768, 8, v.heat*.8);
   }
 }
 
@@ -170,11 +170,11 @@ export function field(scene) {
 // them as the party rides on.
 export function verge(scene) {
   const { span, clock, weather, distance, unitsPerKm, night } = scene, v = look(scene);
-  if (v.mist > .3) band(scene, "ride/wx-mist", 300 - clock*weather.wind*3 - distance*unitsPerKm*.9, 110, 768, 44, (v.mist - .3)*1.3*(1 - night*.4));
+  if (v.mist > .3) band(scene, "ride/wx-mist", 300 - clock*weather.wind*1 - distance*unitsPerKm*.35, 110, 768, 44, (v.mist - .3)*1.3*(1 - night*.4));
   const shade = (1 - night) * smooth(v.cover*2.5) * smooth((1 - v.cover)*3);
   if (shade < .02) return;
   for (let i = 0; i < 3; i++) {
-    const x = wrap(i*331 + clock*weather.wind*6 - distance*unitsPerKm, span + 420) - 300;
+    const x = wrap(i*331 + clock*weather.wind*1.5 - distance*unitsPerKm*.25, span + 420) - 300;
     scene.tile(`ride/wx-shadow-${i}`, x, 100 + i*20, 240 - i*30, 40 - i*4, shade);
   }
 }
@@ -191,7 +191,7 @@ export function air(scene) {
     const fall = clock*16;
     for (const y of [wrap(fall, 180) - 180, wrap(fall, 180)]) band(scene, "ride/wx-snow", clock*wind*14, y, 768, 180, .3 + .7*v.wet);
   }
-  if (v.sand > .01) band(scene, "ride/wx-sand", clock*(wind || 1)*200, 0, 768, 180, v.sand);
+  if (v.sand > .01) band(scene, "ride/wx-sand", clock*(wind || 1)*90, 0, 768, 180, v.sand);
   veil("#262c3c", v.dark);
   veil("#c4925a", v.sand*.45);
   veil("#e4e6ec", v.mist*.25 + (weather.kind === "snow" ? v.wet*.12 : 0));
@@ -217,6 +217,6 @@ export function night(scene) {
     // A fire seen just behind the party would pass for a lantern on its wagon, so it fades there.
     const x = groundX(delta), y = (ground === "dunes" ? 84 : ground.startsWith("persia-") ? 101 : 105) + (r >>> 8) % 7;
     const clear = smooth((Math.abs(x - (lead - 60*unit)) - 190*unit) / 40);
-    scene.tile(`ride/wx-campfire-${Math.floor(clock*2 + (r >>> 12) % 2) % 2}`, x - 8, y - 9, 16, 16, dim*clear);
+    scene.tile(`ride/wx-campfire-${Math.floor(clock*1.2 + (r >>> 12) % 2) % 2}`, x - 8, y - 9, 16, 16, dim*clear);
   }
 }

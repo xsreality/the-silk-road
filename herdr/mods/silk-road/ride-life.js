@@ -104,7 +104,7 @@ export function prepare(scene) {
     const L = LIFE[name], s = 1.4*unit, w = L.w*s;
     out.night.push(["glow.svg", x - 40*unit, y - 40*unit, 80*unit, 80*unit, night]);
     out.night.push(["glow.svg", x - 10*unit, y - 10*unit, 20*unit, 20*unit, 1]);
-    out.night.push([`ride/${name}-${Math.floor(scene.clock*4 + Math.abs(x)) % 2}`, x - w/2, y - (name === "life-torch" ? 3 : 1)*s, w, L.h*s, 1]);
+    out.night.push([`ride/${name}-${Math.floor(scene.clock*2 + Math.abs(x)) % 2}`, x - w/2, y - (name === "life-torch" ? 3 : 1)*s, w, L.h*s, 1]);
   };
   // Farther is smaller: the far edge of the plain at 106, the verge at 127.
   const depth = (foot) => .72 + (foot - 106) / 40;
@@ -143,11 +143,11 @@ export function prepare(scene) {
       const task = { spring: "sow", summer: "hoe", autumn: "reap" }[season];
       if (task === "reap") put("field", "life-sheaves", 0, x + 20*unit, foot - 1, s*.8);
       for (let i = 0; i < 2 + roll % 2; i++)
-        put("field", `life-farmer-${task}`, Math.floor(clock*1.1 + i*.5), x + i*15*unit*s, foot + (i % 2), s, !!((roll >>> (16 + i)) & 1));
+        put("field", `life-farmer-${task}`, Math.floor(clock*.7 + i*.5), x + i*15*unit*s, foot + (i % 2), s, !!((roll >>> (16 + i)) & 1));
     } else if (kind === "shepherd") {
       put("field", "life-flock", Math.floor(clock/2.2), x + 26*unit*s, foot - 1, s*.9, !!((roll >>> 16) & 1));
       put("field", "life-shepherd", Math.floor(clock/2.6), x, foot, s);
-    } else put("field", "life-wheel", Math.floor(clock*2), x, foot + 2, s*.85);
+    } else put("field", "life-wheel", Math.floor(clock), x, foot + 2, s*.85);
   };
   slots("land", 17, (d, roll) => {
     if (roll % 100 >= 55 || !clear(d)) return;
@@ -161,13 +161,13 @@ export function prepare(scene) {
   if (day) slots("skein", 70, (d, roll) => {
     if (roll % 100 >= 40 || !FITS.cranes(landAt(d), groundAt(d), season)) return;
     const west = (roll >>> 4) & 1, x = lead + (d - party)*unitsPerKm*.5;
-    put("far", "life-cranes-fly", Math.floor(clock*2.5), x, 46 + (roll >>> 9) % 24, 1.15, !!west);
+    put("far", "life-cranes-fly", Math.floor(clock*1.5), x, 46 + (roll >>> 9) % 24, 1.15, !!west);
   });
   // At a crossing, animals come down to drink; a noria turns where the land is watered, cranes wade in spring and
   // autumn, and a halted party's own animal goes to the water.
   if (crossing && Math.abs(crossing.delta) < 60) {
     const cx = groundX(crossing.delta), roll = hash(`drink:${way}:${Math.round(crossing.km)}`), l = landAt(crossing.delta), t = groundAt(crossing.delta);
-    if (FITS.wheel(l, t)) put("field", "life-wheel", Math.floor(clock*2), cx + 18, 121, .85);
+    if (FITS.wheel(l, t)) put("field", "life-wheel", Math.floor(clock), cx + 18, 121, .85);
     if (FITS.cranes(l, t, season) && day) put("field", "life-cranes", Math.floor(clock/2), cx - 40, 118, 1);
     const kinds = ["gazelle", "horses"].filter((k) => FITS[k](l, t, season));
     if (kinds.length && roll % 2) for (let i = 0; i < 2 + roll % 2; i++)
@@ -182,10 +182,10 @@ export function prepare(scene) {
   if (day) slots("birds", 11, (d, roll) => {
     if (roll % 100 >= 35 || !FITS.birds(landAt(d), groundAt(d))) return;
     const x0 = groundX(d), run = past(x0, 110);
-    if (run <= 0) return void put("verge", "life-birds", Math.floor(clock*1.5), x0, 133, 1.4, !!(roll & 1));
+    if (run <= 0) return void put("verge", "life-birds", Math.floor(clock), x0, 133, 1.4, !!(roll & 1));
     for (let i = 0; i < 3; i++) {
       const x = x0 + i*6*unit + run*1.2, y = 130 - run*.5 - i*4;
-      if (y > -10 && x < span) out.air.push([`${Math.floor(clock*6 + i) % 2 ? "bird-a" : "bird-b"}.svg`, x, y, 9*unit, 6*unit, 1]);
+      if (y > -10 && x < span) out.air.push([`${Math.floor(clock*4 + i) % 2 ? "bird-a" : "bird-b"}.svg`, x, y, 9*unit, 6*unit, 1]);
     }
   });
   // Children come out of a hamlet to wave at the party, or run along beside it for a while.
@@ -197,11 +197,11 @@ export function prepare(scene) {
       const x0 = groundX(d) + 24*unit, run = past(x0, 50), runs = (kid >>> 8) & 1, R = 300*unit;
       if (!runs || run <= 0) {
         const close = Math.abs(x0 - lead) < 260*unit;
-        put("verge", "life-child-wave", close ? Math.floor(clock*2.5) : 0, x0, 133, .6, x0 > lead + 40*unit);
+        put("verge", "life-child-wave", close ? Math.floor(clock*1.5) : 0, x0, 133, .6, x0 > lead + 40*unit);
         continue;
       }
       const y = 133 + Math.min(1, run / (60*unit)) * 29, x = run < R ? x0 + run*.7 : x0 + R*.7;
-      const pose = run < R && working ? ["life-child-run", Math.floor(clock*9)] : ["life-child-wave", Math.floor(clock*2.5)];
+      const pose = run < R && working ? ["life-child-run", Math.floor(clock*9)] : ["life-child-wave", Math.floor(clock*1.5)];
       put(y < 148 ? "verge" : "front", pose[0], pose[1], x, y, .6 + (y - 133) / 29 * .3);
     }
   }
@@ -218,7 +218,7 @@ function dolphins(scene, out, put) {
     if (t >= leap) return;
     const p = t / leap, s = size*unit;
     put(depth, "life-dolphin", p < .38 ? 0 : p < .62 ? 1 : 2, x + (p - .5)*44*s, water - Math.sin(Math.PI*p)*18*s + 8*s, size);
-    if (p < .2 || p > .8) put(depth, "life-splash", Math.floor(clock*6), x + (p < .5 ? -18 : 18)*s, water + 2*s, size);
+    if (p < .2 || p > .8) put(depth, "life-splash", Math.floor(clock*4), x + (p < .5 ? -18 : 18)*s, water + 2*s, size);
   });
 }
 
@@ -256,8 +256,8 @@ function rare(scene, out, put, glow) {
       }
     } else if (e.kind === "falconer") {
       put("verge", "life-falconer", 0, x, 134, 1, (roll & 1) === 1);
-      const a = clock * 1.1;
-      out.air.push([`${Math.floor(clock*4) % 2 ? "bird-a" : "bird-b"}.svg`, x + Math.cos(a)*40*unit, 62 + Math.sin(a)*10, 10*unit, 6*unit, 1]);
+      const a = clock * .5;
+      out.air.push([`${Math.floor(clock*3) % 2 ? "bird-a" : "bird-b"}.svg`, x + Math.cos(a)*40*unit, 62 + Math.sin(a)*10, 10*unit, 6*unit, 1]);
     } else if (e.kind === "cargo") {
       put("verge", "life-guard", Math.floor(clock/2), x - 44*unit, 133, 1, false);
       put("verge", "life-cart", 0, x, 134, 1, true);
@@ -278,8 +278,8 @@ function rare(scene, out, put, glow) {
       put("field", "life-ruin", 0, x, groundAt(d) === "dunes" ? 113 : 116, .8);
     } else if (e.kind === "army") {
       const ground = groundAt(d), base = ground === "dunes" ? 84 : ground.startsWith("persia-") ? 103 : 107;
-      put("field", "life-army", Math.floor(clock*2), x, base + 1, .9, (roll & 1) === 1);
-      put("field", "life-army", Math.floor(clock*2) + 1, x + 70*unit, base + 2, .75, (roll & 1) === 1);
+      put("field", "life-army", Math.floor(clock), x, base + 1, .9, (roll & 1) === 1);
+      put("field", "life-army", Math.floor(clock) + 1, x + 70*unit, base + 2, .75, (roll & 1) === 1);
     } else if (e.kind === "wreck") {
       if (sea) put("verge", "life-wreck-rocks", 0, x, 132, .9);
       else put("field", "life-wreck", 0, x, 123, 1.1);

@@ -197,7 +197,7 @@ function townsfolk(scene, town) {
     const roll = hash(`folk:${town.stop.id}:${k}`), x = at(k*3 + (roll >>> 4) % 10 / 10 + (still ? 0 : Math.sin(clock/9 + roll % 7)*.5));
     if (roll % 10 < 4 || x < -20 || x > span + 20 || !dry(scene, x)) continue;
     const east = !!(roll & 1 << 9), n = (roll >>> 10) % 3, h = (33 + roll % 4)*unit, w = h*36/82;
-    const step = still ? "a" : Math.floor(clock*2.4 + k) % 2 ? "b" : "a";
+    const step = still ? "a" : Math.floor(clock*1.4 + k) % 2 ? "b" : "a";
     scene.tile(`folk-${n}-${step}${east ? "-r" : ""}`, x - w/2, 139 - h, w, h);
   }
 }
@@ -266,14 +266,14 @@ function festival(scene, depth) {
   if (depth === "verge") {
     if (has("stalls")) tile("ride/town-fete-stalls", at(2.5) - 60, 87, 120, 50);
     if (has("lamps")) tile("ride/town-fete-lamps", at(-1) - 50, 124, 100, 14);
-    if (has("fire")) tile(`ride/town-fete-fire-${still ? 0 : Math.floor(clock*3) % 2}`, at(-3.2) - 12, 108, 24, 30);
+    if (has("fire")) tile(`ride/town-fete-fire-${still ? 0 : Math.floor(clock*2) % 2}`, at(-3.2) - 12, 108, 24, 30);
     if (has("caravan")) for (const [c, name] of [[-4.5, "camp-camel"], [-3, "camp-camel-lead"]]) {
       const [w, h] = CAMP[name];
       tile(`ride/${name}`, at(c) - w*.35, 137 - h*.7, w*.7, h*.7);
     }
     if (has("crowd")) for (let i = 0; i < 5; i++) {
       const roll = hash(`fete:${f.stop.id}:${i}`), h = (30 + roll % 6)*unit, w = h*36/82;
-      const step = still ? "a" : Math.floor(clock*3 + i) % 2 ? "b" : "a";
+      const step = still ? "a" : Math.floor(clock*1.6 + i) % 2 ? "b" : "a";
       tile(`folk-${roll % 3}-${step}${i % 2 ? "-r" : ""}`, at(-1.6 + i*.75) - w/2, 140 - h - (i % 2)*2, w, h);
     }
     if (has("procession") || has("races")) {
