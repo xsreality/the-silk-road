@@ -45,7 +45,7 @@ function deliver(alerts, list, now) {
   if (told.size > 200) told.delete(told.values().next().value);
 }
 
-// An agent's trip as the map draws it: its own record at the expedition or at its last stop.
+// An agent's trip as the map draws it: its own record, at the place of its expedition.
 const OVERLAY = new Set(["home", "path", "start", "km", "lap", "d", "back"]);
 function riding(trip, at) {
   if (!trip) return trip;
@@ -73,28 +73,28 @@ function expeditions(keeper, list, trips, now) {
   const bySpace = new Map(), known = new Map(spaces().map((sp) => [sp.id, sp]));
   for (const a of list) bySpace.set(a.space, [...(bySpace.get(a.space) ?? []), a]);
   const events = [], stretches = [];
-  let changed = false, campsChanged = false;
+  let changed = false, halted = false;
   for (const [id, members] of bySpace) {
     const s = spaceFor(l, known.get(id) ?? { id, name: members[0].space_name }, members, now);
-    const e = l.expeditions[s.expedition], before = e.km, camps = e.camps, ev = [];
+    const e = l.expeditions[s.expedition], before = e.km, halt = e.halt, ev = [];
     stretches.push(...moveExpedition(l, e, members, now, ev));
     for (const x of ev) tell(keeper, x, s);
     events.push(...ev);
     if (e.km !== before) changed = true;
-    if (e.camps !== camps) campsChanged = true;
+    if (e.halt !== halt) halted = true;
   }
   // An expedition whose agents have all gone halts where its work stopped.
   for (const e of Object.values(l.expeditions)) {
     if (e.runFrom != null && !bySpace.has(e.space)) { moveExpedition(l, e, [], now, events); changed = true; }
   }
   if (stretches.length) chart(keeper, now, stretches);
-  const news = campsChanged || events.some((x) => x.kind !== "visit");
+  const news = halted || events.some((x) => x.kind !== "visit");
   if (news || changed) touched(news);
   const view = { ...trips }, company = new Map();
   for (const a of list) {
     const e = l.expeditions[l.spaces[a.space]?.expedition];
     if (!e) continue;
-    view[a.address] = riding(trips[a.address], e.camps?.[a.address] ?? tripOf(e));
+    view[a.address] = riding(trips[a.address], tripOf(e));
     company.set(a.address, e.id);
   }
   return { view, company };

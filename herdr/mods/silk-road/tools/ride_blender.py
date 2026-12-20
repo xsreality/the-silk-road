@@ -743,6 +743,73 @@ def walking(look):
     return build
 
 
+def wagon(out, name):
+    """A covered wagon rolling east: a plank bed on spoked wheels, a canvas hood on hoops, open at the back onto the
+    dark inside, someone resting on the front bench, and shafts reaching forward for the animal that draws it.
+    Twelve frames turn the wheels a quarter, two spokes' worth, so they roll without strobing."""
+    s = reset()
+    wood, dark, iron = material("bed", "#7a4a26"), material("inside", "#2a1a10"), material("iron", "#3a3230")
+    canvas, hoop = material("canvas", "#e8dcbc"), material("hoop", "#8a5a30")
+    L0, L1, half = -1.15, 1.0, 0.58
+    bpy.ops.mesh.primitive_cube_add(location=((L0 + L1) / 2, 0, 0.72), scale=((L1 - L0) / 2, half, 0.1))
+    bpy.context.object.data.materials.append(wood)
+    for y in (-half, half):
+        bpy.ops.mesh.primitive_cube_add(location=((L0 + L1) / 2, y, 0.9), scale=((L1 - L0) / 2, 0.03, 0.1))
+        bpy.context.object.data.materials.append(wood)
+    # The bonnet rises and widens toward each end, as the hoops of a long wagon do.
+    x0, x1 = L0 + 0.05, L1 - 0.1
+    flare = lambda x: abs(2 * (x - x0) / (x1 - x0) - 1)
+    bonnet = lambda x, v, k=1.0: Vector((x, k * (0.62 + 0.08 * flare(x) ** 3) * math.cos(v * math.pi),
+                                         0.98 + k * (0.72 + 0.32 * flare(x) ** 4) * math.sin(v * math.pi)))
+    grid("hood", 32, 24, lambda u, v: bonnet(x0 + u * (x1 - x0), v), canvas)
+    grid("lining", 32, 24, lambda u, v: bonnet(x0 + u * (x1 - x0), v, 0.97), dark)
+    for x in (x0 + 0.03, -0.45, 0.25, x1 - 0.06):
+        grid(f"hoop{x}", 1, 24, lambda u, v, x=x: bonnet(x - 0.03 + u * 0.06, v, 1.02), hoop)
+    bpy.ops.mesh.primitive_cube_add(location=(L1 + 0.05, 0, 1.05), scale=(0.1, half * 0.9, 0.05))
+    bpy.context.object.data.materials.append(wood)
+    for y in (-0.42, 0.42):
+        stick(Vector((L1, y, 0.72)), Vector((L1 + 1.45, y, 0.98)), 0.035, wood)
+    R, wheels = 0.5, []
+    for x in (L0 + 0.45, L1 - 0.4):
+        for y in (-half - 0.08, half + 0.08):
+            parts = []
+            bpy.ops.mesh.primitive_torus_add(major_radius=R, minor_radius=0.045, location=(x, y, R), rotation=(math.pi / 2, 0, 0))
+            parts.append(bpy.context.object)
+            bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.09, depth=0.14, location=(x, y, R), rotation=(math.pi / 2, 0, 0))
+            parts.append(bpy.context.object)
+            for k in range(4):
+                a = k * math.pi / 4
+                parts.append(stick(Vector((x - R * math.cos(a), y, R - R * math.sin(a))), Vector((x + R * math.cos(a), y, R + R * math.sin(a))), 0.025, wood))
+            for o in parts:
+                if not o.data.materials:
+                    o.data.materials.append(iron)
+            hub = bpy.data.objects.new(f"hub{x}{y}", None)
+            s.collection.objects.link(hub)
+            hub.location = (x, y, R)
+            update()
+            for o in parts:
+                o.parent = hub
+                o.matrix_parent_inverse = hub.matrix_world.inverted()
+            wheels.append(hub)
+    man, _ = person("tea")
+    face(man, EAST)
+    for bone_name, rot in SEATED.items():
+        man.pose.bones[bone_name].rotation_quaternion = turn(rot)
+    update()
+    root = man.parent or man
+    root.location += Vector((L1 - 0.12, 0, 1.12)) - bone(man, "Hips", "head")
+    update()
+    metres = 2 * math.pi * R / 4
+
+    def pose(i):
+        for hub in wheels:
+            hub.rotation_euler = (0, (i % FRAMES) * (math.pi / 2) / FRAMES, 0)
+    cam = camera(s, EAST, Vector((0.35, 0, 0.95)), 200, 150)
+    points = lambda: {"head": Vector((L1 + 1.45, -0.42, 0.98)), "tail": Vector((L0, 0, 0.8)), "pole": bone(man, "Head") + UP * 0.1,
+                      "top": Vector((-0.1, 0, 1.72)), "back": Vector(((L0 + L1) / 2, 0, 0))}
+    shoot(s, out / name, [lambda i=i: pose(i) for i in range(FRAMES + 1)], cam, points, metres)
+
+
 # The camp: one still picture of each piece, seen from the road like the walkers. Forward is +x, the viewer at -y.
 
 EAST = Vector((1, 0, 0))
@@ -906,6 +973,49 @@ def grid(name, nx, ny, at, mat):
     return o
 
 
+def ship(furled):
+    """A dhow seen from the side, bow to the east: a planked hull with a raised bow and stern, a raked mast and a
+    lateen sail, set or furled along its lowered yard. Its length runs from -3.5 to 3.5 m, so x = 0 is its middle;
+    its deck is 1.25 m above the keel. The crew and passengers are drawn over it in Ride Along."""
+    def build(out, name):
+        s = reset()
+        planks = material("hull", "#6b4429")
+        band, rail, canvas = material("band", "#e8dcc0"), material("rail", "#4a2c1c"), material("sail", "#efe4c8")
+        L = 3.5
+
+        def section(u, v):
+            x = (u - 0.5) * 2 * L
+            beam = 1.0 * max(0.0, 1 - abs(2 * u - 1) ** 2.4) ** 0.5 + 0.02
+            top = 1.25 + 0.55 * max(0, 2 * u - 1) ** 2.5 + 0.35 * max(0, 1 - 2 * u) ** 2.5
+            # The keel sweeps up to meet the stem and the sternpost, so the ends are pointed seen from the side.
+            keel = 0.05 + (top - 0.15) * abs(2 * u - 1) ** 2.2
+            a = v * math.pi
+            return Vector((x, beam * math.cos(a), top - (top - keel) * math.sin(a) ** 0.7))
+        grid("hull", 48, 16, section, planks)
+        grid("band", 48, 1, lambda u, v: section(u, 0) + Vector((0, -0.01, -0.12 - 0.1 * v)), band)
+        grid("rail", 48, 1, lambda u, v: section(u, 0) + Vector((0, -0.01, 0.08 * v)), rail)
+        stick(Vector((0.4, 0, 1.0)), Vector((0.75, 0, 4.9)), 0.06, rail)
+        stick(Vector((-3.2, -0.3, 1.5)), Vector((-3.45, -0.35, 0.3)), 0.05, rail)
+        if furled:
+            fore, aft = Vector((3.0, -0.1, 2.0)), Vector((-3.0, -0.1, 3.4))
+            stick(fore, aft, 0.05, rail)
+            stick(fore + Vector((-0.3, 0, -0.1)), aft + Vector((0.4, 0, -0.1)), 0.16, canvas)
+        else:
+            fore, aft, clew = Vector((3.2, -0.1, 1.9)), Vector((-3.4, -0.1, 5.4)), Vector((-2.8, -0.1, 1.55))
+            stick(fore, aft, 0.05, rail)
+
+            def sail(u, v):
+                edge = fore.lerp(aft, u)
+                p = edge.lerp(clew, v * (1 - abs(u - 0.62) * 0.2))
+                return p + Vector((0, -0.35 * math.sin(math.pi * u) * math.sin(math.pi * v * 0.9), 0))
+            grid("sail", 20, 12, sail, canvas)
+            stick(Vector((0.75, 0, 4.9)), Vector((0.75, 0, 5.15)), 0.02, rail)
+            flag = material("flag", "#b03a2a")
+            grid("pennant", 4, 1, lambda u, v: Vector((0.75 - u * 0.6, -0.02, 5.1 + 0.12 * v - 0.04 * u)), flag)
+        still(s, out, name)
+    return build
+
+
 def tent(out, name):
     """A black goat-hair tent, open at the front on a hanging carpet, its roof sagging between the poles."""
     s = reset()
@@ -1046,6 +1156,8 @@ CAMP = {
     "camp-pot": pot,
     "camp-hearth": hearth,
     "camp-lantern": lantern,
+    "ship-sail": ship(False),
+    "ship-anchored": ship(True),
 }
 
 WALKERS = {
@@ -1057,6 +1169,7 @@ WALKERS = {
     "horse-pack": horse_walker(rider=False, pack=True),
     "guide": walking("guide"),
     "monk": walking("monk"),
+    "wagon": wagon,
 }
 
 if __name__ == "__main__":

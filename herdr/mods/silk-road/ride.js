@@ -8,6 +8,7 @@ import { WALK, FRAMES, CAMP } from "./ride-walk.js";
 import { along, stopAt, CLASSIC_ROUTE } from "./routes.js";
 import { NPCS, hash } from "./encounters.js";
 import { routeFor } from "./journey.js";
+import { SHIFT } from "./party.js";
 import { SERIF, BRONZE, GOLD, PARCH, INK, button } from "./palette.js";
 
 const ART = "mods/silk-road/art";
@@ -110,6 +111,16 @@ export function drying(mix) {
     from: i ? p.from : -Infinity, to: i + 1 < pieces.length ? p.to : Infinity }));
 }
 
+// A party's camp stages, in order, and how many of its scouts are drawn before the rest are counted.
+const STAGES = ["halted", "fire", "tents", "settled"], SHOWN = 8;
+const tally = (party, sea) => {
+  const n = (role) => party.members.filter((m) => m.role === role).length, attention = n("waiting") + n("error");
+  const where = sea ? (party.working ? "Under sail" : "At anchor")
+    : party.working ? "" : { halted: "Halted", fire: "Fire lit", tents: "Tents pitched", settled: "Camped for the night" }[party.stage];
+  return [where, ...[[party.working, sea ? "sailing" : "riding"], [n("resting"), "resting"], [attention, attention === 1 ? "needs you" : "need you"]]
+    .filter(([k]) => k > 0).map(([k, word]) => `${k} ${word}`)].filter(Boolean).join("  ·  ");
+};
+
 // The map's sprite names for the side-view walkers drawn here.
 const LOOKS = { camel: "camel-rider", horse: "horse-rider", packcamel: "camel-pack", packhorse: "horse-pack",
   "hero-camel": "camel-lead", "hero-horse": "horse-lead", monk: "monk" };
@@ -118,12 +129,15 @@ const LOOKS = { camel: "camel-rider", horse: "horse-rider", packcamel: "camel-pa
 export const FRAME = 160;
 // Seconds per stride: one frame of the walk per redraw.
 const CYCLE = FRAME * FRAMES / 1000;
+// `party`, in the Expedition style: the agent's whole company as { members: [{ address, name, kind, status, since,
+// role }], stage, working }, roles and stage as party.js gives them. Without it the agent rides alone.
 export function rideAlong({ trip, agent, name, kind, season, sky, width, height, elapsed, leave,
-  now = 0, still = false, company = [], said = new Map(), talks = [], visit = null }) {
+  now = 0, still = false, company = [], said = new Map(), talks = [], visit = null, party = null }) {
   const mix = lands(trip, season);
   const here = landscape(trip, season);
   const { edge, fraction, prev, next, biome, altitude, distance, remaining, crossing, site } = here;
-  const sea = biome === "sea", working = agent.status === "working", blocked = agent.status === "blocked";
+  const sea = biome === "sea";
+  const working = party ? party.working > 0 : agent.status === "working", blocked = !party && agent.status === "blocked";
   const phase = working ? elapsed / 1000 : 0;
   // One frame of the walk is a twelfth of a stride. The road moves the same distance a frame, so planted feet hold.
   const step = Math.floor(phase / CYCLE * FRAMES);
@@ -349,6 +363,102 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       }
     }
   };
+  // A small name over a member of the party, gold for the one being followed.
+  const label = (m, x, y, text = m.name) => {
+    const w = Math.min(130, 14 + text.length*5.6);
+    layers.push(div().absolute().left(Math.round((x*scale) - w/2)).top(Math.round(y*scale) - 16).w(w).h(15).rounded(3).border(1)
+      .border_color(m.address === agent.address ? GOLD : m.role === "error" || m.role === "waiting" ? "#e8603f" : BRONZE)
+      .bg(m.address === agent.address ? PARCH : "#15192ed8").flex().items_center().justify_center()
+      .font_family(SERIF).font_weight(700).text_size(10).text_color(m.address === agent.address ? INK : PARCH).child(div().truncate().child(text)));
+  };
+  // One who needs you, on foot with a pennant raised: amber while it waits for your word, black where its work failed.
+  const signal = (m, x, ground, f, size = 1) => {
+    const body = beast("guide", x, ground, f, size), k = .9*unit*size, [px, py] = body.pole;
+    tile(`ride/signal-${m.role === "error" ? "error" : "wait"}-${Math.floor(clock*1.5) % 2}`, px - 36*k, py - 40*k, 40*k, 58*k);
+    label(m, px - 16*k, py - 42*k);
+    if (said.has(m.address)) talk.push({ id: `ride-say-${m.address}`, text: said.get(m.address), x: px - 16*k, y: py - 60*k });
+    return body;
+  };
+  // The party on the road. Scouts ride ahead in two lanes, the first under the banner; the wagon follows, drawn by
+  // a pack animal, with those resting in it; those who need you walk beside it. Who starts work comes up from the
+  // wagon, and who stops falls back to it, over SHIFT; a still view shows them where they end up.
+  const riding = () => {
+    const u = unit, draft = kind === "horse" ? "horse-pack" : "camel-pack", members = party.members;
+    const frame = (i, look) => working ? Math.floor((step + i*3) * (leader.stride / WALK[look].stride) + 1e-6) % FRAMES : FRAMES;
+    const eased = (since) => {
+      const t = still || since == null ? 1 : Math.max(0, Math.min(1, (now - since) / SHIFT));
+      return t * t * (3 - 2*t);
+    };
+    // Near a shore the party keeps to the land: riders ahead stop short of the water, and after a landing the wagon
+    // waits clear of it behind them.
+    const sea = pieces.filter((q) => !q.step && q.land.biome === "sea");
+    const ahead = sea.find((q) => q.from > 0), astern = sea.filter((q) => q.to <= 0).at(-1);
+    const front = ahead ? lead + ahead.from*unitsPerKm - 70*u : Infinity, back = astern ? lead + astern.to*unitsPerKm + 70*u : -Infinity;
+    const W = WALK.wagon, D = WALK[draft];
+    const wagonX = Math.max(lead - 175*u, back + W.ox*u), slot = (i) => lead + 40*u + Math.floor(i/2)*85*u + (i % 2)*42*u;
+    const scouts = members.filter((m) => m.role === "scout"), shown = scouts.slice(0, SHOWN);
+    const ashore = (x, rank) => Math.min(x, front - rank*30*u);
+    const leaving = members.filter((m) => m.role === "resting" && now - (m.since ?? -Infinity) < SHIFT && !still)
+      .map((m, k) => ({ m, x: ashore(slot(scouts.length + k) + (wagonX - slot(scouts.length + k)) * eased(m.since), 0), far: (scouts.length + k) % 2 }));
+    const riders = shown.map((m, i) => ({ m, i, far: i % 2,
+      x: ashore(wagonX + 60*u + (slot(i) - wagonX - 60*u) * eased(m.since), shown.length - 1 - i) }));
+    const ride = ({ m, i = 9, far, x }, n) => {
+      const look = m.kind === "monk" ? "monk" : `${m.kind === "horse" ? "horse" : "camel"}-rider`;
+      const b = beast(look, x, far ? 141 : 150, frame(n, look), far ? .82 : 1);
+      if (i === 0 && m.kind !== "monk") {
+        const [px, py] = b.pole;
+        tile("ride/pennant-"+(Math.floor(step/2) % 2), px - 45.6*u, py - 53.2*u, 48*u, 54*u);
+      }
+      label(m, b.top[0], b.top[1] - 4);
+      if (said.has(m.address)) talk.push({ id: `ride-say-${m.address}`, text: said.get(m.address), x: b.top[0], y: b.top[1] - 20 });
+      return b;
+    };
+    [...riders, ...leaving].filter((r) => r.far).forEach((r, n) => ride(r, n + 4));
+    const shafts = wagonX + (W.head[0] - W.ox)*u;
+    const animal = beast(draft, shafts - (D.tail[0] - D.ox)*u - 4*u, 149, frame(1, draft));
+    const wagon = beast("wagon", wagonX, 152, frame(2, "wagon"));
+    if (working && biome !== "snow" && biome !== "fields") for (const b of [animal, wagon])
+      tile("ride/dust", b.tail[0] - 36*u - step%2*4, 135, 44*u, 14*u);
+    const resting = members.filter((m) => m.role === "resting"), mine = resting.find((m) => m.address === agent.address);
+    if (resting.length) label(mine ?? resting[0], wagon.top[0], wagon.top[1] - 4,
+      mine ? `${mine.name}${resting.length > 1 ? ` and ${resting.length - 1} resting` : " resting"}` : `${resting.length} resting`);
+    for (const m of resting) if (said.has(m.address)) talk.push({ id: `ride-say-${m.address}`, text: said.get(m.address), x: wagon.top[0], y: wagon.top[1] - 20 });
+    members.filter((m) => m.role === "waiting" || m.role === "error").slice(0, 3)
+      .forEach((m, j) => signal(m, Math.max(back, wagonX - (62 + j*36)*u), 156, frame(5 + j, "guide")));
+    let top = wagon.top[1];
+    [...riders, ...leaving].filter((r) => !r.far).forEach((r, n) => { const b = ride(r, n); if (r.i === 0) top = b.top[1]; });
+    if (scouts.length > SHOWN) label({ address: "" }, Math.min(span - 40, slot(SHOWN - 1) + 60*u), 112, `+${scouts.length - SHOWN} more`);
+    return top;
+  };
+  // At sea the party is aboard one dhow, never camped: under sail while anyone works, at anchor with the sail furled
+  // while nobody does. Those working stand on deck as its crew, those resting sit aft as passengers, and those
+  // who need you stand at the bow under their pennants.
+  const sailing = () => {
+    const u = unit, set = working, members = party.members, [w, h] = CAMP[set ? "ship-sail" : "ship-anchored"];
+    const mid = lead + 20*u, keel = 168 + Math.sin(clock*1.3)*(set ? 1.2 : .5), deck = keel - 40*u;
+    tile(`ride/${set ? "ship-sail" : "ship-anchored"}`, mid - w/2*u, keel - h*u, w*u, h*u);
+    const at = (m) => mid + m*26.4*u;
+    const crew = members.filter((m) => m.role === "scout"), aboard = members.filter((m) => m.role === "resting");
+    const flagged = members.filter((m) => m.role === "waiting" || m.role === "error");
+    aboard.slice(0, 3).forEach((m, i) => {
+      const [sw] = CAMP["camp-sitter"], x = at(-2.7 + i*.55);
+      tile(`ride/${m.kind === "monk" ? "camp-sitter-monk" : "camp-sitter"}-r`, x - sw*.3*u, deck - CAMP["camp-sitter"][1]*.6*u + 4*u, sw*.6*u, CAMP["camp-sitter"][1]*.6*u);
+    });
+    if (aboard.length) label(aboard.find((m) => m.address === agent.address) ?? aboard[0], at(-2.2), deck - 30*u,
+      aboard.length > 1 ? `${aboard.length} resting` : aboard[0].name);
+    for (const m of aboard) if (said.has(m.address)) talk.push({ id: `ride-say-${m.address}`, text: said.get(m.address), x: at(-2.2), y: deck - 46*u });
+    // The crew pace the deck while the ship sails, each a step apart.
+    const spots = [-.9, .3, 1.4, -1.6, 2.0];
+    crew.slice(0, spots.length).forEach((m, i) => {
+      const f = set ? Math.floor(step/2 + i*3) % FRAMES : FRAMES;
+      const b = beast("guide", at(spots[i]), deck + 2*u, f, .78);
+      label(m, b.top[0], b.top[1] - 4);
+      if (said.has(m.address)) talk.push({ id: `ride-say-${m.address}`, text: said.get(m.address), x: b.top[0], y: b.top[1] - 20 });
+    });
+    if (crew.length > spots.length) label({ address: "" }, at(2.6), deck - 70*u, `+${crew.length - spots.length} crew`);
+    flagged.slice(0, 2).forEach((m, j) => signal(m, at(2.55 - j*.5), deck + 2*u, FRAMES, .78));
+    return deck - 60*u;
+  };
   const talk = [];
   if (!sea) roadfolk();
   const camped = !working && !blocked && !sea;
@@ -361,28 +471,53 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     tile(`ride/${name}`, x, foot - h*cu, w*cu, h*cu);
     return w*cu;
   };
+  // A party's camp goes up by stages after the halt: at first the animals stand where they stopped and everyone is
+  // on foot, then the fire is lit and they sit round it, then the tents go up and the animals are unloaded, and
+  // at last the camp is settled with its lantern and cooking pot. A traveller alone always has the settled camp.
+  const at = STAGES.indexOf(party ? party.stage : "settled");
   const pitch = () => {
-    const roll = hash(`${agent.address}:${Math.round(distance)}`), u = cu, g = 148;
+    const roll = hash(`${agent.address}:${Math.round(distance)}`), u = cu, g = 148, size = cu / unit;
     const felt = ["tarim", "gobi", "sogdiana", "pamir", "tibet"].includes(next.land);
-    const home = piece(felt ? "camp-yurt" : "camp-tent", lead + 140*u, g - 4);
-    if (kind !== "monk") tile("ride/pennant-0", lead + 140*u + home + 4*u, g - 74*u, 62*u, 70*u);
-    piece("camp-lantern", lead + 126*u);
-    const beast = kind === "horse" ? "camp-horse" : "camp-camel";
-    piece(`${beast}-r`, lead - 255*u);
-    piece(`${beast}${roll % 2 ? "" : "-r"}`, lead - 170*u, g + 3);
-    if (kind !== "monk") piece(`${beast}-lead`, lead - 90*u, g + 1);
-    piece("camp-bags", lead - 8*u, g + 2);
-    piece("camp-rug", lead + 30*u, g + 5);
-    piece(kind === "monk" ? "camp-sitter-monk-r" : "camp-sitter-r", seat.x - 14*u, g + 2);
+    // The wagon stands where it stopped; once the camp is up it is drawn back out of the way, behind the fire.
+    if (party) beast("wagon", lead + (at >= 2 ? 30 : 175)*u, at >= 2 ? g - 24 : g + 2, FRAMES, size * (at >= 2 ? .7 : 1));
+    if (at >= 2) {
+      const home = piece(felt ? "camp-yurt" : "camp-tent", lead + 140*u, g - 4);
+      if (kind !== "monk" && at >= 3) tile("ride/pennant-0", lead + 140*u + home + 4*u, g - 74*u, 62*u, 70*u);
+    }
+    if (at >= 3) piece("camp-lantern", lead + 126*u);
+    const couched = kind === "horse" ? "camp-horse" : "camp-camel", standing = kind === "horse" ? "horse-pack" : "camel-pack";
+    if (at >= 2) {
+      piece(`${couched}-r`, lead - 255*u);
+      piece(`${couched}${roll % 2 ? "" : "-r"}`, lead - 170*u, g + 3);
+      if (kind !== "monk") piece(`${couched}-lead`, lead - 90*u, g + 1);
+      piece("camp-bags", lead - 8*u, g + 2);
+    } else {
+      beast(standing, lead - 230*u, g - 4, FRAMES, size*.9);
+      beast(standing, lead - 140*u, g + 1, FRAMES, size);
+    }
+    if (at >= 1) piece("camp-rug", lead + 30*u, g + 5);
+    // Who is in camp: those that need you stand under their pennants, the rest sit at the fire once it is lit.
+    const members = party ? party.members : [{ address: agent.address, name, kind, role: "resting" }];
+    const flagged = members.filter((m) => m.role === "waiting" || m.role === "error").slice(0, 3);
+    const seated = members.filter((m) => !flagged.includes(m)).slice(0, at >= 1 ? 4 : 3);
     const friends = ["camp-sitter-lute", "camp-sitter-tea", ...(kind === "monk" ? [] : ["camp-sitter-monk"])];
-    piece(friends[roll % friends.length], lead + 124*u, g + 2);
-    piece("camp-pot", fireX - 13.5*u, g + 2);
-    if (sky.night < .5 && biome !== "snow") for (let i = 0; i < 3; i++) {
+    if (at >= 1) seated.forEach((m, i) => {
+      if (i === 0) piece(m.kind === "monk" ? "camp-sitter-monk-r" : "camp-sitter-r", seat.x - 14*u, g + 2);
+      else piece(friends[(roll + i) % friends.length], lead + [124, 72, 168][i - 1]*u, g + 2 + (i === 2 ? 3 : 0));
+      if (party) label(m, i ? lead + [124, 72, 168][i - 1]*u + 14*u : seat.x, g + 22*u);
+    });
+    else seated.forEach((m, i) => {
+      const body = beast("guide", lead - 70*u + i*34*u, g + 3, FRAMES, size);
+      if (party) label(m, body.top[0], body.top[1] - 4);
+    });
+    flagged.forEach((m, i) => signal(m, lead - (at >= 1 ? 40 : 170)*u - i*34*u, g + 4, FRAMES, size));
+    if (at >= 3) piece("camp-pot", fireX - 13.5*u, g + 2);
+    if (at >= 1 && sky.night < .5 && biome !== "snow") for (let i = 0; i < 3; i++) {
       const drift = (clock*3 + i*9) % 27;
       layers.push(svg(`${ART}/smoke.svg`).absolute().left((fireX - 4*u + drift*.6*u)*scale).top((g - (34 + drift*1.6)*u)*scale)
         .w((7 + drift*.3)*u*scale).h((7 + drift*.3)*u*scale).opacity(.55 - drift/60));
     }
-    if (sky.night < .5) for (let i = 0; i < 3; i++) {
+    if (at >= 2 && sky.night < .5) for (let i = 0; i < 3; i++) {
       const x = span*(.15 + ((roll >>> (i*4)) % 60)/100), y = 26 + ((roll >>> (i*5)) % 30);
       layers.push(svg(`${ART}/${biome === "dunes" ? "vulture" : "bird"}-${(Math.floor(clock*2) + i) % 2 ? "a" : "b"}.svg`)
         .absolute().left(x*scale).top(y*scale).w(9*u*scale).h(6*u*scale));
@@ -390,12 +525,13 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   };
   // Firelight, the lantern and fireflies are drawn over the night veil.
   const lights = () => {
+    if (at < 1) return;
     const u = cu, g = 148, warm = Math.max(night, glow*.5);
     if (warm > .05) {
       for (const [size, alpha] of [[300, .7], [150, 1]])
         layers.push(svg(`${ART}/glow.svg`).absolute().left((fireX - size/2*u)*scale).top((g - 12 - size/2*u)*scale)
           .w(size*u*scale).h(size*u*scale).opacity(warm*alpha));
-      layers.push(svg(`${ART}/glow.svg`).absolute().left((lead + 110*u)*scale).top((g - 85*u)*scale).w(64*u*scale).h(64*u*scale).opacity(warm));
+      if (at >= 3) layers.push(svg(`${ART}/glow.svg`).absolute().left((lead + 110*u)*scale).top((g - 85*u)*scale).w(64*u*scale).h(64*u*scale).opacity(warm));
     }
     piece(`camp-fire-${Math.floor(clock*3) % 2}`, fireX - 14*u, g + 3);
     if (night > .5 && ["fields", "steppe"].includes(biome) && season !== "winter") for (let i = 0; i < 7; i++) {
@@ -405,8 +541,10 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     }
   };
   let leadTop = 144 - 84*unit;
-  if (sea) sprite("felucca", lead, 84, 0);
+  if (sea && party) leadTop = sailing();
+  else if (sea) sprite("felucca", lead, 84, 0);
   else if (camped) pitch();
+  else if (party) leadTop = riding();
   else {
     const horse = kind === "horse", pack = horse ? "horse-pack" : "camel-pack", gap = (horse ? 80 : 92)*unit;
     // Walkers with a shorter or longer stride than the lead step faster or slower to keep its pace.
@@ -430,7 +568,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     leadTop = head.top[1];
   }
   plane("near", Math.floor(step * pace * 1.4), [130, 180]);
-  if (said.has(agent.address)) talk.unshift({ id: "ride-say", text: said.get(agent.address),
+  if (!party && said.has(agent.address)) talk.unshift({ id: "ride-say", text: said.get(agent.address),
     ...(camped ? { x: seat.x, y: seat.y - 3 } : { x: lead, y: leadTop - 3 }) });
   veil("#e87931", glow*.12);
   veil("#0a1039", night*.57);
@@ -438,7 +576,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   if (blocked && !sea) layers.push(image(`${ART}/brokenwheel.svg`).absolute().left((lead+32*unit)*scale).top((151-23*unit)*scale)
     .w(23*unit*scale).h(23*unit*scale));
   const detail = sea ? "At sea" : crossing ? crossing.river : landmark ? landmark.what : `${Math.round(altitude)} m`;
-  const status = blocked ? "Needs you" : working ? "On the road" : sea ? "At anchor" : "At camp";
+  const status = party ? tally(party, sea) : blocked ? "Needs you" : working ? "On the road" : sea ? "At anchor" : "At camp";
   // Bubbles stay out of the night veil and below the title plate.
   // A bubble that would cover another rises above it, and is left out when that would reach the title plate.
   const placed = [];
@@ -468,5 +606,6 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       .child(div().truncate().text_color(PARCH).text_size(12).child(`${Math.ceil(remaining)} km to ${next.name}  ·  ${detail}`)))
     .child(h_flex().absolute().right(12).top(10).child(button("ride-return", "Return to map", leave)))
     .child(div().absolute().left(12).top(height-31).max_w(width-24).truncate().px(9).py(3).rounded(3).bg("#171929dd")
-      .font_family(SERIF).text_size(12).text_color(blocked ? "#ffae85" : PARCH).child(`${name}  ·  ${status}`));
+      .font_family(SERIF).text_size(12).text_color(blocked || party?.members.some((m) => m.role === "waiting" || m.role === "error") ? "#ffae85" : PARCH)
+      .child(party ? `${party.name}  ·  ${status}` : `${name}  ·  ${status}`));
 }

@@ -729,6 +729,35 @@ def camel(frame="still", load="rider", hero=False):
     return v.done(mats)
 
 
+def wagon(frame="still"):
+    """A covered wagon: a plank bed on two spoked wheels, a canvas hood on hoops, the shafts reaching forward."""
+    WOOD, DARK, CANVAS, HOOP, IRON, HUB = range(1, 7)
+    mats = {WOOD: Mat("#7a4a26", planks(1.6, 3), flat=False), DARK: Mat("#2e1c10", glow=0.3),
+            CANVAS: Mat("#e8dcbc", lambda P, n: -0.5 if P[1] % 4.5 < 0.7 else 0.0, flat=False), HOOP: Mat("#8a5a30", flat=False),
+            IRON: Mat("#3a3230", flat=False), HUB: Mat("#5a3a20", flat=False)}
+    v = Fine(-7, 7, -13, 21, 22)
+    v.box(-4, 4, -11, 9, 5.5, 8, WOOD)
+    arch = lambda r: (lambda x, y, z: x * x + ((z - 8) * 0.85) ** 2 <= r * r)
+    v.fill(-5, 5, -10, 8, 8, 15, CANVAS, arch(5))
+    v.fill(-5, 5, -10.5, -8.5, 8, 15, DARK, arch(3.8))
+    for y in (-6, -1.5, 3, 7.5):
+        v.paint(-5, 5, y, y + 0.6, 8, 15, HOOP, only=CANVAS)
+    turn = {"a": 0.0, "b": math.pi / 8, "still": 0.0}[frame]
+    R, hub = 4.2, 4.3
+    for wy in (-6.5, 5.5):
+        for x in (-4.9, 4.4):
+            v.fill(x, x + 0.6, wy - R, wy + R, hub - R, hub + R, IRON,
+                   lambda X, Y, Z, wy=wy: (R - 0.8) ** 2 <= (Y - wy) ** 2 + (Z - hub) ** 2 <= R * R)
+            for k in range(4):
+                a = turn + k * math.pi / 4
+                dy, dz = math.cos(a) * (R - 0.6), math.sin(a) * (R - 0.6)
+                v.limb((x + 0.3, wy - dy, hub - dz), (x + 0.3, wy + dy, hub + dz), 0.32, HUB)
+            v.ball(x + 0.3, wy, hub, 0.8, 0.8, 0.8, IRON)
+    for x in (-3.2, 3.2):
+        v.limb((x, 9, 6.6), (x, 20, 9.5), 0.4, WOOD)
+    return v.done(mats)
+
+
 def horse(frame="still", load="rider", hero=False):
     """A bay with white socks, a blaze and a red bridle, under a rider or under bales."""
     HIDE, HOOF, RUG, MANE, ROBE, FACE, HAT, EYE, B1, B2, SOCK, TAS, GOLD, TRIM = range(1, 15)
@@ -969,8 +998,9 @@ def guffa(frame="a"):
     return v.done(mats)
 
 
-def felucca(frame="a"):
-    """A trading boat under a lateen sail: a long yard slung slantwise from a short mast."""
+def felucca(frame="a", furled=False):
+    """A trading boat under a lateen sail: a long yard slung slantwise from a short mast. At anchor the yard is
+    lowered and the sail lashed along it."""
     ROBE, FACE, EYE, HAT, HULL, FLOOR, RIM, MAST, SAIL, BAND = range(1, 11)
     mats = {**_river_mats("#2f6fa8", "#efe6d0"), HULL: Mat("#5a3a20", planks(1.6, 5), flat=False), FLOOR: Mat("#3e2612"),
             RIM: Mat("#e8dcc0", flat=False), MAST: Mat("#6e4426", flat=False),
@@ -979,6 +1009,11 @@ def felucca(frame="a"):
     _hull(v, 3.4, 14.0, 3.8, HULL, FLOOR, RIM)
     v.paint(-3.4, 3.4, -14, 14, 2.0, 2.6, BAND, only=HULL)
     v.limb((0, -1, 1.5), (0, -1, 22), 0.45, MAST)
+    if furled:
+        v.limb((0.3, -12, 12.5), (0.3, 11, 16.5), 0.35, MAST)
+        v.limb((0.3, -10, 13.4), (0.3, 9, 16.6), 0.9, SAIL)
+        _sitter(v, 0, -10.5, 1.4, ROBE, FACE, EYE, HAT, ((-1.2, -8.6, 5.4), (1.4, -8.4, 5.2)), straw=False)
+        return v.done(mats)
     a, b, c = (-12.0, 11.0), (9.0, 33.0), (6.5, 4.5)
     v.limb((0.3, a[0], a[1]), (0.3, b[0], b[1]), 0.35, MAST)
 

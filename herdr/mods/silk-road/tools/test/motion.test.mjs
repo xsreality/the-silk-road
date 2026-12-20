@@ -19,14 +19,15 @@ test("the working band runs no loops: caravans step between poses, and one that 
   view.selected = "t1";
   const tree = view.render();
   assert.equal(loopsOf(tree), 0, "nothing keeps the window repainting");
-  const poses = (t) => [...walk(within(t, "body-t1"))].filter((el) => el.kind === "image" && /camel|horse|monk/.test(el.src ?? "")).map((el) => el.src);
+  // t1 rides at the head of its space's party, with t2 waiting in the wagon behind.
+  const poses = (t) => [...walk(within(t, "party-t1-0"))].filter((el) => el.kind === "image" && /camel|horse|monk/.test(el.src ?? "")).map((el) => el.src);
   globalThis.__clock.t += 3000;
   assert.notDeepEqual(poses(view.render()), poses(tree), "a working caravan steps at the next redraw");
   // t2 stops for your word now: it pulses for a moment.
   const t2 = scene.agents.find((a) => a.address === "t2");
   t2.changes = [...t2.changes.filter(([m]) => m <= 0), [(globalThis.__clock.t - Date.UTC(2026, 11, 19, 15)) / 60000, "blocked"]];
   observe(scene, globalThis.__clock.t);
-  assert.ok(loopsOf(within(view.render(), "tag-t2")) > 0);
+  assert.ok(loopsOf(within(view.render(), "tag-t1")) > 0, "the party's tag pulses for it");
   globalThis.__clock.t += 25000;
   assert.equal(loopsOf(view.render()), 0, "then holds still");
 });

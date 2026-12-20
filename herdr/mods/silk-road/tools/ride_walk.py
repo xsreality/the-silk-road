@@ -22,7 +22,7 @@ OUT = MOD / "art" / "ride"
 FRAMES = 12
 # Ride units for each pixel of a sprite.
 UNIT = 0.6
-WALKERS = ["camel-lead", "camel-rider", "camel-pack", "horse-lead", "horse-rider", "horse-pack", "guide", "monk"]
+WALKERS = ["camel-lead", "camel-rider", "camel-pack", "horse-lead", "horse-rider", "horse-pack", "guide", "monk", "wagon"]
 # Sunlight thresholds between the five light steps, and each step's brightness and tint: cool shadows, warm light.
 STEPS = [0.05, 0.28, 0.6, 0.88]
 SHADE = np.array([0.36, 0.56, 0.78, 1.0, 1.16])
@@ -30,7 +30,8 @@ TINT = np.array([[0.8, 0.76, 1.12], [0.87, 0.84, 1.07], [0.96, 0.94, 1.01], [1, 
 LINE = np.array([0.3, 0.24, 0.32])
 # Camp pieces. Animals and people are saved facing right (-r) and left; the hearth becomes two frames of fire.
 CAMP = ["camp-camel", "camp-camel-lead", "camp-horse", "camp-horse-lead", "camp-sitter", "camp-sitter-lute", "camp-sitter-tea",
-        "camp-sitter-monk", "camp-tent", "camp-yurt", "camp-bags", "camp-rug", "camp-pot", "camp-hearth", "camp-lantern"]
+        "camp-sitter-monk", "camp-tent", "camp-yurt", "camp-bags", "camp-rug", "camp-pot", "camp-hearth", "camp-lantern",
+        "ship-sail", "ship-anchored"]
 FACING = ("camp-camel", "camp-horse", "camp-sitter")
 # Lantern glass and the like keep their colour whatever the light.
 GLOW = np.array([0xff, 0xd3, 0x6b]) / 255

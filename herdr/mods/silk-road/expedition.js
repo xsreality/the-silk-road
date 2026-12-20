@@ -144,7 +144,7 @@ export function found(l, space, now, { legacy = null, n = 0 } = {}) {
     e.itinerary.stage = 1;
     e.itinerary.riding = 0;
   }
-  Object.assign(e, { created: now, at: now, rate: rateOf(l.settings.pace), runFrom: null, worked: legacy?.worked ?? 0, arrived: [], chapters: [], route: [] });
+  Object.assign(e, { created: now, at: now, halt: now, rate: rateOf(l.settings.pace), runFrom: null, worked: legacy?.worked ?? 0, arrived: [], chapters: [], route: [] });
   l.expeditions[id] = e;
   return e;
 }
@@ -192,23 +192,8 @@ export function step(l, e, members, now, events = []) {
   const stopped = () => Math.max(e.at, ...members.filter((a) => was[a.address]?.[0] === "working" && a.status !== "working"
     && a.since != null && a.since <= now).map((a) => a.since));
   const out = [];
-  // A stopped member keeps a snapshot of its own leg, even after the company
-  // rounds a fork. Split the work interval at observed stops in chronological
-  // order so late redraws cannot give the camp extra distance.
-  const rests = members.filter(a => a.status !== "working");
-  const parked = e.camps ?? {};
-  const newStops = rests.filter(a => !Object.hasOwn(parked, a.address));
-  if (members.length && (newStops.length || rests.length !== Object.keys(parked).length)) {
-    const previous = e.at;
-    const stopTime = a => was[a.address]?.[0] === "working" && a.since != null && a.since <= now
-      ? Math.max(previous, a.since) : previous;
-    const camps = new Map(rests.map(a => [a.address, parked[a.address]]));
-    for (const a of newStops.sort((a, b) => stopTime(a) - stopTime(b))) {
-      if (e.runFrom != null) out.push(...ride_(l, e, stopTime(a), events));
-      camps.set(a.address, tripOf(e));
-    }
-    e.camps = Object.fromEntries(camps);
-  }
+  // Everyone rides with the expedition: older saves kept a stopped member behind at a camp of its own.
+  delete e.camps;
   if (e.runFrom != null) {
     if (working.some(still)) return [...out, ...ride_(l, e, now, events)];
     // Everyone who was working has stopped; anyone working now began after.
@@ -216,12 +201,17 @@ export function step(l, e, members, now, events = []) {
     out.push(...ride_(l, e, end, events));
     e.runFrom = null;
     e.at = Math.max(e.at, end);
+    e.halt = end;
     if (!working.length) return out;
   }
-  if (!working.length) { e.at = Math.max(e.at, now); return out; }
+  if (!working.length) { e.halt ??= e.at; e.at = Math.max(e.at, now); return out; }
   e.runFrom = e.at = Math.min(now, Math.max(e.at, Math.min(...working.map((a) => a.since ?? now))));
+  e.halt = null;
   return [...out, ...ride_(l, e, now, events)];
 }
+
+// When the expedition last came to a halt, or null while it moves.
+export const haltOf = (e) => e.runFrom != null ? null : e.halt ?? e.at;
 
 // Where an expedition stands, shaped like a caravan's trip so the map draws it as it draws any other.
 export function tripOf(e) {

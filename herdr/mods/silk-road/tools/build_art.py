@@ -1686,7 +1686,7 @@ def profile(d):
 
 
 # Caravans stand above the night's lamplight, so they carry their own dark: a silhouette the map tints and fades.
-SHADED = re.compile(r"^(camel|horse|monk|packcamel|packhorse|hero-camel|hero-horse|folk-\d|tent|bales|inn)(-[ab]|-still)?(-r)?$")
+SHADED = re.compile(r"^(camel|horse|monk|packcamel|packhorse|hero-camel|hero-horse|wagon|folk-\d|tent|bales|inn)(-[ab]|-still)?(-r)?$")
 
 
 def mask(rows):
@@ -2209,7 +2209,8 @@ def main():
 
     walkers = {"camel": props.camel, "horse": props.horse, "monk": props.monk,
                "packcamel": lambda f: props.camel(f, "pack"), "packhorse": lambda f: props.horse(f, "pack"),
-               "hero-camel": lambda f: props.camel(f, "rider", True), "hero-horse": lambda f: props.horse(f, "rider", True)}
+               "hero-camel": lambda f: props.camel(f, "rider", True), "hero-horse": lambda f: props.horse(f, "rider", True),
+               "wagon": props.wagon}
     walkers.update({f"folk-{k}": (lambda f, k=k: props.folk(k, f)) for k in range(3)})
     for name, make in walkers.items():
         steps = ("a", "b") if name.startswith("folk") else ("a", "b", "still")
@@ -2218,8 +2219,8 @@ def main():
             for f, rows in zip(steps, shots):
                 save(f"{name}-{f}{face}", rows, 0.65 / props.FINE, name)
     # Boats and the people and animals at the water: two pictures each to move between, facing either way.
-    for name in ("skiff", "raft", "guffa", "felucca", "fisher", "washer", "heron", "duck", "buffalo", "icefisher"):
-        make = getattr(props, name)
+    for name in ("skiff", "raft", "guffa", "felucca", "felucca-furled", "fisher", "washer", "heron", "duck", "buffalo", "icefisher"):
+        make = (lambda f: props.felucca(f, furled=True)) if name == "felucca-furled" else getattr(props, name)
         for face, way in (("", lambda m: m), ("-r", lambda m: hd.turn(*m))):
             shots, _ = frames([way(make(f)) for f in ("a", "b")])
             for f, rows in zip("ab", shots):

@@ -33,19 +33,21 @@ export function whereabouts(book, e) {
   return `Near ${here.near}, bound for ${bound}${chapter} · ${pace} pace`;
 }
 
-// Agents waiting for you, oldest wait first: who, how long, where, and a button that goes to it.
+// Agents waiting for you, and agents whose work failed, oldest first: who, how long, where, and a button that goes
+// to it. It stays whether or not anyone is working.
 export function attention(view, list, now) {
-  const waiting = list.filter((a) => a.status === "blocked").sort((a, b) => (a.since ?? now) - (b.since ?? now));
+  const failed = (a) => a.status !== "working" && !!view.errors?.has(a.address);
+  const waiting = list.filter((a) => a.status === "blocked" || failed(a)).sort((a, b) => (a.since ?? now) - (b.since ?? now));
   if (!waiting.length) return null;
   const rows = waiting.map((a) => {
-    const trip = view.trips[a.address], stage = troubleOf(a, now);
-    return h_flex().id(`wait-${a.address}`).items_center().gap(8).px(8).py(5).rounded(3).bg(stage >= 3 ? "#5a1c12" : "#3a1d16")
-      .border(1).border_color(RED)
-      .child(div().w(9).h(9).flex_none().rounded(99).bg(RED))
+    const trip = view.trips[a.address], stage = troubleOf(a, now), error = failed(a);
+    return h_flex().id(`wait-${a.address}`).items_center().gap(8).px(8).py(5).rounded(3).bg(error ? "#241418" : stage >= 3 ? "#5a1c12" : "#3a1d16")
+      .border(1).border_color(error ? "#8a2a3a" : RED)
+      .child(div().w(9).h(9).flex_none().rounded(error ? 1 : 99).bg(error ? "#2a2028" : RED).border(error ? 2 : 0).border_color("#e8473c"))
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().font_family(SERIF).font_weight(700).text_size(13).text_color(TEXT).child(view.label(a)))
         .child(div().truncate().font_family(SERIF).italic().text_size(11).text_color(WAIT)
-          .child(`waiting ${duration(now - (a.since ?? now))} · near ${trip ? stopAt(trip).near : "home"} · ${a.space_name ?? ""}`)))
+          .child(`${error ? "failed" : "waiting"} ${duration(now - (a.since ?? now))} · near ${trip ? stopAt(trip).near : "home"} · ${a.space_name ?? ""}`)))
       .child(button(`wait-go-${a.address}`, "Go", () => run("agent.focus", { terminal: a.address })));
   });
   return panel("Needs your word", `${waiting.length} waiting`, v_flex().gap(5).p(8).children(rows));

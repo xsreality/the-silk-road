@@ -14,6 +14,8 @@ import { attention, letters, departure, bookSheet, expeditionOf, departed, where
 import { fete, gatherings, spotOf, placeName, title, feastNews } from "./fete.js";
 import { PLACE, CLASSIC_ROUTE, along as alongRoute, stopAt as stopOn, homeOf, routeOf } from "./routes.js";
 import { rideAlong, FRAME } from "./ride.js";
+import { partyOf, WORD as ROLE_WORD } from "./party.js";
+import { haltOf } from "./expedition.js";
 import { BENCH } from "./bench.js";
 import { seasonOn, today } from "./calendar.js";
 import { speech, hash, KEEPSAKES, NPCS, HERDS, npcAt } from "./encounters.js";
@@ -208,8 +210,44 @@ const masked = (s) => (BENCH?.names ? String(s).replace(new RegExp(Object.keys(B
 const nameOf = (a) => masked(realName(a));
 const titled = (s) => s.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (m) => m.toUpperCase());
 
-function story(a, trip, now) {
+// Whether a route is at sea at a fraction of its length, by the road it is on there.
+const seaAt = (r, d) => {
+  const km = d * r.km, seg = r.segs.find((g) => km < g.k1) ?? r.segs.at(-1);
+  return !!seg && !!EDGES[seg.edge]?.sea;
+};
+
+// A party's members in a few words: who rides, who rests and who needs you.
+const tally = (p) => [[p.working, p.sea ? "sailing" : "riding"], [p.resting.length, "resting"], [p.attention.length, p.attention.length === 1 ? "needs you" : "need you"]]
+  .filter(([n]) => n > 0).map(([n, word]) => `${n} ${word}`).join(" · ");
+
+// One member of a party: its own part in it, and where the party is.
+function partyStory(a, trip, now, p, { leg, near, from, bound }) {
+  const role = p.roles.get(a.address);
+  const others = p.working - (role === "scout" ? 1 : 0), riding = p.working ? `${p.working} ${p.sea ? "sailing" : "riding"}` : p.sea ? "at anchor" : CAMP_WORD[p.stage];
+  if (p.sea && role === "scout") return { line: `At sea, working the ship · bound for ${bound}`, sub: `${from} · ${others ? `${others} more of the crew` : "the only one working"}` };
+  if (p.sea && role === "resting") {
+    return { line: p.working ? `A passenger at sea · near ${near}` : `At anchor near ${near}`, sub: `${from} · ${a.status === "done" ? "its work is done, look when you can" : "joins the crew when work begins"}` };
+  }
+  if (role === "error") return { line: `Its work has failed, near ${near}`, sub: `${from} · look at its terminal · party ${riding}`, alarm: true };
+  if (role === "waiting") {
+    return { line: `Waiting for your word near ${near}`, sub: `${from} · ${duration(now - (a.since ?? now))} · party ${riding}`, alarm: true };
+  }
+  if (role === "scout") {
+    return { line: trip.back ? `Riding ahead, homeward to ${bound}` : `Riding ahead · ${leg}, bound for ${bound}`,
+      sub: `${from} · ${others ? `${others} more riding` : "the only one working"}` };
+  }
+  const done = a.status === "done" ? "its work is done, look when you can" : "rides out when work begins";
+  if (p.working) return { line: `Resting in the wagon · near ${near}`, sub: `${from} · ${done}` };
+  if (fresh(trip)) return { line: `At the gates of ${homeName(trip)}`, sub: `Waiting for the first journey · ${done}` };
+  return { line: `In camp near ${near} · ${CAMP_WORD[p.stage]}`, sub: `${from} · ${done}` };
+}
+
+// Where a party's camp has got to since the last of them stopped.
+const CAMP_WORD = { halted: "halted", fire: "fire lit", tents: "tents pitched", settled: "camped for the night" };
+
+function story(a, trip, now, p = null) {
   const { leg, near } = stopAt(trip), from = kmFrom(trip), bound = routeFor(trip).stops.at(-1).name;
+  if (p) return partyStory(a, trip, now, p, { leg, near, from, bound });
   if (camped(a) && fresh(trip)) return { line: `Camped at the gates of ${homeName(trip)}`, sub: "Waiting for its first journey" };
   const inn = lodging(a, trip)?.name;
   if (a.status === "idle") return { line: inn ? `Resting at the caravanserai in ${inn}` : `Resting in camp near ${near}`, sub: `${from} · rides on when work begins` };
@@ -261,7 +299,9 @@ const HAZE = {
 };
 
 // The modelled sprites are pictures; the rest are drawn as shapes.
-const MODELLED = /^(camel|horse|monk|packcamel|packhorse|hero-camel|hero-horse|folk-\d|sheep|yak|inn|tent|bales|wheel|skiff|raft|guffa|felucca|fisher|washer|heron|duck|buffalo|icefisher)\b/;
+const MODELLED = /^(camel|horse|monk|packcamel|packhorse|hero-camel|hero-horse|wagon|folk-\d|sheep|yak|inn|tent|bales|wheel|skiff|raft|guffa|felucca|fisher|washer|heron|duck|buffalo|icefisher)\b/;
+// The modelled sprites that have a night mask to darken them with.
+const MASKED = /^(camel|horse|monk|packcamel|packhorse|hero-camel|hero-horse|wagon|folk-\d|tent|bales)\b/;
 const art = (name) => `${ART}/${name}.${MODELLED.test(name) ? "png" : "svg"}`;
 
 // Caravans stand above the night's lamplight, or lit windows would show through them, so they carry their own share
@@ -570,7 +610,10 @@ export default class SilkRoad extends View {
   // Still holds redraws to the pace of work: the map changes as caravans move, not as things sway.
   paceNow(mode, now) {
     if (this.cinema && !motion.still && ["work", "observe", "explore"].includes(mode)) {
-      return agents().some((a) => a.address === this.selected && a.status === "working") ? FRAME : PACE.work;
+      // A party rides on while any of its members works, whoever is followed.
+      const chosen = agents().find((a) => a.address === this.selected);
+      const moving = chosen && (this.parties ? agents().some((a) => a.space === chosen.space && a.status === "working") : chosen.status === "working");
+      return moving ? FRAME : PACE.work;
     }
     const moving = agents().some((a) => a.status === "working") || !!visitAt(now);
     return paceOf(motion.still && (mode === "explore" || mode === "observe") ? "work" : mode, moving);
@@ -586,7 +629,9 @@ export default class SilkRoad extends View {
   // Animated if the copy's mode lets bodies move, or for a short while after a caravan comes to need you. Otherwise a
   // working caravan steps between its poses at each redraw, which costs nothing between redraws.
   animated(a, make) {
-    const burst = a.status === "blocked" && Date.now() - (a.since ?? 0) < BURST;
+    // A party pulses when any of its members has just come to need you.
+    const who = this.at?.get(a.address)?.party?.attention ?? [a];
+    const burst = who.some((m) => m.status === "blocked" && Date.now() - (m.since ?? 0) < BURST);
     const free = !MOVING || MOVING.has("bodies") || burst;
     return hush(!free, make, !free && a.status === "working");
   }
@@ -867,6 +912,8 @@ export default class SilkRoad extends View {
     at.fires = [];
     at.inns = [];
     const trip = (a) => this.trips[a.address];
+    const together = this.parties ? this.parade(at) : new Set();
+    list = list.filter((a) => !together.has(a.address));
     const home = (a) => camped(a) && fresh(trip(a));
     const waiting = new Map();
     for (const a of list.filter(home)) {
@@ -932,6 +979,120 @@ export default class SilkRoad extends View {
       });
     }
     return at;
+  }
+
+  // In the Expedition style every space's agents travel as one party; in the Classic style each rides alone (null).
+  partiesOf(list, now) {
+    const l = this.book?.ledger;
+    if (!l || this.book.readOnly || l.settings.style !== "expedition") return null;
+    const bySpace = new Map();
+    for (const a of list) bySpace.set(a.space, [...(bySpace.get(a.space) ?? []), a]);
+    const out = new Map();
+    for (const [space, members] of bySpace) {
+      const e = expeditionOf(this.book, space);
+      const t = this.trips[members[0].address];
+      out.set(space, { ...partyOf(members, { halt: e ? haltOf(e) : null, now, errors: this.errors }), space, name: members[0].space_name,
+        sea: !!t && seaAt(routeFor(t), t.d) });
+    }
+    return out;
+  }
+
+  // Each expedition's party, placed once: one member stands for it and the others are kept at the same spot, unseen.
+  // On the move its scouts ride ahead, fewer drawn than there are, and the covered wagon follows with those resting.
+  // At a halt it camps beside the road, a little more of the camp up the longer it rests; near a town it lodges.
+  parade(at) {
+    const done = new Set();
+    for (const p of this.parties.values()) {
+      const rep = p.scouts[0] ?? p.attention[0] ?? p.resting[0], t = rep && this.trips[rep.address];
+      if (!t) continue;
+      const r = routeFor(t), d = t.d, q0 = alongRoute(r, d), halted = p.stage !== "moving", units = [];
+      const flag = p.attention.length ? (p.error ? "error" : "wait") : null;
+      // A unit behind the lead stands where the road was a little way back, unless that was the sea or before the start.
+      const spot = (back) => {
+        const dd = d - back / r.km;
+        if (back && (dd <= 0 || seaAt(r, dd))) return null;
+        const q = back ? alongRoute(r, dd) : q0;
+        return { x: q.x, y: q.y + 3, east: q.east, hid: q.hid, d: dd };
+      };
+      let base = spot(0);
+      // At sea the whole party is aboard one ship: sails set while anyone works, furled at anchor while nobody does.
+      if (p.sea) units.push({ sprite: halted ? "felucca-furled" : "felucca", ...base, k: 1.4, moving: !halted, flag });
+      else if (!halted) {
+        let back = 0;
+        const follow = (sprite, k, gap) => {
+          const q = spot(back);
+          back += gap;
+          if (q) units.push({ sprite, ...q, k, moving: true });
+          return q;
+        };
+        for (const a of p.scouts.slice(0, p.tier)) follow(typeOf(a), 0.9, 20);
+        for (let k = 0; k < p.tier - 2; k++) follow(PACK[typeOf(rep)][0], 0.74, 18);
+        if (p.resting.length || p.attention.length) {
+          back += 4;
+          follow("wagon", 0.9, 0);
+        }
+        // The pennant goes on the wagon, or on the lead where the road has no room behind for one yet.
+        if (flag) (units.filter((u) => u.sprite === "wagon").at(-1) ?? units[0]).flag = flag;
+      } else {
+        const people = Math.min(4, p.members.length), animal = PACK[typeOf(rep)][0] === "monk" ? "packcamel" : PACK[typeOf(rep)][0];
+        const town = innAt(t);
+        if (town) {
+          const stop = r.stops.find((x) => x.id === town.id), q = alongRoute(r, stop.d), side = q.ny < 0 ? -1 : 1;
+          const inn = { x: q.x + q.nx * 17 * side, y: q.y + q.ny * 17 * side + 3, name: stop.name, id: town.id, guests: Math.min(3, p.members.length) };
+          at.inns.push(inn);
+          units.push({ sprite: "wagon", x: inn.x - 32, y: inn.y + 2, east: false, k: 0.9, flag });
+          units.push({ sprite: animal, x: inn.x + 30, y: inn.y + 1, east: true, k: 0.74 });
+          base = { x: inn.x, y: inn.y + 1, east: false, lodged: true };
+        } else {
+          const side = q0.ny < 0 ? -1 : 1, c = { x: q0.x + q0.nx * 16 * side, y: q0.y + q0.ny * 16 * side + 3 };
+          base = { ...c, east: q0.east };
+          const later = p.stage !== "halted", tents = p.stage === "tents" || p.stage === "settled";
+          if (tents) {
+            units.push({ sprite: "tent", x: c.x + 6, y: c.y - 7, east: false, k: 0.9 });
+            if (p.stage === "settled" || people > 2) units.push({ sprite: "tent", x: c.x + 24, y: c.y - 5, east: false, k: 0.8 });
+            units.push({ sprite: "bales", x: c.x - 4, y: c.y - 3, east: false, k: 0.9 });
+          }
+          units.push({ sprite: "wagon", x: c.x - 22, y: c.y - 1, east: q0.east, k: 0.9, flag });
+          for (let i = 0; i < Math.min(3, people); i++) units.push({ sprite: animal, x: c.x + 26 + i * 9, y: c.y + 3 + (i % 2) * 3, east: !q0.east, k: 0.7 });
+          // The fire is one of the map's camp fires, which glow at night.
+          if (later) at.fires.push({ x: c.x + 4, y: c.y + 12 });
+          // On foot round the fire once it is lit; beside the animals they have just left before that.
+          for (let i = 0; i < people; i++) {
+            const turn = (2 * Math.PI * i) / people;
+            units.push(later
+              ? { sprite: `folk-${i % 3}`, x: c.x + 4 + Math.cos(turn) * 11, y: c.y + 9 + Math.sin(turn) * 4, east: Math.cos(turn) < 0, k: 0.9 }
+              : { sprite: `folk-${i % 3}`, x: c.x + 18 + i * 6, y: c.y + 9, east: !q0.east, k: 0.9 });
+          }
+        }
+      }
+      at.set(rep.address, { ...base, train: [], party: p, units, camp: halted && !p.sea });
+      for (const a of p.members) {
+        done.add(a.address);
+        if (a !== rep) at.set(a.address, { ...base, train: [], hidden: true });
+      }
+    }
+    return done;
+  }
+
+  // A party's pieces, each with the row it stands on, for drawing in order with everything else on the ground.
+  formation(rep, pos, s, zk) {
+    const p = pos.party, lit = p.members.some((a) => this.hover === a.address || this.selected === a.address);
+    return pos.units.map((u, i) => {
+      const spr = SPRITES[u.sprite], w = spr.w * s * u.k, h = spr.h * s * u.k, f = u.east ? "-r" : "", shaded = MASKED.test(u.sprite);
+      const name = (pose) => `${u.sprite}-${pose}${f}`;
+      const still_ = (n) => (shaded ? still(n, w, h) : image(art(n)).w(w).h(h));
+      const pic = u.moving ? twoFrames(name("a"), name("b"), 520 + i * 37, w, h, shaded)
+        : still_(/^(folk|felucca)/.test(u.sprite) ? name("a") : /^(tent|bales)$/.test(u.sprite) ? u.sprite : name("still"));
+      const flag = u.flag && image(`${ART}/ride/signal-${u.flag}-${u.moving ? 0 : 1}.png`).absolute()
+        .left(u.east ? w * 0.18 : w * 0.82 - 10 * s).top(-13 * s).w(10 * s).h(14.5 * s);
+      return [u.y, glide(div().id(`party-${rep.address}-${i}-${zk}`).absolute().left(u.x * s - w / 2).top(u.y * s - h).w(w).h(h).opacity(u.hid ? 0.3 : 1))
+        .child(div().absolute().left(w * 0.12).top(h - 2.4 * s).w(w * 0.76).h(3 * s).rounded(99).bg("#1a0d0548"))
+        .when(lit && i === 0, (el) => el.child(div().absolute().left(w * 0.02).top(h - 3.4 * s).w(w * 0.96).h(5 * s).rounded(99).border(2).border_color(GOLD)))
+        .when(!!u.moving && /^(camel|horse|monk|packcamel|packhorse|wagon)$/.test(u.sprite), (el) => el.child(image(`${ART}/dust.svg`).absolute()
+          .left(u.east ? -5 * s : w - 3 * s).top(h - 5 * s).w(8 * s).h(6 * s).loop("opacity", { from: 0.7, to: 0, period: 700, easing: "linear" })))
+        .child(pic)
+        .when(!!flag, (el) => el.child(flag))];
+    });
   }
 
   // The animal and its rider, under the night. The name and the pointer's target are drawn above it, in tag().
@@ -1003,15 +1164,18 @@ export default class SilkRoad extends View {
   }
 
   tag(a, pos, s, zk, now, dark) {
-    const spr = SPRITES[typeOf(a)];
+    // A party has one tag: its space's name and how many travel in it, in trouble while any of them waits.
+    const p = pos.party, spr = SPRITES[typeOf(a)];
     const w = spr.w * s * 0.9, h = spr.h * s * 0.9, tagH = 16;
-    const lit = this.hover === a.address || this.selected === a.address;
-    const stage = troubleOf(a, now), storm = stormAt(this.trips[a.address]);
+    const lit = p ? p.members.some((m) => this.hover === m.address || this.selected === m.address) : this.hover === a.address || this.selected === a.address;
+    const stage = p ? Math.max(0, ...p.attention.map((m) => troubleOf(m, now))) : troubleOf(a, now), storm = stormAt(this.trips[a.address]);
+    const alarmed = p ? p.attention.length > 0 : a.status === "blocked";
     const label = h_flex().h(tagH).rounded(3).overflow_hidden().border(1)
-      .border_color(a.status === "blocked" ? STATE.blocked.color : lit ? GOLD : BRONZE)
+      .border_color(alarmed ? STATE.blocked.color : lit ? GOLD : BRONZE)
       .child(div().w(4).h_full().flex_none().bg(this.banner(a)))
       .child(div().h_full().max_w(150).px(5).flex().items_center().bg(lit ? PARCH : stage === 3 ? "#7a1f14f0" : "#1c2132e6")
-        .font_family(SERIF).font_weight(700).text_size(11).text_color(lit ? INK : TEXT).truncate().child(nameOf(a)));
+        .font_family(SERIF).font_weight(700).text_size(11).text_color(lit ? INK : TEXT).truncate()
+        .child(p ? `${masked(p.name || "Expedition")} · ${p.members.length}` : nameOf(a)));
     const halo = (file, size, el = (x) => x) => el(image(`${ART}/${file}.svg`).absolute().left(w / 2 - size / 2).top(h * 0.62 - size / 2).w(size).h(size));
     // Trouble grows with the wait: vultures circle after a while, and in the end a storm closes over the caravan.
     const vulture = (i) => {
@@ -1029,20 +1193,24 @@ export default class SilkRoad extends View {
     const lift = pos.lift ?? 0;
     return glide(v_flex().id(`tag-${a.address}-${zk}`).absolute().left(pos.x * s - w / 2).top(pos.y * s - h - tagH - 2 - lift).w(w).items_center().gap(2 + lift))
       .cursor_pointer()
-      .tooltip(`${nameOf(a)} · ${story(a, this.trips[a.address], now).line}`)
+      .tooltip(p ? `${masked(p.name || "Expedition")} · ${tally(p)}` : `${nameOf(a)} · ${story(a, this.trips[a.address], now).line}`)
       .on_hover((on, cx) => this.setHover(a.address, on, cx))
-      .on_click((e, cx) => (e.click_count >= 2 ? this.ride(a.address, cx) : this.select(a.address, cx)))
+      .on_click((e, cx) => {
+        // A click on a party picks whoever needs you first, else keeps the one already chosen in it.
+        const who = !p ? a.address : (p.attention[0] ?? p.members.find((m) => m.address === this.selected) ?? a).address;
+        return e.click_count >= 2 ? this.ride(who, cx) : this.select(who, cx);
+      })
       .child(label)
       .child(div().relative().w(w).h(h)
         .when(dark > 0.05 && !pos.lodged, (el) => el.child(fade(div().id(`lamp-${a.address}`).absolute().top(0).left(0).opacity(dark))
-          .child(halo("glow", (camped(a) ? 34 : 26) * s, (x) => x.loop("opacity", { from: 0.7, to: 1, period: 900 })))))
+          .child(halo("glow", ((p ? pos.camp : camped(a)) ? 34 : 26) * s, (x) => x.loop("opacity", { from: 0.7, to: 1, period: 900 })))))
         .when(stage >= 3, (el) => el.children([0, 1].map(squall)))
         .when(stage >= 2, (el) => el.children([0, 1, 2].map(vulture)))
         .when(stage >= 1, (el) => el
           .child(halo("alarm", (26 + stage * 8) * s, (x) => x.loop("opacity", { from: 0.15, to: 1, period: 1100 })))
           .child(image(`${ART}/bubble.svg`).absolute().left(w - 1 * s).top(1 * s).w(SPRITES.bubble.w * s * 0.9).h(SPRITES.bubble.h * s * 0.9)
             .loop("opacity", { from: 0.5, to: 1, period: 800 })))
-        .when(a.status === "done", (el) => el.child(image(`${ART}/twinkle.svg`).absolute().left(w - 3 * s).top(h - 17 * s).w(7 * s).h(7 * s)
+        .when(!p && a.status === "done", (el) => el.child(image(`${ART}/twinkle.svg`).absolute().left(w - 3 * s).top(h - 17 * s).w(7 * s).h(7 * s)
           .loop("opacity", { from: -0.4, to: 1, period: 1300 }))));
   }
 
@@ -1778,13 +1946,20 @@ export default class SilkRoad extends View {
       const order = (x, y) => (x.status === "blocked") === (y.status === "blocked")
         ? (x.status === "blocked" ? (x.since ?? 0) - (y.since ?? 0) : 0) || x.tab_index - y.tab_index || (x.address < y.address ? -1 : 1)
         : x.status === "blocked" ? -1 : 1;
-      const active = members.filter((a) => !camped(a)).sort(order), camp = members.filter(camped).sort(order);
+      // A party lists who needs you, then its riders; those resting in the wagon fold away.
+      const party = this.parties?.get(sp?.id ?? members[0]?.space);
+      const listed = (list) => list.filter((a) => members.includes(a));
+      const active = party ? listed([...party.attention, ...party.scouts]) : members.filter((a) => !camped(a)).sort(order);
+      const camp = party ? listed(party.resting) : members.filter(camped).sort(order);
       const campKey = `camp:${sp?.id ?? space}`, expedition = this.book?.ledger?.settings.style === "expedition" ? expeditionOf(this.book, sp?.id ?? members[0]?.space) : null;
       const rowsOf = (a) => this.caravanRows(a, now, helpers, family);
-      const chips = [["blocked", "need you"], ["working", "on the road"], ["done", "made camp"], ["idle", "resting"]]
-        .filter(([st]) => count(st) > 0)
-        .map(([st, word]) => h_flex().items_center().gap(5).px(6).py(1).rounded(3).bg("#00000040").border(1).border_color("#ffffff14")
-          .child(dot(STATE[st].color, 7)).child(div().text_size(10.5).text_color(TEXT).child(`${count(st)} ${word}`)));
+      const counts = party
+        ? [["blocked", party.attention.length, party.attention.length === 1 ? "needs you" : "need you"], ["working", party.working, party.sea ? "sailing" : "riding"],
+          ["idle", party.resting.length, "resting"]]
+        : [["blocked", count("blocked"), "need you"], ["working", count("working"), "on the road"], ["done", count("done"), "made camp"], ["idle", count("idle"), "resting"]];
+      const chips = counts.filter(([, n]) => n > 0)
+        .map(([st, n, word]) => h_flex().items_center().gap(5).px(6).py(1).rounded(3).bg("#00000040").border(1).border_color("#ffffff14")
+          .child(dot(STATE[st].color, 7)).child(div().text_size(10.5).text_color(TEXT).child(`${n} ${word}`)));
       return v_flex().gap(4).p(8).rounded(3).border(here ? 2 : 1).border_color(here ? GOLD : BRONZE).bg(here ? "#1d2236" : "#161a28")
         .child(h_flex().id(`space-${sp?.id ?? space}`).items_center().gap(8).mx(-4).px(4).py(1).rounded(3)
           .when(!!sp && !here, (el) => el.cursor_pointer().hover((h) => h.bg("#2a3048"))
@@ -1801,14 +1976,16 @@ export default class SilkRoad extends View {
           .child(div().flex_none().px(6).py(1).rounded(3).border(1).border_color("#e2bf6a55").font_family(SERIF).italic().text_size(10.5)
             .text_color(GOLD).tooltip("This space's caravans set out from here and come home here")
             .child(`home · ${PLACE[homeOf(sp?.id ?? members[0]?.space)]?.name ?? ""}`)))
-        .when(!!expedition, (el) => el.child(div().font_family(SERIF).italic().text_size(11).text_color(DIM).child(whereabouts(this.book, expedition)))
+        .when(!!expedition, (el) => el.child(div().font_family(SERIF).italic().text_size(11).text_color(DIM)
+          .child(`${whereabouts(this.book, expedition)}${party && departed(expedition) ? ` · ${party.sea ? (party.working ? "under sail" : "at anchor")
+            : party.working ? "on the move" : CAMP_WORD[party.stage]}` : ""}`))
           .when(!departed(expedition), (x) => x.child(departure(this, expedition))))
         .children(active.flatMap(rowsOf))
         .when(camp.length > 0, (el) => el.child(h_flex().id(`camp-${sp?.id ?? space}`).items_center().gap(6).px(4).cursor_pointer().rounded(3)
           .hover((h) => h.bg("#2a3048")).on_click((_e, cx) => this.fold(campKey).toggle(cx))
           .child(div().w(10).text_size(10).text_color(BRONZE).child(this.folded.has(campKey) ? "▸" : "▾"))
           .child(div().font_family(SERIF).italic().text_size(11).text_color(DIM)
-            .child(`${camp.length} at camp${active.length ? "" : ", none on the road"}`))))
+            .child(party ? `${camp.length} resting ${party.sea ? "aboard" : "in the wagon"}` : `${camp.length} at camp${active.length ? "" : ", none on the road"}`))))
         .when(!this.folded.has(campKey), (el) => el.children(camp.flatMap(rowsOf)));
     });
     return panel(title, `${sorted.length} traveller${sorted.length === 1 ? "" : "s"}`,
@@ -1821,7 +1998,7 @@ export default class SilkRoad extends View {
 
   // One agent's row in its space's block, and its helpers' rows beneath it.
   caravanRows(a, now, helpers, family) {
-    const on = this.selected === a.address, lit = this.hover === a.address;
+    const on = this.selected === a.address, lit = this.hover === a.address, role = this.parties?.get(a.space)?.roles.get(a.address);
     const kids = helpers.get(a.address) ?? 0;
     const spr = SPRITES[typeOf(a)], d = this.trips[a.address]?.d ?? 0;
     const row = h_flex().id(`row-${a.address}`).items_center().gap(8).px(8).py(4).rounded(3).cursor_pointer()
@@ -1840,8 +2017,12 @@ export default class SilkRoad extends View {
           .child(div().h(2).rounded(99).bg(STATE[a.status].color).w(`${Math.round(d * 100)}%`))))
       .when(a.status === "blocked", (el) => el.child(div().font_weight(700).text_size(10.5).text_color(on ? "#8a2318" : "#f08a70")
         .child(`${Math.max(1, Math.round((now - (a.since ?? now)) / 60000))}m`)))
-      .when(camped(a), (el) => el.child(div().font_family(SERIF).italic().text_size(10.5).text_color(on ? INK : DIM)
+      .when(!role && camped(a), (el) => el.child(div().font_family(SERIF).italic().text_size(10.5).text_color(on ? INK : DIM)
         .child(a.status === "done" ? "done" : "resting")))
+      .when(!!role && role !== "waiting", (el) => el.child(div().font_family(SERIF).italic().text_size(10.5)
+        .text_color(role === "error" ? (on ? "#8a2318" : "#f08a70") : on ? INK : role === "scout" ? GOLD : DIM)
+        .child(this.parties.get(a.space).sea && (role === "scout" || role === "resting") ? (role === "scout" ? "crewing the ship" : "a passenger")
+          : role === "resting" && a.status === "done" ? "done · in the wagon" : ROLE_WORD[role])))
       .when(kids > 0, (el) => el.child(div().text_size(10.5).text_color(on ? INK : DIM).child(`×${kids + 1}`)))
       .child(div().w(24).h(22).flex_none().rounded(2).border(1).border_color(BRONZE).bg("#2a2015").flex().items_center().justify_center()
         .child(image(art(`${typeOf(a)}-still`)).w((spr.w * 18) / spr.h).h(18)));
@@ -1883,7 +2064,7 @@ export default class SilkRoad extends View {
     if (!a) return panel("Selected traveller", "", div().p(12).font_family(SERIF).italic().text_size(12.5).text_color(DIM)
       .child("Click a traveller on the map or in the list."), this.fold("Selected traveller"));
     const kind = typeOf(a), spr = SPRITES[kind], st = STATE[a.status];
-    const trip = this.trips[a.address], tale = story(a, trip, now);
+    const trip = this.trips[a.address], tale = story(a, trip, now, this.parties?.get(a.space));
     const kids = helpers.get(a.address) ?? 0;
     const onRoad = a.status === "working" || a.status === "blocked";
     const r = routeFor(trip), ahead = stopAt(trip).next, bound = r.stops.at(-1).name;
@@ -2119,13 +2300,16 @@ export default class SilkRoad extends View {
     // Whether the land at a point of the map has been charted. Until it has, a town there is only a name.
     const known = this.known = (x, y) => this.whole || charted(this.fog, Math.max(0, Math.min(FOG.rows - 1, Math.floor(y / FOG.cell))) * FOG.cols
       + Math.max(0, Math.min(FOG.cols - 1, Math.floor(x / FOG.cell))), now) > 0.5;
-    const helpers = new Map(), families = new Map();
+    const helpers = new Map(), families = new Map(), errors = new Set();
     for (const k of terminals()) {
+      if (k.status === "error") errors.add(k.address);
       if (!k.parent || k.state !== "live") continue;
       helpers.set(k.parent, (helpers.get(k.parent) ?? 0) + 1);
       if (!families.has(k.parent)) families.set(k.parent, []);
       families.get(k.parent).push(k);
     }
+    this.errors = errors;
+    this.parties = this.partiesOf(list, now);
     const listed = new Map(list.map((a) => [a.address, a.status]));
     // An agent's helpers, and theirs in turn, each with how deep it sits and a status the map knows.
     const kin = (parent, depth = 0, seen = new Set()) => (families.get(parent) ?? []).flatMap((k) => {
@@ -2235,17 +2419,21 @@ export default class SilkRoad extends View {
   }
 
   roadside(agent, width, height, now, mode, season, sky, list, helpers) {
-    const active = !motion.still && mode !== "hidden" && mode !== "inactive" && agent.status === "working";
+    const p = this.parties?.get(agent.space);
+    const party = p && { name: masked(p.name || "Expedition"), stage: p.stage, working: p.working,
+      members: p.members.map((a) => ({ address: a.address, name: nameOf(a), kind: typeOf(a), status: a.status, since: a.since, role: p.roles.get(a.address) })) };
+    const active = !motion.still && mode !== "hidden" && mode !== "inactive" && (party ? party.working > 0 : agent.status === "working");
     if (active && this.rideAt != null) this.rideElapsed += Math.max(0, Math.min(now - this.rideAt, FRAME * 2));
     this.rideAt = active ? now : null;
     const name = season.t < .5 ? season.from : season.to, talks = this.talks ?? [];
     const said = speech(list, this.trips, talks, now, (a) => ({ night: sky.night > 0.5, season: name, lodged: false,
       helpers: helpers.get(a.address) ?? 0 }));
-    const company = list.filter((a) => a.address !== agent.address)
+    // Others on the road pass in the far lane; a party's own members ride with it.
+    const company = list.filter((a) => a.address !== agent.address && !(party && a.space === agent.space))
       .map((a) => ({ address: a.address, status: a.status, kind: typeOf(a), trip: this.trips[a.address] }));
     return rideAlong({ trip: this.trips[agent.address], agent, name: nameOf(agent), kind: typeOf(agent),
       season: name, sky, width, height, elapsed: this.rideElapsed, now, still: motion.still, company, said, talks,
-      visit: this.visit, leave: (_e, cx) => this.toggleRide(cx) });
+      visit: this.visit, party, leave: (_e, cx) => this.toggleRide(cx) });
   }
 
   atlas({ mapW, mapH, base, now, band, chosen, list, helpers, visit, season, sk, dark, known, share }) {
@@ -2274,7 +2462,7 @@ export default class SilkRoad extends View {
     const shown = this.measured ? [...list].sort((x, y) => at.get(x.address).y - at.get(y.address).y) : [];
     // What stands on the map is built only near the view. Speech is not culled: a bubble keeps to the map's edge.
     const near = (p, m = 60) => this.vis(p.x, p.y, m);
-    const standing = shown.filter((a) => near(at.get(a.address), 100) || at.get(a.address).train.some((q) => near(q)));
+    const standing = shown.filter((a) => near(at.get(a.address), 100) || [...at.get(a.address).train, ...(at.get(a.address).units ?? [])].some((q) => near(q)));
     const fires = this.measured ? at.fires.filter((f) => near(f)) : [], inns = this.measured ? at.inns.filter((i) => near(i)) : [];
     const party = once(() => (this.measured ? fete(now, s, zk, sk.night, (x, y, m) => this.vis(x, y, m)) : { ground: [], glow: [], sky: [] }));
     const held = once(() => {
@@ -2289,13 +2477,15 @@ export default class SilkRoad extends View {
       for (const a of list) {
         const pos = at.get(a.address);
         hold(pos.x, pos.y, camped(a) ? 44 : 24);
-        for (const q of pos.train) hold(q.x, q.y);
+        for (const q of [...pos.train, ...(pos.units ?? [])]) hold(q.x, q.y);
       }
       for (const spot of [...at.fires, ...at.inns, ...(guest ? [guest.pos] : [])]) hold(spot.x, spot.y);
       return cells;
     });
     const bodies = () => [...standing.flatMap((a) => {
       const pos = at.get(a.address);
+      if (pos.hidden) return [];
+      if (pos.party) return this.animated(a, () => this.formation(a, pos, s, zk));
       return this.animated(a, () => [...pos.train.filter((p) => near(p)).map((p) => [p.y, this.packAnimal(a, p, pos.train.indexOf(p), s, zk)]),
         ...(near(pos, 100) ? [[pos.y, this.body(a, pos, s, zk)]] : [])]);
     }), ...LANDMARKS.filter((m) => this.vis(...SITES[m.key], 80)).map((m) => [SITES[m.key][1], this.landmark(m, s, icy, sk)]),
@@ -2377,7 +2567,7 @@ export default class SilkRoad extends View {
       .children(show("night", () => (sk.night > 0.05 ? inns.map((i) => this.innLight(i, s, sk.night)) : [])))
       .children(show("night", () => (sk.night > 0.05 ? fires.map((f, i) => fade(div().id(`fireglow-${i}`).absolute().left((f.x - 26) * s).top((f.y - 30) * s).opacity(sk.night))
         .child(image(`${ART}/glow.svg`).w(52 * s).h(48 * s).loop("opacity", { from: 0.6, to: 1, period: 700 }))) : [])))
-      .children(show("tags", () => standing.filter((a) => near(at.get(a.address), 100)).map((a) => this.animated(a, () => this.tag(a, at.get(a.address), s, zk, now, sk.night)))))
+      .children(show("tags", () => standing.filter((a) => !at.get(a.address).hidden && near(at.get(a.address), 100)).map((a) => this.animated(a, () => this.tag(a, at.get(a.address), s, zk, now, sk.night)))))
       .children(show("tags", () => (guest && near(guest.pos, 140) ? [guest.tag()] : [])))
       .children(show("tags", () => (this.measured ? this.voices(shown, at, guest, s, now, sk, season, helpers) : [])))
 

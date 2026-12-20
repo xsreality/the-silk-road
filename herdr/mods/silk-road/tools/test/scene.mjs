@@ -47,6 +47,16 @@ export const SCENES = {
   festival: { agents: FIVE, at: Date.UTC(2026, 11, 25, 12, 0) },
   fresh: { agents: [agent(1, 0, [[-5, "idle"]])] },
   resting: { agents: [agent(1, 0, [[-30, "working"], [-20, "done"]]), agent(2, 1, [[-40, "working"], [-25, "idle"]])] },
+  // One space's large party: nine at work, one waiting, two resting, and one whose terminal reports an error.
+  crowd: { agents: [
+    ...Array.from({ length: 9 }, (_, i) => agent(i + 1, 0, [[-60 + i, "working"]])),
+    agent(10, 0, [[-60, "working"], [-8, "blocked"]]),
+    agent(11, 0, [[-60, "working"], [-20, "done"]]),
+    agent(12, 0, [[-60, "working"], [-30, "idle"]]),
+    agent(13, 0, [[-60, "working"], [-9, "blocked"]], { terminal: "error" }),
+  ] },
+  // An expedition just setting out from home: one at work, one already waiting for you.
+  start: { agents: [agent(1, 3, [[0, "working"]]), agent(2, 3, [[0, "blocked"]])] },
 };
 
 // How each copy of the mod is laid out, and how big it is in the window.
@@ -66,7 +76,7 @@ export function statusAt(a, t) {
 export function observe(scene, t) {
   const shift = (scene.at ?? BASE) - BASE;
   host.agents = scene.agents.map((a) => statusAt(a, t - shift)).filter(Boolean).map(({ changes, ...a }) => a);
-  host.terminals = [...host.agents.map((a) => ({ address: a.address, state: "live", status: a.status })), ...(scene.helpers ?? [])];
+  host.terminals = [...host.agents.map((a) => ({ address: a.address, state: "live", status: a.terminal ?? a.status })), ...(scene.helpers ?? [])];
   host.spaces = SPACES.map(([id, name], i) => ({ id, name, index: i + 1, active: i === 0, tabs: [] }));
 }
 

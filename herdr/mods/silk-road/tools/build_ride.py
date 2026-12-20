@@ -112,6 +112,31 @@ def sea():
         im.save(OUT / f"{layer}-sea.png")
 
 
+def signals():
+    """The pennant raised by a traveller who waits for your word, amber with a white mark, and by one whose work
+    failed, black with a red cross. The pole stands at the right and the cloth tapers back from it, in two poses."""
+    for kind, cloth, dark, edge in (("wait", "#e8a02a", "#a8651c", "#ffd88a"), ("error", "#2a2028", "#120c12", "#d8443a")):
+        for pose in range(2):
+            im = Image.new("RGBA", (40, 58))
+            p = ImageDraw.Draw(im)
+            p.line((36, 57, 37, 3), "#532e28", 2)
+            p.polygon([(37, 0), (39, 4), (35, 4)], "#fbd283")
+            for x in range(36):
+                y = int(6 + np.sin(x*.2 + pose*1.1)*1.6 + (36 - x)*.1)
+                h = int(17 - (36 - x)*.22)
+                p.line((x, y, x, y + max(2, h)), cloth if x % 12 < 9 else dark)
+                p.point((x, y), edge)
+                p.point((x, y + max(2, h)), dark)
+            mid = (22, int(6 + np.sin(22*.2 + pose*1.1)*1.6 + 12*.1) + 7)
+            if kind == "wait":
+                p.line((mid[0], mid[1] - 4, mid[0], mid[1] + 1), "#fff6dc", 2)
+                p.rectangle((mid[0], mid[1] + 3, mid[0] + 1, mid[1] + 4), "#fff6dc")
+            else:
+                p.line((mid[0] - 3, mid[1] - 3, mid[0] + 3, mid[1] + 3), "#e8473c", 2)
+                p.line((mid[0] - 3, mid[1] + 3, mid[0] + 3, mid[1] - 3), "#e8473c", 2)
+            im.save(OUT/f"signal-{kind}-{pose}.png")
+
+
 def details():
     rng = random.Random(12)
     im = Image.new("RGBA", (260, 34))
@@ -174,6 +199,7 @@ if __name__ == "__main__":
     import ride_walk
     ride_landmarks.build()
     details()
+    signals()
     ride_walk.build()
     dunes()
     sea()
