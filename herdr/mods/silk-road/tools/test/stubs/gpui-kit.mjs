@@ -4,7 +4,7 @@ export const stats = { constructed: 0, loops: 0, transitions: 0, springs: 0 };
 
 const KEEP = new Set(["left", "top", "w", "h", "opacity", "bg", "text_color", "text_size", "rounded", "border", "border_color",
   "font_weight", "italic", "absolute", "relative", "right", "max_w", "size_full", "truncate", "font_family", "items_center",
-  "justify_center", "mt", "px", "py", "p", "gap", "flex_1", "flex_none", "cursor_pointer", "tooltip", "whitespace_nowrap", "min_w"]);
+  "justify_center", "mt", "ml", "bottom", "px", "py", "p", "gap", "flex_1", "flex_none", "cursor_pointer", "tooltip", "whitespace_nowrap", "min_w", "overflow_hidden"]);
 
 export class El {
   constructor(kind, src) {

@@ -20,7 +20,6 @@ export const LIT_SITES = new Set([
   "kashgar",
   "khyber",
   "kucha",
-  "lanzhou",
   "lhasa",
   "luding",
   "luoyang",

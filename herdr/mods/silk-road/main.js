@@ -453,7 +453,6 @@ export default class SilkRoad extends View {
     this.size = { width: 1300, height: 1000 };
     this.measured = false;
     this.look = { x: 0, y: 0 };
-    this.peek = null;
     this.pin = null;
     this.pinnedAt = 0;
     this.hover = null;
@@ -491,7 +490,7 @@ export default class SilkRoad extends View {
       }
     } catch { /* a view that cannot be read is not restored */ }
     // tools/cpu_check.py and screenshots open the map at a set view through bench.js.
-    if (BENCH?.zoom && (props()?.overlay || BENCH.band)) Object.assign(this, { zoom: BENCH.zoom, cam: { x: BENCH.x, y: BENCH.y }, follow: null, peek: BENCH.peek ?? null, pin: BENCH.pin ?? null, search: BENCH.search ?? null, searchAt: 0, stripX: BENCH.stripX ?? null, whole: BENCH.whole ?? this.whole, mode: BENCH.mode ?? null });
+    if (BENCH?.zoom && (props()?.overlay || BENCH.band)) Object.assign(this, { zoom: BENCH.zoom, cam: { x: BENCH.x, y: BENCH.y }, follow: null, pin: BENCH.pin ?? null, search: BENCH.search ?? null, searchAt: 0, stripX: BENCH.stripX ?? null, whole: BENCH.whole ?? this.whole, mode: BENCH.mode ?? null });
     if (checking()) return;
     if (this.bar) initBar(this, cx);
     else this.unroll(cx);
@@ -682,13 +681,6 @@ export default class SilkRoad extends View {
     cx.notify();
   }
 
-  // Hovering over a landmark or a peak shows its card while the pointer stays.
-  peekAt(id, on, cx) {
-    if (BENCH && "peek" in BENCH) return;
-    const next = on ? id : this.peek === id ? null : this.peek;
-    if (next !== this.peek) { this.peek = next; cx.notify(); }
-  }
-
   // A click on a name keeps its card open; a second click, or a click on the map, puts it away.
   togglePin(id, cx) {
     this.pin = this.pin === id ? null : id;
@@ -828,7 +820,7 @@ export default class SilkRoad extends View {
         poke();
       }
     }
-    this.drag = this.peek = this.pin = null;
+    this.drag = this.pin = null;
     this.rideElapsed = 0;
     this.rideAt = null;
     this.keys.focus();
@@ -1363,7 +1355,6 @@ export default class SilkRoad extends View {
     const file = icy && lm.snowy ? `lm-${m.key}-snow` : `lm-${m.key}`;
     const dark = sk.night * (0.8 - 0.1 * sk.moonlight), lamps = Math.min(1, sk.night * 1.8);
     return div().id(`lm-${m.key}`).absolute().left((x - lm.ax) * s).top((y - lm.ay) * s).w(w).h(h).cursor_pointer()
-      .on_hover((on, cx) => this.peekAt(`l:${m.key}`, on, cx))
       .on_click((_e, cx) => this.togglePin(`l:${m.key}`, cx))
       .child(image(`${ART}/${file}.png`).absolute().left(0).top(0).w(w).h(h))
       .when(dark > 0.02, (el) => el.child(fade(div().id(`lm-dark-${m.key}`).absolute().left(0).top(0).w(w).h(h).opacity(dark))
@@ -1380,14 +1371,14 @@ export default class SilkRoad extends View {
     const free = (b) => !taken.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
     const shown = PEAKS.filter((k) => k.rank <= most && this.vis(k.x, k.y, 30)).sort((a, b) => a.rank - b.rank || b.alt - a.alt);
     for (const k of shown) {
-      const id = `k:${k.id}`, on = this.pin === id || this.peek === id, X = k.x * s, Y = k.y * s;
+      const id = `k:${k.id}`, on = this.pin === id, X = k.x * s, Y = k.y * s;
       const px = k.rank ? 10.5 : 11.5, w = k.name.length * px * 0.5 + 44, h = 16;
       taken.push([X - 7, Y - 12, X + 7, Y]);
       const right = [X + 9, Y - 14, X + 9 + w, Y - 14 + h], left = [X - 9 - w, Y - 14, X - 9, Y - 14 + h];
       const side = [right, left, [X - w / 2, Y - 16 - h, X + w / 2, Y - 16], [X - w / 2, Y + 2, X + w / 2, Y + 2 + h],
         [X + 6, Y - 18 - h, X + 6 + w, Y - 18], [X - 6 - w, Y - 18 - h, X - 6, Y - 18], [X + 6, Y + 4, X + 6 + w, Y + 4 + h],
         [X - 6 - w, Y + 4, X - 6, Y + 4 + h]].find(free);
-      const hover = (el) => el.cursor_pointer().on_hover((v, cx) => this.peekAt(id, v, cx)).on_click((_e, cx) => this.togglePin(id, cx));
+      const hover = (el) => el.cursor_pointer().on_click((_e, cx) => this.togglePin(id, cx));
       out.push(hover(div().id(`peak-${k.id}`).absolute().left(X - 7).top(Y - 12).w(14).h(11).child(image(`${ART}/peak.svg`).w(14).h(11))));
       if (!side) continue;
       taken.push(side);
@@ -1411,8 +1402,8 @@ export default class SilkRoad extends View {
       const one = (dx, dy, c) => div().absolute().left(x * s - px + dx).top(y * s - px * 0.62 + dy).w(px * 2).flex().justify_center()
         .child(div().font_family(SERIF).italic().font_weight(weight).text_size(px).text_color(c).child(ch));
       for (const [dx, dy] of [[-1, -1], [1, 1]]) out.push(one(dx, dy, halo));
-      const face = one(0, 0, card && (this.pin === card || this.peek === card) ? GOLD : color);
-      out.push(card ? face.id(`${card}#${i}`).cursor_pointer().on_hover((v, cx) => this.peekAt(card, v, cx))
+      const face = one(0, 0, card && this.pin === card ? GOLD : color);
+      out.push(card ? face.id(`${card}#${i}`).cursor_pointer()
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.togglePin(card, cx)) : face);
     });
     return out;
@@ -1469,7 +1460,7 @@ export default class SilkRoad extends View {
       return [globalThis.window.paint_path(PathBuilder.stroke(5).add_polygon(pts, false).build(), "#1c213290").absolute().top(0).left(0).w(wW).h(wH),
         globalThis.window.paint_path(PathBuilder.stroke(2.4).dash_array([8, 5]).add_polygon(pts, false).build(), "#ffd76ae8").absolute().top(0).left(0).w(wW).h(wH)];
     }
-    const id = this.peek ?? this.pin ?? "", key = id.slice(2);
+    const id = this.pin ?? "", key = id.slice(2);
     const place = id[0] === "p" ? PLACE[key] : id[0] === "l" ? PLACE[LANDMARKS.find((m) => m.key === key)?.place] : null;
     if (!place?.home) return [];
     const seen = new Set(), out = [];
@@ -1504,11 +1495,11 @@ export default class SilkRoad extends View {
     if (this.zoom > 2.6) return [];
     const px = Math.max(11, 12 * Math.sqrt(s / 1.2));
     return KINGDOMS.filter(([, x, y]) => this.vis(x, y, 80)).map(([text, x, y]) => {
-      const id = `q:${text}`, on = this.pin === id || this.peek === id;
+      const id = `q:${text}`, on = this.pin === id;
       return div().absolute().left(x * s - 160).top(y * s - px * 0.6).w(320).flex().justify_center()
         .child(div().id(`kingdom-${text}`).whitespace_nowrap().cursor_pointer().font_family(SERIF).font_weight(600).text_size(px)
           .text_color(on ? (dark ? "#ffd76a" : "#8a2318") : dark ? "#e6b4a0b0" : "#6e1e12a8").child(spaced(text))
-          .on_hover((v, cx) => this.peekAt(id, v, cx)).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => this.togglePin(id, cx)));
     });
   }
@@ -1626,14 +1617,13 @@ export default class SilkRoad extends View {
 
   plate(p, [x0, y0, x1, y1], size, seen) {
     const id = LANDMARK_AT[p.id] ? `l:${LANDMARK_AT[p.id]}` : VILLAGE_AT[p.name] ? `v:${p.name}` : `p:${p.id}`;
-    const on = this.pin === id || this.peek === `l:${LANDMARK_AT[p.id]}`;
+    const on = this.pin === id;
     const big = p.home || p.kind === "city";
     const colour = { town: "#f4ead2", pass: "#e6def2", port: "#d6ecfa", ruin: "#ecd6a2", edge: "#d6f2cf" }[p.kind] ?? GOLD;
     const face = on ? INK : !seen ? "#8f8a9e" : big ? GOLD : colour;
     let el = div().id(`name-${p.id}`).absolute().left(x0).top(y0).h(y1 - y0).flex().items_center().whitespace_nowrap().cursor_pointer()
       .font_family(SERIF).text_size(size).text_color(face)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_hover((v, cx) => this.peekAt(id, v, cx))
       .on_click((_e, cx) => this.togglePin(id, cx));
     if (big) {
       el = el.px(p.home ? 3 : 6).rounded(4).font_weight(700).shadow_md().border(p.home ? 2 : 1)
@@ -1687,15 +1677,15 @@ export default class SilkRoad extends View {
   infoCard(c, v, clear = 4) {
     const w = Math.min(c.famous ? 380 : 320, v.mapW - 16);
     let x = c.famous ? Math.max(8, v.mapW - w - 48) : Math.max(8, Math.min(v.mapW - w - 8, c.x * v.s - v.ox - w / 2));
-    // A card shown on hover stands beside what is hovered, never over it, or the pointer would leave it at once.
-    if (c.peek && c.beside) {
+    // A landmark's card stands beside it, never over it.
+    if (c.beside) {
       const [x0, , x1] = c.beside.map((m, i) => m * v.s - (i % 2 ? v.oy : v.ox)), pad = c.pad ?? 12;
       x = x1 + pad + w <= v.mapW - 8 ? x1 + pad : Math.max(8, x0 - pad - w);
     }
     const labelTop = c.famous ? 0 : Math.max(2, c.y * v.s - c.lift) - v.oy;
     // A place's card hangs under its name, or over it when there is more room there; either way it never leaves the map.
-    const under = c.peek && c.beside ? Math.max(clear, c.beside[1] * v.s - v.oy) : Math.max(clear, labelTop + 26), roomBelow = v.mapH - under - 8, roomAbove = labelTop - 4 - clear;
-    const below = c.famous || (c.peek && c.beside) || roomBelow >= 260 || roomBelow >= roomAbove;
+    const under = c.beside ? Math.max(clear, c.beside[1] * v.s - v.oy) : Math.max(clear, labelTop + 26), roomBelow = v.mapH - under - 8, roomAbove = labelTop - 4 - clear;
+    const below = c.famous || c.beside || roomBelow >= 260 || roomBelow >= roomAbove;
     const top = c.famous ? clear + 6 : below ? under : clear;
     const room = c.famous ? v.mapH - clear - 16 : below ? roomBelow : roomAbove;
     const row = ([label, value]) => h_flex().gap(8).items_start()
@@ -2060,7 +2050,7 @@ export default class SilkRoad extends View {
         .rounded(99).bg("#ece0c4").opacity(0.75)))
       .children(named.flatMap((m, i) => {
         const x = Math.min(inner - 3, Math.max(2, m.d * inner)), y = yOf(m.d), up = i % 2 === 0;
-        const key = LANDMARK_AT[m.id], on = key && (this.peek === `l:${key}` || this.pin === `l:${key}`);
+        const key = LANDMARK_AT[m.id], on = key && this.pin === `l:${key}`;
         return [
           div().absolute().left(x).top(up ? 15 : y).w(1).h(up ? Math.max(0, y - 15) : H - 16 - y).bg(on ? GOLD : "#e2bf6a66"),
           div().absolute().left(x - 3).top(y - 3).w(7).h(7).rounded(99).bg(on ? PARCH : m.home ? GOLD : "#e2bf6acc").border(1).border_color("#2b1a10"),
@@ -2204,7 +2194,7 @@ export default class SilkRoad extends View {
     }
     if (!chosen || pick.book || this.journal) this.cinema = false;
     const map = this.cinema
-      ? this.roadside(chosen, mapW, mapH, now, mode, season, sk)
+      ? this.roadside(chosen, mapW, mapH, now, mode, season, sk, list, helpers)
       : this.atlas({ mapW, mapH, base, now, band, chosen, list, helpers, visit, season, sk, dark, known, share });
 
     const measure = (size, cx) => {
@@ -2244,13 +2234,18 @@ export default class SilkRoad extends View {
           .children(show("strip", () => [this.strip(sorted, mapW + 12, (mapW + 8) * ratio, chosen, now)]))));
   }
 
-  roadside(agent, width, height, now, mode, season, sky) {
+  roadside(agent, width, height, now, mode, season, sky, list, helpers) {
     const active = !motion.still && mode !== "hidden" && mode !== "inactive" && agent.status === "working";
     if (active && this.rideAt != null) this.rideElapsed += Math.max(0, Math.min(now - this.rideAt, FRAME * 2));
     this.rideAt = active ? now : null;
+    const name = season.t < .5 ? season.from : season.to, talks = this.talks ?? [];
+    const said = speech(list, this.trips, talks, now, (a) => ({ night: sky.night > 0.5, season: name, lodged: false,
+      helpers: helpers.get(a.address) ?? 0 }));
+    const company = list.filter((a) => a.address !== agent.address)
+      .map((a) => ({ address: a.address, status: a.status, kind: typeOf(a), trip: this.trips[a.address] }));
     return rideAlong({ trip: this.trips[agent.address], agent, name: nameOf(agent), kind: typeOf(agent),
-      season: season.t < .5 ? season.from : season.to, sky, width, height, elapsed: this.rideElapsed,
-      leave: (_e, cx) => this.toggleRide(cx) });
+      season: name, sky, width, height, elapsed: this.rideElapsed, now, still: motion.still, company, said, talks,
+      visit: this.visit, leave: (_e, cx) => this.toggleRide(cx) });
   }
 
   atlas({ mapW, mapH, base, now, band, chosen, list, helpers, visit, season, sk, dark, known, share }) {
@@ -2386,8 +2381,7 @@ export default class SilkRoad extends View {
       .children(show("tags", () => (guest && near(guest.pos, 140) ? [guest.tag()] : [])))
       .children(show("tags", () => (this.measured ? this.voices(shown, at, guest, s, now, sk, season, helpers) : [])))
 
-    const peeked = this.peek && this.describe(this.peek, list);
-    const card = peeked ? { ...peeked, peek: true } : this.pin ? this.describe(this.pin, list) : null;
+    const card = this.pin ? this.describe(this.pin, list) : null;
     return div().id("map").relative().w(mapW).h(mapH).overflow_hidden().border(1).border_color("#000000")
       .when(roomy, (el) => (this.drag ? el.cursor_grabbing() : el.cursor_grab()))
       .on_mouse_move((e, cx) => {

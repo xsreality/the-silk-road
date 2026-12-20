@@ -2,10 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { stage, walk, Cx } from "./scene.mjs";
-import { landscape, rideAlong, FRAME } from "../../ride.js";
+import { landscape, rideAlong, drying, FRAME } from "../../ride.js";
 import { EDGES, KM_PER_HOUR } from "../../scene.js";
 import { empty, rateOf } from "../../ledger.js";
 import { state } from "../../motion.js";
+import { routeFor } from "../../journey.js";
 
 const find = (tree, id) => [...walk(tree)].find(el => el.elId === id);
 const images = tree => [...walk(tree)].filter(el => el.kind === "image");
@@ -78,17 +79,12 @@ test("Ride Along replaces the atlas, freezes on Still and restores the camera", 
   assert.ok(find(view.render(),"map"));
 });
 
-test("the Taklamakan has dune crests and a hazy skyline, without flattening mountains elsewhere", () => {
-  const scene = path => images(rideAlong({ trip: { path, d: .31 }, season: "winter", agent: {status: "working"},
+test("the Taklamakan has dune crests on every plane of its ground", () => {
+  const desert = images(rideAlong({ trip: { path: ["khotan","keriya"], d: .31 }, season: "winter", agent: {status: "working"},
     kind: "camel", sky: { hour: 12, dawn: 0, dusk: 0, night: 0 }, width: 1344, height: 324, elapsed: 1000 }));
-  const desert = scene(["khotan","keriya"]);
   for (const layer of ["valley", "road", "near"]) {
     assert.ok(desert.some(img => img.src.endsWith(`/${layer}-dunes.png`)));
   }
-  const ridge = layers => layers.find(img => img.src.includes("/ridge-")).style;
-  const mountains = scene(["tashkurgan","khunjerab"]);
-  assert.ok(ridge(desert).opacity < ridge(mountains).opacity);
-  assert.equal(ridge(mountains).opacity, 1);
 });
 
 test("the Persian plain gives way to wooded foothills on the road to Kermanshah", () => {
@@ -123,12 +119,12 @@ test("the village stays registered with the grove while the caravan passes", () 
   assert.ok(Math.abs((v2-v)-(g2-g)) <= 1);
 });
 
-test("horse tack remains attached when walking, blocked or at camp", () => {
-  for (const status of ["working","blocked","done","idle"]) {
+test("horse tack remains attached when walking or blocked", () => {
+  for (const status of ["working","blocked"]) {
     const tree = rideAlong({trip:{path:["tus","merv"],d:.3},season:"winter",agent:{status},
       kind:"horse", name:"horse", sky:{hour:12,dawn:0,dusk:0,night:0}, width:1536,height:360,elapsed:500});
     assert.ok(images(tree).some(el => el.src.includes("pennant-")),status);
-    assert.equal(images(tree).filter(el => el.src.includes("horse-rope")).length,2,status);
+    assert.ok([...walk(tree)].filter(el => el.kind === "path").length >= 4, status);
   }
 });
 
@@ -146,4 +142,123 @@ test("Bisotun rises behind the valley and moves with the trees", () => {
     return layers[cliff].style.left - layers[valley].style.left;
   };
   assert.equal(offset(.02), offset(.15));
+});
+
+test("green land dries to the dunes in steps, and a short strip shares its room", () => {
+  const strip = (...runs) => runs.map(([terrain, from, to]) => ({ land: { terrain }, from, to }));
+  const names = (pieces) => pieces.map((p) => p.step ?? p.land.terrain);
+  assert.deepEqual(names(drying(strip(["fields", -Infinity, 0], ["dunes", 0, Infinity]))),
+    ["fields", "steppe", "dust", "barren", "sand", "dunes"]);
+  assert.deepEqual(names(drying(strip(["dunes", -Infinity, 0], ["persia-summer", 0, Infinity]))),
+    ["dunes", "sand", "barren", "dust", "persia-summer"]);
+  const oasis = drying(strip(["dunes", -Infinity, 0], ["fields", 0, 6], ["dunes", 6, Infinity]));
+  assert.deepEqual(names(oasis), ["dunes", "sand", "barren", "dust", "steppe", "fields", "steppe", "dust", "barren", "sand", "dunes"]);
+  oasis.slice(1).forEach((p, i) => assert.ok(Math.abs(p.from - oasis[i].to) < 1e-9 && p.to > p.from, `piece ${i + 1}`));
+});
+
+test("a change of ground comes in from ahead and moves with it, never fading", async () => {
+  const { CLASSIC_ROUTE } = await import("../../routes.js");
+  const ground = /ride\/(valley|road|near|ridge)-/, width = 1536;
+  // Where each ground picture shows: its leftmost and rightmost pixels, and the columns it covers on average.
+  const frame = (path, d) => {
+    const out = new Map(), seen = (src, { left, top, w, h }) => {
+      const a = Math.max(0, left), b = Math.min(width, left + w);
+      if (b <= a) return;
+      const [x, y, area, t0, t1] = out.get(src) ?? [width, 0, 0, Infinity, -Infinity];
+      out.set(src, [Math.min(x, a), Math.max(y, b), area + (b - a) * h, Math.min(t0, top), Math.max(t1, top + h)]);
+    };
+    const visit = (el) => {
+      if (!el || typeof el !== "object") return;
+      if (el.style.overflow_hidden && el.style.absolute) {
+        const srcs = new Set(el.kids.map((k) => k.src).filter((src) => ground.test(src)));
+        for (const src of srcs) seen(src, el.style);
+        for (const k of el.kids) assert.equal(k.style.opacity ?? 1, 1, k.src);
+        return;
+      }
+      if (el.kind === "image" && ground.test(el.src)) {
+        seen(el.src, el.style);
+      }
+      if (el.kind === "image") assert.equal(el.style.opacity ?? 1, 1, el.src);
+      for (const k of el.kids) visit(k);
+    };
+    visit(rideAlong({ trip: { path, d }, season: "summer", agent: { status: "idle" }, kind: "camel",
+      sky: { hour: 12, dawn: 0, dusk: 0, night: 0 }, width, height: 360, elapsed: 0 }));
+    return new Map([...out].map(([src, [a, b, area, t0, t1]]) => [src, [a, b, area / (t1 - t0)]]));
+  };
+  const edge = ([a, b]) => a < 24 || b > width - 24;
+  for (const path of [["baghdad", "kermanshah"], ["tus", "merv", "bukhara"], CLASSIC_ROUTE.path.slice(0, 12)]) {
+    const km = routeFor({ path }).km;
+    let was = frame(path, 0), worst = 0, changes = 0;
+    for (let k = .5; k < km; k += .5) {
+      const now = frame(path, k / km);
+      for (const [src, span] of now) {
+        if (!was.has(src)) assert.ok(edge(span), `${src} appears mid-window at ${k} km`);
+        else worst = Math.max(worst, Math.abs(span[2] - was.get(src)[2]));
+      }
+      for (const [src, span] of was) if (!now.has(src)) assert.ok(edge(span), `${src} vanishes mid-window at ${k} km`);
+      changes += [...now.keys()].some((src) => !was.has(src));
+      was = now;
+    }
+    assert.ok(changes > 0, path.join(">"));
+    assert.ok(worst < 40, `${path.join(">")} jumps by ${worst}px`);
+  }
+});
+
+test("Sultanhan and Suyab stand in grassland, not dunes", () => {
+  for (const path of [["konya", "sultanhan"], ["taraz", "suyab"], ["karakol", "suyab"]])
+    for (const season of ["summer", "winter"]) assert.notEqual(landscape({ path, d: .97 }, season).biome, "dunes", path.join(">"));
+  assert.equal(landscape({ path: ["cherchen", "niya"], d: .5 }, "summer").biome, "dunes");
+});
+
+test("the road's caravans pass, company follows and speech shows in the ride", async () => {
+  const { CLASSIC_ROUTE } = await import("../../routes.js");
+  const { NPCS } = await import("../../encounters.js");
+  const n = NPCS[0], d = (n.from + n.to) / 2, trip = { path: CLASSIC_ROUTE.path, d };
+  // The moment NPC 0 reaches the traveller on its first lap.
+  const now = ((n.dir > 0 ? (d - n.from) : (n.to - d)) / (n.to - n.from) - n.phase + 5) * n.period;
+  const draw = (extra) => rideAlong({ trip, season: "summer", agent: { address: "me", status: "working" }, kind: "camel",
+    sky: { hour: 12, dawn: 0, dusk: 0, night: 0 }, width: 1536, height: 360, elapsed: 0, now, ...extra });
+  const camels = (tree) => images(tree).filter((el) => /walk-camel-rider-\d/.test(el.src)).length;
+  assert.ok(camels(draw({})) >= 1, "the passing caravan shows");
+  assert.equal(camels(draw({ still: true })), 0, "Still keeps the passers away");
+  const tree = draw({ said: new Map([["me", "Dust in everything."], ["mate", "Water soon?"]]),
+    company: [{ address: "mate", status: "working", kind: "horse", trip }] });
+  assert.ok(find(tree, "ride-say"));
+  assert.ok(find(tree, "ride-say-mate"));
+  assert.ok(images(tree).some((el) => el.src.includes("walk-horse-lead")));
+});
+
+test("a camp unloads the animals, seats the traveller at the fire and lights it after dark", () => {
+  const draw = (status, kind, night) => rideAlong({ trip: { path: ["tus", "merv"], d: .3 }, season: "summer", agent: { address: "me", status }, kind,
+    sky: { hour: night ? 23 : 12, dawn: 0, dusk: 0, night: night ? 1 : 0, moonlight: .5 }, width: 1536, height: 360, elapsed: 0, now: 5000,
+    said: new Map([["me", "Tea first, then the stars."]]) });
+  for (const kind of ["camel", "horse", "monk"]) for (const status of ["done", "idle"]) {
+    const files = images(draw(status, kind, false)).map((el) => el.src);
+    assert.ok(files.some((f) => f.includes("/camp-fire-")), `${kind} ${status} fire`);
+    assert.ok(files.some((f) => /camp-(tent|yurt)/.test(f)), `${kind} ${status} tent`);
+    assert.ok(files.some((f) => f.includes(kind === "monk" ? "camp-sitter-monk-r" : "camp-sitter-r")), `${kind} ${status} sitter`);
+    assert.ok(!files.some((f) => /walk-/.test(f)), `${kind} ${status} still loaded`);
+  }
+  const night = [...walk(draw("done", "camel", true))];
+  const veil = night.findIndex((el) => el.style?.bg === "#0a1039");
+  assert.ok(night.findIndex((el) => el.src?.includes("/camp-fire-")) > veil, "the fire burns over the night veil");
+  assert.ok(find(draw("done", "camel", false), "ride-say"));
+  const blocked = images(draw("blocked", "camel", false)).map((el) => el.src);
+  assert.ok(blocked.some((f) => f.includes("brokenwheel")) && !blocked.some((f) => f.includes("/camp-")));
+});
+
+test("each redraw moves the walk one frame and the road one frame of the lead's stride, so planted feet hold", async () => {
+  const { WALK, FRAMES } = await import("../../ride-walk.js");
+  const draw = (elapsed) => images(rideAlong({ trip: { path: ["tus", "merv"], d: .3 }, season: "summer", agent: { status: "working" }, kind: "camel",
+    sky: { hour: 12, dawn: 0, dusk: 0, night: 0 }, width: 1536, height: 360, elapsed }));
+  const span = 1536 / (360/180), unit = Math.min(1, span/445);
+  let was = null;
+  for (let k = 0; k < FRAMES*2; k++) {
+    const tree = draw(k * FRAME + 50);
+    const lead = tree.find((el) => /walk-camel-lead-\d/.test(el.src)).src;
+    assert.ok(lead.endsWith(`-${k % FRAMES}.png`), lead);
+    const road = Math.min(...tree.filter((el) => el.src.includes("/road-")).map((el) => el.style.left));
+    if (was != null) assert.ok(Math.abs(((was - road) / (360/180)) - WALK["camel-lead"].stride/FRAMES*unit) <= 1, `${was} → ${road}`);
+    was = road;
+  }
 });

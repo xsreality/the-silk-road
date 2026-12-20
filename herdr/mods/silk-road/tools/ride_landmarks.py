@@ -1,6 +1,8 @@
 """Road-level elevations of the atlas voxel models, with a separate lamp plane.
 
-The camera looks towards -Y, tilted a few degrees down to show the roofs.
+The camera looks towards -Y, tilted a few degrees down to show the roofs. Each pixel is supersampled:
+its ray finds the first cube, which is lit by the sun with cast shadows, shaded in corners and hazed
+with distance, then the picture is reduced to the sprite's size.
 All sprites share a baseline. No ground tile, cast shadow or atlas border.
 """
 import json
@@ -8,60 +10,134 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from scipy.ndimage import gaussian_filter, maximum_filter
+from scipy.ndimage import gaussian_filter, minimum_filter
 
 import landmarks
 import landmarks_new
+from hd import SNOW
 
 OUT = Path(__file__).resolve().parents[1] / "art" / "ride"
 MODELS = {**landmarks.MODELS, **landmarks_new.MODELS}
+SS = 3
+# x right, y towards the camera, z up. Low morning sun from the left, in front of the road.
+SUN = np.array([-.64, .42, .64]) / np.linalg.norm([-.64, .42, .64])
+HAZE = np.array([181, 193, 206])
+LAMP = (255, 202, 106)
 
 
 def elevation(vol, materials, key):
-    # Project parallel rays with modest yaw. Scan back to front so the nearest
-    # occupied cell supplies both the material and the depth used for lighting.
+    """Base, winter and lamp images at SS pixels per cube."""
     cells = np.frombuffer(vol.m, np.uint8).reshape(vol.Z, vol.Y, vol.X)
+    Z, Y, X = cells.shape
     yaw = 0 if key == "bisotun" else .19
     pitch = 0 if key == "bisotun" else .085
-    shape = (vol.Z + int(vol.Y*pitch), vol.X + int(vol.Y*yaw))
-    ids = np.zeros(shape, np.uint8)
-    depth = np.zeros(shape, float)
-    for j in range(vol.Y):
-        z, x = np.nonzero(cells[:, j, :])
-        y = vol.Z-1-z + int(j*pitch)
-        u = x + int((vol.Y-1-j)*yaw)
-        ids[y, u] = cells[z, j, x]
-        depth[y, u] = j+1
+    H, W = Z + int(Y*pitch), X + int(Y*yaw)
+    sv, su = [a.ravel() for a in np.meshgrid((np.arange(H*SS)+.5)/SS, (np.arange(W*SS)+.5)/SS, indexing="ij")]
+    n_px = sv.size
+    hit = np.zeros(n_px, np.uint8)
+    cell = np.zeros((n_px, 3), int)
+    live = np.arange(n_px)
+    for t in np.arange(.125, Y, .25):
+        x, z = su[live] - t*yaw, Z - sv[live] + (Y-t)*pitch
+        i, j, k = np.floor(x).astype(int), int(Y-t), np.floor(z).astype(int)
+        inside = (i >= 0) & (i < X) & (k >= 0) & (k < Z)
+        m = np.zeros(live.size, np.uint8)
+        m[inside] = cells[k[inside], j, i[inside]]
+        got = m > 0
+        hit[live[got]] = m[got]
+        cell[live[got]] = np.stack([i[got], np.full(got.sum(), j), k[got]], 1)
+        live = live[~got]
+        if not live.size:
+            break
     # Ignore the paving and grass beneath the buildings.
-    ids[-(2 + int(vol.Y*pitch)):] = 0
-    mask = ids > 0
-    depth[~mask] = 0
-    sy, sx = np.gradient(gaussian_filter(depth, .85))
-    lambert = (.68 + .59*sx + .63*sy) / np.sqrt(1 + sx*sx + sy*sy)
-    occlusion = np.clip((maximum_filter(depth, 5)-depth)/10, 0, 1)
-    tone = 1.55 + lambert*2.7 - .9*occlusion
-    snow = (sy > .55) & (sy > abs(sx))
-    rgba = np.zeros((*shape, 4), np.uint8)
-    lamps = np.zeros_like(rgba)
-    for i in np.unique(ids[mask]):
-        mat = materials[i]
-        yy, xx = np.where(ids == i)
-        light = tone[yy, xx]
-        if mat.tex:
-            for n, (y, x) in enumerate(zip(yy, xx)):
-                j = int(depth[y, x])-1
-                pos = (float(x-int((vol.Y-1-j)*yaw)+vol.ox)+.5, j+vol.oy+1., float(vol.Z-y+int(j*pitch))-.5)
-                light[n] += mat.tex(pos, (0., 1., 0.))
+    hit[sv >= H - (2 + int(Y*pitch))] = 0
+    seen = np.nonzero(hit)[0]
+    i, j, k = cell[seen].T
+    s_u, s_v = su[seen], sv[seen]
+    # The face the ray came in through is the cube side it crossed last.
+    entry = np.stack([(s_u-(i+1))/yaw if yaw else np.full(seen.size, -np.inf), Y-(j+1.),
+                      Y-(k+1-Z+s_v)/pitch if pitch else np.full(seen.size, -np.inf)], 1)
+    face = entry.argmax(1)
+    te = np.maximum(entry.max(1), 0)
+    P = np.stack([s_u - te*yaw, Y - te, Z - s_v + (Y-te)*pitch], 1)
+    normal = np.eye(3)[face]
+    occupied = (cells > 0).astype(float)
+    smooth = gaussian_filter(occupied, 1.2)
+    gk, gj, gi = np.gradient(smooth)
+    rounded = np.array([not materials[h].flat for h in hit[seen]])
+    if rounded.any():
+        g = -np.stack([gi[k, j, i], gj[k, j, i], gk[k, j, i]], 1)[rounded]
+        length = np.linalg.norm(g, axis=1, keepdims=True)
+        g = np.where(length > 1e-3, g/np.maximum(length, 1e-6), normal[rounded])
+        view = np.array([yaw, 1, pitch]) / np.linalg.norm([yaw, 1, pitch])
+        g = np.where((g @ view)[:, None] > .05, g, normal[rounded])
+        normal[rounded] = g
+
+    lam = normal @ SUN
+    sunlit = lam > 0
+    q = P + normal*.6
+    live = np.nonzero(sunlit)[0]
+    for step in range(1, 600):
+        r = q[live] + SUN*step*.6
+        i2, j2, k2 = np.floor(r).T.astype(int)
+        out = (i2 < 0) | (i2 >= X) | (j2 >= Y) | (j2 < 0) | (k2 >= Z) | (k2 < 0)
+        blocked = np.zeros(live.size, bool)
+        ok = ~out
+        blocked[ok] = cells[k2[ok], j2[ok], i2[ok]] > 0
+        sunlit[live[blocked]] = False
+        live = live[~(blocked | out)]
+        if not live.size:
+            break
+    crowd = gaussian_filter(occupied, 1.6)
+    a = np.clip(np.floor(P + normal*1.8).astype(int), 0, [X-1, Y-1, Z-1])
+    ao = np.clip(1 - crowd[a[:, 2], a[:, 1], a[:, 0]], .45, 1)
+    ao -= .18*np.clip(1 - P[:, 2]/7, 0, 1)*(np.abs(normal[:, 2]) < .5)
+    sky = .3 + .12*normal[:, 2]
+    level = ((sky + (1-sky)*np.maximum(lam, 0)*np.where(sunlit, 1, .45))*ao + .1*np.maximum(-lam, 0))*6 - .25
+    world = P + [vol.ox, vol.oy, 0]
+    glow = np.zeros(seen.size, bool)
+    for m_id in np.unique(hit[seen]):
+        mat = materials[m_id]
+        idx = np.nonzero(hit[seen] == m_id)[0]
         if mat.glow is not None:
-            lamps[yy, xx] = (255, 202, 106, 255)
-            light[:] = mat.glow
-        palette = np.array([list(bytes.fromhex(c[1:])) for c in mat.ramp])
-        rgb = palette[np.rint(light).astype(int).clip(0, 6)]
-        rgba[yy, xx, :3] = rgb*.84 + np.array([176, 154, 134])*.16
-        rgba[yy, xx, 3] = 255
-    winter = rgba.copy()
-    winter[snow & mask, :3] = (224, 222, 209)
-    return rgba, winter, lamps
+            level[idx] = mat.glow
+            glow[idx] = True
+        elif mat.tex:
+            for n in idx:
+                level[n] += mat.tex(tuple(world[n]), tuple(normal[n]))
+    level = np.clip(level, 0, 6)
+
+    def paint(ramps, level):
+        lo = np.floor(level).astype(int).clip(0, 5)
+        f = (level - lo)[:, None]
+        rows = np.arange(len(level))
+        return ramps[rows, lo]*(1-f) + ramps[rows, lo+1]*f
+
+    ramps = np.zeros((seen.size, 7, 3))
+    for m_id in np.unique(hit[seen]):
+        ramps[hit[seen] == m_id] = [list(bytes.fromhex(c[1:])) for c in materials[m_id].ramp]
+    rgb = paint(ramps, level)
+    snow_ramp = np.broadcast_to(np.array([list(bytes.fromhex(c[1:])) for c in SNOW.ramp], float), ramps.shape)
+    snow_rgb = paint(snow_ramp, np.clip(level+.8, 0, 6))
+    snowy = (normal[:, 2] > .45) & ~glow
+    haze = (.1 + .12*te/Y)[:, None]
+    # A part standing well in front leaves a soft dark line on what lies behind it.
+    depth = np.full(H*SS*W*SS, np.inf)
+    depth[seen] = te
+    nearer = minimum_filter(depth.reshape(H*SS, W*SS), SS+1).ravel()[seen]
+    rim = np.where(te - nearer > 4, .78, 1)[:, None]
+
+    def image(colors):
+        px = np.zeros((H*SS*W*SS, 4))
+        px[seen, :3] = colors*rim*(1-haze) + HAZE*haze
+        px[seen, 3] = 255
+        return px.reshape(H*SS, W*SS, 4).round().astype(np.uint8)
+
+    winter = rgb.copy()
+    winter[snowy] = snow_rgb[snowy]
+    lamps = np.zeros((H*SS*W*SS, 4))
+    lamps[seen[glow]] = (*LAMP, 255)
+    return image(rgb), image(winter), lamps.reshape(H*SS, W*SS, 4).astype(np.uint8)
 
 
 def cliff(relief, winter=False):
@@ -105,18 +181,23 @@ def build(keys=None):
     for key in keys or MODELS:
         base, winter, lamps = elevation(*MODELS[key]()[:2], key)
         if key == "bisotun":
-            cliff(base).save(OUT/"site-bisotun.png")
-            cliff(base, True).save(OUT/"site-bisotun-snow.png")
+            # The cliff samples the relief at one pixel per cube.
+            h, w = base.shape[0]//SS, base.shape[1]//SS
+            relief = np.asarray(Image.fromarray(base).resize((w, h), Image.Resampling.BOX))
+            cliff(relief).save(OUT/"site-bisotun.png")
+            cliff(relief, True).save(OUT/"site-bisotun-snow.png")
             continue
         if lamps.any():
             lit.append(key)
+        else:
+            (OUT/f"site-{key}-lit.png").unlink(missing_ok=True)
         bbox = Image.fromarray(base).getbbox()
         for suffix, data in [("",base), ("-snow",winter), ("-lit",lamps)]:
             if suffix == "-lit" and not lamps.any():
                 continue
             obj = Image.fromarray(data).crop(bbox)
             ratio = min(188/obj.width, 94/obj.height)
-            obj = obj.resize((round(obj.width*ratio),round(obj.height*ratio)), Image.Resampling.NEAREST)
+            obj = obj.resize((round(obj.width*ratio),round(obj.height*ratio)), Image.Resampling.LANCZOS)
             canvas = Image.new("RGBA", (192,96))
             canvas.paste(obj, ((192-obj.width)//2,96-obj.height))
             canvas.save(OUT/f"site-{key}{suffix}.png")
