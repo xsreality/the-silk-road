@@ -3,6 +3,7 @@ import { hash } from "./encounters.js";
 import { LANDMARKS, PLACES } from "./scene.js";
 import { LIT_SITES } from "./ride-sites.js";
 import { WALK, FRAMES, CAMP } from "./ride-walk.js";
+import { FOLK, LOCALS } from "./ride-folk-art.js";
 import { happeningsOn } from "./festivals.js";
 import { today } from "./calendar.js";
 
@@ -15,6 +16,14 @@ export const CITIES = ["changan", "dunhuang", "khotan", "samarkand", "baghdad", 
 const KIT = { china: "china", gobi: "china", tibet: "tibet", tarim: "tarim", pamir: "tarim", sogdiana: "persia", bactria: "persia",
   persia: "persia", gandhara: "india", india: "india", mesopotamia: "syria", syria: "syria", anatolia: "anatolia", rome: "anatolia" };
 export const lookOf = (stop) => CITIES.includes(stop.id) ? stop.id : KIT[stop.land] ?? "persia";
+export const localOf = (look, roll) => { const l = LOCALS[look] ?? LOCALS.persia; return l[roll % l.length]; };
+// Draws a townsperson standing at x, foot, in frame f of the walk (FRAMES standing still); returns the top of the head.
+export function local(scene, who, x, foot, size, east, f, alpha = 1) {
+  const k = FOLK[who], u = scene.unit*size, frame = f >= FRAMES ? "still" : Math.floor(f) % FRAMES;
+  const top = foot - k.oy*u;
+  scene.tile(`ride/folk-${who}-${frame}${east ? "" : "-l"}`, x - (east ? k.ox : k.w - k.ox)*u, top, k.w*u, k.h*u, alpha);
+  return top + k.top[1]*u;
+}
 const TOWNS = new Set(["city", "town", "port"]);
 // km either side of a town that it reaches into the country; half the length of its walled streets.
 export const REACH = 76;
@@ -193,15 +202,24 @@ function traffic(scene, town) {
   }
 }
 
-// Townsfolk stroll the street in front of the shops, each about its own stretch of it.
+// Townsfolk in front of the shops, each about its own stretch of the street: they walk a few seconds one way, stop,
+// and walk back, or only stand. The far row stands a little up the street and smaller.
+const STRIDE_S = .16 * FRAMES;
 function townsfolk(scene, town) {
-  const { clock, still, unit, span } = scene, { at } = ground(scene, town);
-  for (let k = Math.ceil(-town.wall / 3); k * 3 < town.wall - 1; k++) {
-    const roll = hash(`folk:${town.stop.id}:${k}`), x = at(k*3 + (roll >>> 4) % 10 / 10 + (still ? 0 : Math.sin(clock/9 + roll % 7)*.5));
-    if (roll % 10 < 4 || x < -20 || x > span + 20 || !dry(scene, x)) continue;
-    const east = !!(roll & 1 << 9), n = (roll >>> 10) % 3, h = (33 + roll % 4)*unit, w = h*36/82;
-    const step = still ? "a" : Math.floor(clock*1.4 + k) % 2 ? "b" : "a";
-    scene.tile(`folk-${n}-${step}${east ? "-r" : ""}`, x - w/2, 139 - h, w, h);
+  const { clock, still, unitsPerKm, unit, span } = scene, { at } = ground(scene, town);
+  for (const far of [1, 0]) for (let k = Math.ceil(-town.wall / 3); k * 3 < town.wall - 1; k++) {
+    const roll = hash(`folk:${town.stop.id}:${k}:${far}`);
+    if (roll % 10 < (far ? 6 : 4)) continue;
+    const who = localOf(town.look, roll >>> 10), size = (.66 + (roll >>> 20) % 4 * .02) * (far ? .88 : 1);
+    const speed = FOLK[who].stride * size * unit / STRIDE_S / unitsPerKm;
+    const walk = 3 + (roll >>> 13) % 4, pause = 2 + (roll >>> 16) % 4, t = (clock + (roll >>> 5) % 97) % (2*(walk + pause));
+    const idle = still || (roll >>> 24) % 4 === 0, back = !idle && t >= walk + pause;
+    const moving = !idle && (t < walk || back && t < 2*walk + pause);
+    const gone = idle ? 0 : back ? Math.max(0, 2*walk + pause - t) : Math.min(t, walk);
+    const out = !!(roll & 1 << 9), east = out !== back;
+    const x = at(k*3 + (roll >>> 4) % 10 / 10 + (out ? 1 : -1) * gone * speed - walk * speed / 2);
+    if (x < -20 || x > span + 20 || !dry(scene, x)) continue;
+    local(scene, who, x, far ? 134 : 139, size, east, moving ? (t % STRIDE_S) / STRIDE_S * FRAMES : FRAMES);
   }
 }
 
@@ -274,10 +292,11 @@ function festival(scene, depth) {
       const [w, h] = CAMP[name];
       tile(`ride/${name}`, at(c) - w*.35, 137 - h*.7, w*.7, h*.7);
     }
-    if (has("crowd")) for (let i = 0; i < 5; i++) {
-      const roll = hash(`fete:${f.stop.id}:${i}`), h = (30 + roll % 6)*unit, w = h*36/82;
-      const step = still ? "a" : Math.floor(clock*1.6 + i) % 2 ? "b" : "a";
-      tile(`folk-${roll % 3}-${step}${i % 2 ? "-r" : ""}`, at(-1.6 + i*.75) - w/2, 140 - h - (i % 2)*2, w, h);
+    // The crowd stands about, now and then one turning to look the other way.
+    if (has("crowd")) for (const i of [1, 3, 0, 2, 4]) {
+      const roll = hash(`fete:${f.stop.id}:${i}`), turned = !still && Math.floor(clock/5 + roll % 7) % 3 === 0;
+      local(scene, localOf(lookOf(f.stop), roll >>> 3), at(-1.6 + i*.75), 140 - (i % 2)*3, (.66 + roll % 4 * .02) * (i % 2 ? .92 : 1),
+        !!(i % 2) !== turned, FRAMES);
     }
     if (has("procession") || has("races")) {
       const races = has("races"), loop = races ? 10 : 40, t = still ? .5 : (clock / loop) % 1;

@@ -547,10 +547,9 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       for (const [who] of t.lines) {
         if (!said.has(who) || !/^(stop|inn|herd|bridge):/.test(who)) continue;
         const spot = who.startsWith("bridge:") && crossing ? groundX(crossing.delta) : site ? groundX(site.delta) - 40 : lead + 170*unit;
-        const x = Math.max(lead + 90*unit, Math.min(span - 20, spot)), look = `folk-${hash(who) % 3}`;
-        const h = SPRITES[look].h * 3.2 * unit, w = h * SPRITES[look].w / SPRITES[look].h;
-        tile(`${look}-${Math.floor(clock*1.4) % 2 ? "b" : "a"}`, x-w/2, 139-h, w, h);
-        talk.push({ id: `ride-say-${who}`, text: said.get(who), x, y: 139-h-3 });
+        const x = Math.max(lead + 90*unit, Math.min(span - 20, spot)), town = here.site ?? here.next ?? here.prev;
+        const top = TOWNS.local(scene, TOWNS.localOf(town ? TOWNS.lookOf(town) : "persia", hash(who)), x, 139, .7, false, FRAMES);
+        talk.push({ id: `ride-say-${who}`, text: said.get(who), x, y: top - 3 });
       }
     }
   };

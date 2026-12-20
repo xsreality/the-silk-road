@@ -55,7 +55,9 @@ test("what is drawn follows the stage: farms, then traffic and the skyline, the 
   const gate = ride(km(path, "samarkand", -24));
   assert.ok(has(gate, /town-samarkand-gate\.png/) && has(gate, /town-samarkand-gate-front\.png/));
   const inside = ride(km(path, "samarkand", 0));
-  assert.ok(has(inside, /town-samarkand-street-[ab]\.png/) && has(inside, /town-samarkand-near-[ab]/) && has(inside, /^folk-/));
+  assert.ok(has(inside, /town-samarkand-street-[ab]\.png/) && has(inside, /town-samarkand-near-[ab]/));
+  assert.ok(has(inside, /^ride\/folk-(sogdian|persian-woman|tarim-man)-/), "Samarkand's own townsfolk walk its street");
+  assert.ok(!has(inside, /^ride\/folk-(han|byz|arab)-/));
   assert.ok(!has(inside, /ride\/site-samarkand\.png/) || has(inside, /town-samarkand-skyline/), "the landmark stands in the skyline");
   const gone = ride(km(["samarkand", "bukhara"], "samarkand", 70));
   assert.ok(!has(gone, /town-samarkand-(gate|street)/));

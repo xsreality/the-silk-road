@@ -13,6 +13,7 @@ from scipy.ndimage import binary_dilation, distance_transform_edt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ride_scenery import tree, noise, ramp, hexes, bayer
+from ride_folk import LOCALS
 
 MOD = Path(__file__).resolve().parents[1]
 OUT = MOD / "art" / "ride"
@@ -356,27 +357,27 @@ def palm(h, seed):
     return out
 
 
-FOLK = {}
+PEOPLE = {}
 
 
-def folk(k, frame="a", h=None, flip=False):
-    """One of the map's townsfolk, `h` pixels tall."""
-    key = (k, frame, h, flip)
-    if key not in FOLK:
-        im = Image.open(MOD / "art" / f"folk-{k}-{frame}{'-r' if flip else ''}.png").convert("RGBA")
-        if h:
-            im = im.resize((max(1, round(im.width * h / im.height)), h), Image.LANCZOS)
+def folk(who, frame, h, flip):
+    """One of the townsfolk of tools/ride_folk.py, `h` pixels tall."""
+    key = (who, frame, h, flip)
+    if key not in PEOPLE:
+        im = Image.open(OUT / f"folk-{who}-{frame}{'-l' if flip else ''}.png").convert("RGBA")
+        im = im.resize((max(1, round(im.width * h / im.height)), h), Image.LANCZOS)
         a = np.asarray(im).astype(float)
         a[..., 3] = (a[..., 3] > 110) * 255
-        FOLK[key] = a
-    return FOLK[key]
+        PEOPLE[key] = a
+    return PEOPLE[key]
 
 
-def person(p, x, foot, k=None, h=40, flip=None, haze=0.0):
-    k = p.rng.integers(3) if k is None else k
+def person(p, x, foot, look, who=None, h=40, flip=None, haze=0.0):
+    """Someone of a town of this look, standing or caught mid-stride."""
+    who = who or LOCALS[look][p.rng.integers(len(LOCALS[look]))]
     flip = p.rng.random() < 0.5 if flip is None else flip
-    s = folk(k, "ab"[p.rng.integers(2)], h, flip)
-    p.stamp(s, x, foot, haze=haze)
+    frame = "still" if p.rng.random() < 0.5 else int(p.rng.integers(12))
+    p.stamp(folk(who, frame, h, flip), x, foot, haze=haze)
 
 
 def awning(p, x0, x1, y, h, colours, haze=0.0):
@@ -906,10 +907,10 @@ STREET_W, STREET_H, NEAR_H = 240, 100, 22
 
 def street(name, kit, seed=5, shops=None, extra=None):
     for variant in "ab":
-        street_tile(f"{name}-street-{variant}", f"{name}-near-{variant}", kit, seed + (variant == "b") * 50, shops, extra)
+        street_tile(f"{name}-street-{variant}", f"{name}-near-{variant}", name, kit, seed + (variant == "b") * 50, shops, extra)
 
 
-def street_tile(name, near_name, kit, seed, shops=None, extra=None):
+def street_tile(name, near_name, look, kit, seed, shops=None, extra=None):
     """A stretch of the street along the far side of the road: houses over shops, stalls and awnings, shoppers.
     It tiles: nothing crosses its left or right edge."""
     k = KITS[kit]
@@ -949,7 +950,7 @@ def street_tile(name, near_name, kit, seed, shops=None, extra=None):
             lantern(p, x + w - 8, t + 4, r=6)
         x += w + int(rng.integers(2, 8))
     for _ in range(6):
-        person(p, rng.uniform(20, p.W - 20), B + 1, h=int(rng.integers(68, 78)))
+        person(p, rng.uniform(20, p.W - 20), B + 1, look, h=int(rng.integers(68, 78)))
     if extra:
         extra(p, B)
     p.save(f"town-{name}")
@@ -1225,7 +1226,7 @@ def dunhuang():
 
     def pilgrims(p, B):
         for x in (60, 300):
-            person(p, x, B + 1, k=0, h=74)
+            person(p, x, B + 1, "dunhuang", who="sogdian", h=74)
         mural = p.rect(200, B - 96, 250, B - 66)
         if p.px[mural, 3].mean() > 200:
             p.fill(mural, hexes("3a6a6a")[0])
@@ -1281,7 +1282,7 @@ def khotan():
 
     def jade(p, B):
         for x in (40, 200, 340):
-            person(p, x, B + 1, k=1, h=72)
+            person(p, x, B + 1, "khotan", who="tarim-man", h=72)
     street("khotan", "khotan", 65, shops=["jade"], extra=jade)
     jade_river()
 
