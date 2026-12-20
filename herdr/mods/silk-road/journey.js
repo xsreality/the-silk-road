@@ -285,11 +285,12 @@ export function advance(keeper, list, now) {
   return { trips, events, fog, alerts };
 }
 
-// Writes a chronicle line for a famous traveller's visit, once, whichever copy hears of it first. True if this call wrote it.
+// Writes a chronicle line for a famous traveller setting out, once, whichever copy hears of it first. Departures are told
+// in order, so a slot no later than the last told is old news. True if this call wrote it.
 export function heraldOnce(keeper, slot, now, place, text) {
   open(keeper);
-  if (road.heralded === slot) return false;
-  road.heralded = slot;
+  if (road.famousOut != null && slot <= road.famousOut) return false;
+  road.famousOut = slot;
   road.events.unshift({ at: now, place, text, status: "famous" });
   road.events.length = Math.min(road.events.length, 8);
   close(keeper, true, now);

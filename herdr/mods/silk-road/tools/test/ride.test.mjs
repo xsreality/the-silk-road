@@ -265,13 +265,14 @@ test("each redraw moves the walk one frame and the road one frame of the lead's 
   const draw = (elapsed) => images(rideAlong({ trip: { path: ["tus", "merv"], d: .3 }, season: "summer", agent: { status: "working" }, kind: "camel",
     sky: { hour: 12, dawn: 0, dusk: 0, night: 0 }, width: 1536, height: 360, elapsed }));
   const span = 1536 / (360/180), unit = Math.min(1, span/445);
+  const n = WALK["camel-lead"].frames ?? FRAMES;
   let was = null;
-  for (let k = 0; k < FRAMES*2; k++) {
+  for (let k = 0; k < n*2; k++) {
     const tree = draw(k * FRAME + 50);
     const lead = tree.find((el) => /walk-camel-(lead|rider-v\d)-\d/.test(el.src)).src;
-    assert.ok(lead.endsWith(`-${k % FRAMES}.png`), lead);
+    assert.ok(lead.endsWith(`-${k % n}.png`), lead);
     const road = Math.min(...tree.filter((el) => el.src.includes("/road-")).map((el) => el.style.left));
-    if (was != null) assert.ok(Math.abs(((was - road) / (360/180)) - WALK["camel-lead"].stride/FRAMES*unit) <= 1, `${was} → ${road}`);
+    if (was != null) assert.ok(Math.abs(((was - road) / (360/180)) - WALK["camel-lead"].stride/n*unit) <= 1, `${was} → ${road}`);
     was = road;
   }
 });

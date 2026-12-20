@@ -67,6 +67,16 @@ export function journey(a, b) {
   return journeys.get(key);
 }
 
+// How far along a path each of its places lies, in km: a quick measure that lays out no route.
+export function kmAlong(path) {
+  const out = [0];
+  for (let i = 1; i < path.length; i++) {
+    const { edge } = link(path[i - 1], path[i]);
+    out.push(out[i - 1] + (edge < 0 ? 0 : EDGES[edge].km));
+  }
+  return out;
+}
+
 // The road between two neighbouring places, and whether it is walked backwards.
 function link(a, b) {
   const l = (LINKS.get(a) ?? []).find((x) => x.to === b);

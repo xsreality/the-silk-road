@@ -3,10 +3,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stage, walk, observe } from "./scene.mjs";
 import { partyOf, tierOf, roleOf, SHIFT } from "../../party.js";
-import { rideAlong, lands, drying, FRAME } from "../../ride.js";
+import { rideAlong, lands, drying, FRAME, CAMP_FRAME } from "../../ride.js";
 import { routeFor } from "../../journey.js";
 import { EDGES } from "../../scene.js";
-import { PACE } from "../../motion.js";
 import { empty } from "../../ledger.js";
 import { found, step as advance } from "../../expedition.js";
 
@@ -84,7 +83,7 @@ test("Ride Along keeps the pace of the party, not of the member followed", async
   assert.equal(view.paceNow("work", clock.t), FRAME, "t2 waits, but its party rides on");
   view.book.ledger.settings.style = "classic";
   view.render();
-  assert.equal(view.paceNow("work", clock.t), PACE.work, "alone, a waiting caravan stands");
+  assert.equal(view.paceNow("work", clock.t), CAMP_FRAME, "alone, a waiting caravan camps, and its camp moves more slowly");
   view.book.ledger.settings.style = "expedition";
   view.cinema = false;
 });

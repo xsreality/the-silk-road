@@ -1,9 +1,8 @@
-// Travellers of history who ride the road now and then, each along the stretch they really travelled.
+// Travellers of history on the road, each along the stretch they really travelled. Their journeys run on the wall
+// clock alone, the same in every pane and after every reload, whatever the caravans do: a new one sets out every hour
+// or two and rides for two to six hours, so two to four are usually on the road at once, stopping where they would have.
 import { heraldOnce } from "./journey.js";
-import { PLACES } from "./scene.js";
-import { routeOf, stopAt, journey } from "./routes.js";
-
-const ID = Object.fromEntries(PLACES.map((p) => [p.name, p.id]));
+import { routeOf, journey, kmAlong, PLACE, hash } from "./routes.js";
 
 // The places each traveller's real journey passed, in order. The roads between them fill in the rest; a journey that
 // went on beyond the map leaves by its edge.
@@ -48,9 +47,7 @@ function pathOf(via) {
   return out;
 }
 
-const MIN = 60000;
-// One traveller sets out at the start of every slot and is on the road for the first part of it.
-const SLOT = 40 * MIN, RIDE = 26 * MIN;
+const MIN = 60000, HOUR = 60 * MIN;
 
 export const FAMOUS = [
   { key: "zhangqian", name: "Zhang Qian", years: "died about 113 BCE", role: "Envoy of the Han emperor Wu", kind: "hero-horse",
@@ -174,32 +171,276 @@ export const FAMOUS = [
     ] },
 ];
 
-// Each run through the list is in a new order, so the same faces do not always follow each other.
-function order(cycle) {
-  const out = FAMOUS.map((_, i) => i);
-  let seed = (cycle * 2654435761 + 12345) >>> 0;
+
+const BY = Object.fromEntries(FAMOUS.map((f) => [f.key, f]));
+const MONASTERIES = ["kucha", "turpan", "dunhuang", "khotan", "bamiyan", "balkh", "termez", "taxila", "peshawar", "nalanda", "bodhgaya",
+  "kushinagar", "lumbini", "vaishali", "rajgir", "varanasi", "mathura", "kannauj", "lhasa", "kathmandu", "changan", "karashahr", "kabul",
+  "kunduz", "kashgar", "yarkand", "suyab", "wuwei"];
+const MARKETS = ["kashgar", "samarkand", "bukhara", "kerman", "hormuz", "tabriz", "isfahan", "yazd", "balkh", "khotan", "dunhuang",
+  "lanzhou", "changan", "luoyang", "ayas", "acre", "erzurum", "jiuquan", "zhangye"];
+const CHURCHES = ["baghdad", "maragheh", "tabriz", "merv", "samarkand", "constantinople", "trebizond", "erzurum", "kashgar", "tus"];
+
+// How each travels: km of road in an hour of the wall clock, the places they stop at for long (and for how many minutes),
+// short stops elsewhere, how many stops a leg, and the hours a leg aims for. Then what the road says of them: riding,
+// stopping (by place), and making ready to set out.
+const WAYS = {
+  zhangqian: { speed: 1000, linger: ["osh", "khujand", "balkh", "samarkand", "kashgar"], stops: 3,
+    ride: ["rides with his staff of office held high", "rides with his old guide Ganfu, watching the hills for Xiongnu"],
+    stop: ["is asking about the blood-sweating horses", "is writing down everything the market sells"],
+    ready: ["is making ready, staff in hand", "is counting his men again"] },
+  ganying: { speed: 1100, linger: ["ctesiphon", "basra", "merv", "hamadan"], stops: 2,
+    ride: ["rides west as fast as the post horses allow", "asks every traveller the way to Da Qin"],
+    stop: ["is asking sailors about the Western Sea", "is writing down what they say of Rome"],
+    ready: ["is waiting for fresh horses", "has his orders from General Ban Chao"] },
+  faxian: { speed: 650, linger: MONASTERIES, stops: 3, long: [14, 20],
+    ride: ["walks slowly, leaning on his staff", "walks on, though he is past sixty"],
+    stop: ["is copying a sutra by lamplight", "is resting at the monastery"],
+    ready: ["is tying up his bundle of books", "has said his prayers and will soon walk on"] },
+  kumarajiva: { speed: 600, linger: ["wuwei", "dunhuang", "turpan", "kucha"], stops: 2, long: [16, 20],
+    ride: ["walks under guard with General Lü Guang's men", "walks east, practising his Chinese aloud"],
+    stop: ["is teaching the monks there", "is translating, and will not be hurried"],
+    ready: ["is gathering his books", "is under the general's orders to move on"] },
+  xuanzang: { speed: 750, linger: MONASTERIES, stops: 3, long: [15, 20],
+    ride: ["walks with his tall pack of books, his old red horse beside him", "walks on with his lamp lit over his pack"],
+    stop: ["is debating with the monks at the monastery", "is reading in the monastery library"],
+    ready: ["is loading books onto his horse", "has a letter of introduction for the next king"] },
+  silkmonks: { speed: 750, linger: ["constantinople", "samarkand", "trebizond"], stops: 2,
+    ride: ["walk fast, leaning on their canes and saying little", "keep to the shade, minding their canes"],
+    stop: ["keep their canes close and their mouths shut", "are cooling something in the cellar of the inn"],
+    ready: ["are wrapping their canes in wet cloth", "say they are only pilgrims, going home"] },
+  silkprincess: { speed: 800, linger: ["khotan", "dunhuang", "yangguan"], stops: 2, long: [12, 18],
+    ride: ["rides in a tall headdress that no guard dares to touch", "rides west to be married, her caravan heavy with gifts"],
+    stop: ["is greeted with music by the whole town", "has not taken off her headdress all day"],
+    ready: ["is having her headdress pinned", "is saying farewell at the gate"] },
+  miwnay: { speed: 800, linger: ["samarkand", "dunhuang", "turpan"], stops: 2,
+    ride: ["rides home to Samarkand at last, her daughter Shayn beside her", "rides west, and this time nobody refuses her"],
+    stop: ["is asking for news of her mother", "is buying Shayn a sweet"],
+    ready: ["has finally found a caravan to take her home", "is packing her letters"] },
+  duhuan: { speed: 850, linger: ["samarkand", "baghdad", "merv", "basra"], stops: 2,
+    ride: ["rides under guard, a prisoner of the caliph's army", "rides west, writing down everything he sees"],
+    stop: ["is watching the papermakers at work", "has met Chinese weavers here and is writing their names"],
+    ready: ["is waiting on his captors' orders", "is mending his boots"] },
+  marcopolo: { speed: 950, linger: MARKETS, stops: 4, long: [15, 20],
+    ride: ["rides with his father and uncle, asking about everything", "rides east, the Khan's oil flask wrapped in his cloak"],
+    stop: ["is haggling in the bazaar and asking the price of everything", "is listening to a story in the market, and writing it down"],
+    ready: ["is checking the pope's letters once more", "is buying supplies for the desert crossing"] },
+  barsauma: { speed: 800, linger: CHURCHES, stops: 3, long: [12, 18],
+    ride: ["walks with his student Markos, telling the beads", "walks west on a pilgrimage he will never finish"],
+    stop: ["is praying with the Christians of the town", "is being welcomed by the bishop"],
+    ready: ["is blessing those who stay behind", "has letters for the Patriarch"] },
+  ibnbattuta: { speed: 1000, linger: ["bukhara", "samarkand", "balkh", "herat", "delhi", "multan"], stops: 3,
+    ride: ["rides in so many furs he had to be lifted into the saddle", "rides on, as a bird leaves its nest"],
+    stop: ["is guest of the judge and talking law", "is the guest of honour at a feast"],
+    ready: ["is taking leave of his hosts, loaded with gifts", "is asking the way to India"] },
+  alexander: { speed: 1300, linger: ["samarkand", "balkh", "kandahar", "herat", "persepolis", "babylon", "taxila", "khujand", "alexandria"], stops: 3,
+    ride: ["rides Bucephalus at the head of his army", "rides east faster than any messenger"],
+    stop: ["is founding another city and naming it after himself", "is holding a feast for his officers"],
+    ready: ["is reading Homer before the march", "has the army ready to move at dawn"] },
+  stein: { speed: 700, linger: ["niya", "miran", "dunhuang", "khotan", "yangguan"], stops: 3, long: [15, 20],
+    ride: ["rides his pony with Dash the terrier trotting alongside", "rides on with his theodolite and his notebooks"],
+    stop: ["is digging in the ruins with his men", "is photographing the ruins"],
+    ready: ["is packing his crates of finds", "is writing letters to the British Museum"] },
+  wangxuance: { speed: 800, linger: ["lhasa", "kathmandu", "kyirong", "bodhgaya", "pataliputra"], stops: 3,
+    ride: ["rides with the Tang banner and a small escort", "rides south toward the snows"],
+    stop: ["is carving a record of his passing into the cliff", "is meeting the king's ministers"],
+    ready: ["is checking the emperor's gifts for the kings of India", "has the escort saddled"] },
+  wencheng: { speed: 600, linger: ["xining", "riyue", "gyaring", "lhasa"], stops: 3, long: [15, 20],
+    ride: ["rides on a white horse with her whole entourage behind her", "travels slowly, with the statue of the Buddha under its canopy"],
+    stop: ["is being welcomed with songs and butter tea", "is resting her entourage by the lakes"],
+    ready: ["is taking leave of her family", "is overseeing the loading of the statue"] },
+  yijing: { speed: 350, linger: ["nalanda", "tamralipti"], stops: 2, long: [15, 20],
+    ride: ["walks inland from the sea, his bundle of texts on his back", "walks with his alms bowl, still unsteady after the voyage"],
+    stop: ["is studying with the masters of Nalanda", "is noting down the rules of the monastery kitchen"],
+    ready: ["has landed at Tamralipti and is asking the way to Nalanda", "is drying his books after the voyage"] },
+};
+
+// Who tells the news in each land.
+const TELLERS = { china: "A silk broker", gobi: "A camel driver", tibet: "A yak herder", tarim: "A melon seller", pamir: "A shepherd",
+  gandhara: "A stupa keeper", india: "A pilgrim", bactria: "A horse trader", sogdiana: "A Sogdian merchant", persia: "A caravanserai keeper",
+  mesopotamia: "A boatman", syria: "A spice seller", anatolia: "A muleteer", rome: "A Greek sailor" };
+const tellerAt = (id) => TELLERS[PLACE[id]?.land] ?? "A merchant";
+// A place's name; a leaf at the map's edge is the road that leaves by it, or comes in by it.
+const nameOf = (id, from = false) => PLACE[id]?.kind === "edge" ? PLACE[id].name.replace(/^to /, from ? "the road from " : "the road to ") : PLACE[id]?.name ?? id;
+
+// A list of places joined up by the roads between each one and the next, with where each of them falls in it.
+function joinedAt(via) {
+  const path = [via[0]], at = [0];
+  for (let i = 1; i < via.length; i++) {
+    path.push(...journey(via[i - 1], via[i]).slice(1));
+    at.push(path.length - 1);
+  }
+  return { path, at };
+}
+
+// A traveller's journey in legs of two to six hours, each from one of their real stops to another. Each time they
+// set out they ride the next leg; after the last, the first again.
+const LEGS = new Map();
+function legsOf(key) {
+  if (LEGS.has(key)) return LEGS.get(key);
+  const way = WAYS[key], via = VIA[key], { path, at } = joinedAt(via), along = kmAlong(path), total = along.at(-1);
+  const km = (i) => along[at[i]];
+  const count = Math.max(1, Math.round(total / way.speed / 3.5));
+  const cuts = [0];
+  for (let n = 1; n < count; n++) {
+    const want = (total * n) / count;
+    let best = null;
+    for (let i = cuts.at(-1) + 1; i < via.length - 1; i++) if (best == null || Math.abs(km(i) - want) < Math.abs(km(best) - want)) best = i;
+    if (best != null && best > cuts.at(-1)) cuts.push(best);
+  }
+  cuts.push(via.length - 1);
+  const legs = cuts.slice(1).map((b, n) => {
+    const legPath = path.slice(at[cuts[n]], at[b] + 1), k0 = along[at[cuts[n]]];
+    return { via: via.slice(cuts[n], b + 1), path: legPath, km: along.slice(at[cuts[n]], at[b] + 1).map((k) => k - k0) };
+  });
+  LEGS.set(key, legs);
+  return legs;
+}
+
+// Departures: one every 90 minutes of the wall clock, each up to half an hour late, so 60 to 120 minutes apart. Each
+// run through the travellers is shuffled; those who may still be out when a run ends never open the next one.
+const SLOT = 90 * MIN, LATE = 30 * MIN, FIRST = 4;
+const KEYS = FAMOUS.map((f) => f.key).sort((a, b) => hash(`famous:${a}`) - hash(`famous:${b}`));
+const OPEN = KEYS.slice(0, FIRST), CLOSE = KEYS.slice(FIRST, 2 * FIRST), MIDDLE = KEYS.slice(2 * FIRST);
+function shuffled(list, seed) {
+  const out = [...list];
+  let h = hash(seed);
   for (let i = out.length - 1; i > 0; i--) {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    const j = seed % (i + 1);
+    h = Math.imul(h, 1664525) + 1013904223 >>> 0;
+    const j = h % (i + 1);
     [out[i], out[j]] = [out[j], out[i]];
   }
   return out;
 }
-
-// The traveller on the road at this moment, if any: who, how far through the ride, and where.
-export function visitAt(now) {
-  const slot = Math.floor(now / SLOT), t = (now - slot * SLOT) / RIDE;
-  if (t >= 1) return null;
-  const cycle = Math.floor(slot / FAMOUS.length), who = FAMOUS[order(cycle)[slot % FAMOUS.length]];
-  // Each rides the roads between the places their journey really joined, in order.
-  const route = routeOf(pathOf(VIA[who.key] ?? [ID[who.from], ID[who.to]]));
-  return { slot, who, t, d: t, route, near: stopAt(route, t).near, back: false, left: (1 - t) * RIDE };
+const runs = new Map();
+function whoSetsOut(slot) {
+  const run = Math.floor(slot / KEYS.length);
+  if (!runs.has(run)) {
+    if (runs.size > 8) runs.clear();
+    runs.set(run, [...shuffled(OPEN, `open:${run}`), ...shuffled(MIDDLE, `middle:${run}`), ...shuffled(CLOSE, `close:${run}`)]);
+  }
+  return { key: runs.get(run)[slot - run * KEYS.length], times: run };
 }
 
-export const nextVisitIn = (now) => (Math.floor(now / SLOT) + 1) * SLOT - now;
+// The journey that sets out in a slot: who, which leg, when it leaves and arrives, and its stops on the way.
+const plans = new Map();
+function planOf(slot) {
+  if (plans.has(slot)) return plans.get(slot);
+  const { key, times } = whoSetsOut(slot), way = WAYS[key], legs = legsOf(key), n = times % legs.length, leg = legs[n];
+  const length = Math.max(1, leg.km.at(-1)), start = slot * SLOT + (hash(`late:${slot}`) % LATE);
+  // Stops: the places of the leg they linger at, then their other real stops, as many as they make on a leg.
+  const inner = leg.path.slice(1, -1).map((id, i) => ({ id, km: leg.km[i + 1] })).filter((s) => PLACE[s.id]?.kind !== "edge");
+  const long = new Set(way.linger), real = new Set(leg.via.slice(1, -1));
+  const pick = inner.filter((s) => long.has(s.id)).concat(inner.filter((s) => !long.has(s.id) && real.has(s.id)))
+    .filter((s, i, all) => all.findIndex((x) => x.id === s.id) === i).slice(0, way.stops).sort((a, b) => a.km - b.km);
+  const [lo, hi] = way.long ?? [10, 18];
+  const stops = pick.map((s) => {
+    const h = hash(`stop:${slot}:${s.id}`), longer = long.has(s.id);
+    return { ...s, long: longer, ms: (longer ? lo + (h % (hi - lo + 1)) : 5 + (h % 6)) * MIN };
+  });
+  const still = stops.reduce((t, s) => t + s.ms, 0);
+  const ride = Math.max(2 * HOUR - still, Math.min(6 * HOUR - still, (length / way.speed) * HOUR));
+  const speed = length / ride;
+  // Laid out in time: rides between the stops, each stop a pause.
+  const parts = [];
+  let t = start, k = 0;
+  for (const s of stops) {
+    parts.push({ t0: t, t1: t + (s.km - k) / speed, k0: k, k1: s.km });
+    t += (s.km - k) / speed;
+    parts.push({ t0: t, t1: t + s.ms, k0: s.km, k1: s.km, stop: s });
+    t += s.ms;
+    k = s.km;
+  }
+  parts.push({ t0: t, t1: t + (length - k) / speed, k0: k, k1: length });
+  // The route, laid out only when someone is on it: laying out a long one takes time a first frame cannot spare.
+  let route = null;
+  const plan = { slot, who: BY[key], leg: n, legs: legs.length, path: leg.path, places: leg.path.map((id, i) => ({ id, km: leg.km[i] })),
+    km: length, start, end: parts.at(-1).t1, parts, from: nameOf(leg.via[0], true), to: nameOf(leg.via.at(-1)),
+    get route() { return route ??= routeOf(leg.path); } };
+  if (plans.size > 64) plans.clear();
+  plans.set(slot, plan);
+  return plan;
+}
 
-// The current visit, the first time any copy of the mod hears of it; null after that.
+// Where a journey is at a moment: how far along (d), how far through its time (t), and the stop it is making.
+function placeIn(plan, now) {
+  const part = plan.parts.find((p) => now < p.t1) ?? plan.parts.at(-1);
+  const k = part.stop ? part.k0 : part.k0 + (part.k1 - part.k0) * Math.max(0, Math.min(1, (now - part.t0) / Math.max(1, part.t1 - part.t0)));
+  const d = k / plan.km, t = (now - plan.start) / (plan.end - plan.start);
+  const stop = part.stop ? { id: part.stop.id, name: nameOf(part.stop.id), until: part.t1, long: part.stop.long } : null;
+  // When the line of the journey passes a point d of its route: the moment it gets there, or leaves it after a stop.
+  const timeAt = (dd) => {
+    const kk = dd * plan.km;
+    for (const p of plan.parts) if (!p.stop && kk >= p.k0 - 1e-6 && kk <= p.k1 + 1e-6) return p.t0 + (kk - p.k0) / Math.max(1e-9, (p.k1 - p.k0) / Math.max(1, p.t1 - p.t0));
+    return plan.end;
+  };
+  const near = plan.places.reduce((a, b) => (Math.abs(b.km - k) < Math.abs(a.km - k) ? b : a));
+  const v = { slot: plan.slot, who: plan.who, leg: plan.leg, legs: plan.legs, path: plan.path, places: plan.places, km: plan.km,
+    start: plan.start, end: plan.end, parts: plan.parts, from: plan.from, to: plan.to, t, d, near: nameOf(near.id), at: near.id, stop,
+    left: plan.end - now, back: false, timeAt };
+  return Object.defineProperty(v, "route", { get: () => plan.route, enumerable: false });
+}
+
+// Everyone on the road at this moment, the first to set out first.
+export function visitsAt(now) {
+  const last = Math.floor(now / SLOT), out = [];
+  for (let slot = last - 6; slot <= last; slot++) {
+    const plan = planOf(slot);
+    if (plan.start <= now && now < plan.end) out.push(placeIn(plan, now));
+  }
+  return out;
+}
+
+// One traveller on the road now, by key; or, with no key, the one who set out last.
+export function visitAt(now, key = null) {
+  const all = visitsAt(now);
+  return key ? all.find((v) => v.who.key === key) ?? null : all.at(-1) ?? null;
+}
+
+// The next to set out after now, and when.
+export function nextOut(now, n = 2) {
+  const out = [];
+  for (let slot = Math.floor(now / SLOT); out.length < n; slot++) {
+    const plan = planOf(slot);
+    if (plan.start > now) out.push(plan);
+  }
+  return out;
+}
+
+const fill = (text, v) => text.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
+
+// What the road says of the travellers of history now: who is where and doing what, who is about to set out, and who
+// is heading for the places a caravan of yours will soon reach (`ahead`, place ids). One line, changing every half minute.
+export function rumourAt(now, { ahead = [] } = {}) {
+  const lines = [], soon = [];
+  const near = new Set(ahead);
+  for (const v of visitsAt(now)) {
+    const way = WAYS[v.who.key], h = hash(`${v.slot}:${Math.floor(now / (10 * MIN))}`);
+    if (v.stop) lines.push({ key: v.who.key, text: `${tellerAt(v.stop.id)} at ${v.stop.name} says ${v.who.name} ${way.stop[h % way.stop.length]}.` });
+    else {
+      lines.push({ key: v.who.key, text: `${tellerAt(v.at)} near ${v.near} says ${v.who.name} ${way.ride[h % way.ride.length]}, bound for ${v.to}.` });
+    }
+    const coming = v.places.filter((s) => s.km > v.d * v.km && near.has(s.id));
+    if (coming.length) soon.push({ key: v.who.key, text: `${tellerAt(coming[0].id)} says ${v.who.name} is coming your way, toward ${nameOf(coming[0].id)}. Keep an eye on the road.` });
+  }
+  for (const p of nextOut(now)) {
+    if (p.start - now > 3 * HOUR) continue;
+    const way = WAYS[p.who.key], from = p.path[0];
+    lines.push({ key: p.who.key, text: `${tellerAt(from)} at ${p.from} says ${p.who.name} ${way.ready[hash(`ready:${p.slot}`) % way.ready.length]}, before setting out for ${p.to}.` });
+  }
+  const turn = Math.floor(now / 30000);
+  if (soon.length && turn % 2 === 0) return soon[(turn / 2) % soon.length];
+  return lines.length ? lines[hash(`rumour:${turn}`) % lines.length] : null;
+}
+
+// The travellers who set out since any copy of the mod last told of one, each told once in the chronicle.
 export function herald(keeper, now) {
-  const v = visitAt(now);
-  return v && heraldOnce(keeper, v.slot, now, v.who.from, `${v.who.name} rides out, bound for ${v.who.to}`) ? v : null;
+  return visitsAt(now).filter((v) => heraldOnce(keeper, v.slot, now, nameOf(v.path[0], true),
+    `${v.who.name} sets out from ${v.from}, bound for ${v.to}`));
+}
+
+// Where to look for a traveller not yet met, for the Book of Roads.
+export function hintOf(key) {
+  const via = VIA[key], way = WAYS[key], first = nameOf(via[0], true), last = nameOf(via.at(-1));
+  const haunts = way.linger.filter((id) => via.includes(id)).slice(0, 2).map((id) => nameOf(id));
+  return `Travels from ${first} to ${last}${haunts.length ? `, and lingers at ${haunts.join(" and ")}` : ""}.`;
 }

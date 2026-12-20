@@ -2,10 +2,11 @@
 // road as it is now: the first copy to ask in a moment moves it and delivers its news, the others are given the same
 // answer. So which copy draws first changes nothing.
 import { agents, spaces, notify, window, terminalRows } from "herdr";
-import { advance, amend, duration, mapIsOpen, chart, chronicleOnce, flush } from "./journey.js";
+import { advance, amend, duration, mapIsOpen, chart, chronicleOnce, flush, stopAt } from "./journey.js";
 import { meetings } from "./encounters.js";
 import { listen, option } from "./sounds.js";
-import { herald } from "./famous.js";
+import { herald, visitsAt, FAMOUS } from "./famous.js";
+import { accompany } from "./companions.js";
 import { heraldFeasts } from "./festivals.js";
 import { placeName } from "./fete.js";
 import { PLACE } from "./routes.js";
@@ -66,13 +67,32 @@ function tell(keeper, ev, space) {
   else if (ev.kind === "fork") chronicleOnce(keeper, ev.id, ev.at, where, `${who} leaves ${where} ${ev.defaulted ? "by the usual road" : "by the road you chose"}`, "working");
 }
 
+// What the chronicle says when a traveller of history falls in with an expedition, gives it something, or parts from
+// it. A keepsake also goes to each of the party's caravans, so it joins the collection their cards keep.
+function company_(keeper, n, space, e, members, now) {
+  const who = FAMOUS.find((f) => f.key === n.key)?.name ?? n.key, us = space?.name ?? "the expedition", where = nameOfPlace(n.place);
+  const id = `${e.id}:${n.key}:${e.companion?.slot ?? e.parted?.slot}:${n.kind}`;
+  if (n.kind === "joined") chronicleOnce(keeper, id, now, where, n.again ? `${who} meets ${us} again near ${where}` : `${who} falls in with ${us} near ${where}`, "famous");
+  else if (n.kind === "parted") chronicleOnce(keeper, id, now, where, `${who} parts from ${us} at ${where}${n.km >= 20 ? `, after ${n.km} km together` : ""}`, "famous");
+  else if (n.kind === "gift") {
+    chronicleOnce(keeper, id, now, where, `${who} gives ${us} ${n.item}`, "famous");
+    amend(keeper, now, (road) => {
+      for (const a of members) {
+        const t = road.trips[a.address];
+        if (t && !(t.keepsakes ??= {})[n.key]) t.keepsakes[n.key] = { at: now, place: where };
+      }
+      return true;
+    });
+  }
+}
+
 // Each space's expedition moved to now. Returns the agents' trips as drawn, and who rides together.
 function expeditions(keeper, list, trips, now) {
   const l = book.ledger;
   if (!l || book.readOnly || l.settings.style !== "expedition") return { view: trips, company: null };
   const bySpace = new Map(), known = new Map(spaces().map((sp) => [sp.id, sp]));
   for (const a of list) bySpace.set(a.space, [...(bySpace.get(a.space) ?? []), a]);
-  const events = [], stretches = [];
+  const events = [], stretches = [], visits = visitsAt(now);
   let changed = false, halted = false;
   for (const [id, members] of bySpace) {
     const s = spaceFor(l, known.get(id) ?? { id, name: members[0].space_name }, members, now);
@@ -82,6 +102,9 @@ function expeditions(keeper, list, trips, now) {
     events.push(...ev);
     if (e.km !== before) changed = true;
     if (e.halt !== halt) halted = true;
+    const trip = tripOf(e), news = accompany(l, e, trip, visits, now, stopAt(trip).place?.id ?? e.path[0]);
+    for (const n of news) company_(keeper, n, s, e, members, now);
+    if (news.length) halted = true;
   }
   // An expedition whose agents have all gone halts where its work stopped.
   for (const e of Object.values(l.expeditions)) {
@@ -130,7 +153,7 @@ export function step(keeper, now = Date.now()) {
   } : {});
   listen(events, now);
   deliver(alerts, list, now);
-  const visit = herald(keeper, now);
+  const visit = herald(keeper, now).at(-1);
   heraldFeasts(keeper, now, placeName);
   if (visit && !mapIsOpen(now) && window()?.visible) {
     notify({ title: `${visit.who.name} is on the Silk Road`, timeout: 15000, body: `Click to hear the tale · ${visit.who.role}`,

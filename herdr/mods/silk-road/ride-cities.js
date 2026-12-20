@@ -8,7 +8,8 @@ import { today } from "./calendar.js";
 
 const clamp = (x) => Math.min(1, Math.max(0, x));
 // Seconds per stride, as in ride.js.
-const CYCLE = .16 * FRAMES;
+// Seconds a walker takes for a stride: a frame each 0.16 s, as Ride Along redraws.
+const cycleOf = (look) => .16 * (WALK[look].frames ?? FRAMES);
 // Six cities have their own pictures; every other town builds in the manner of its region.
 export const CITIES = ["changan", "dunhuang", "khotan", "samarkand", "baghdad", "constantinople"];
 const KIT = { china: "china", gobi: "china", tibet: "tibet", tarim: "tarim", pamir: "tarim", sogdiana: "persia", bactria: "persia",
@@ -164,7 +165,9 @@ function walker(scene, look, x, foot, size, east, f, alpha = 1) {
   const k = WALK[look], u = scene.unit*size;
   const left = x - (east ? k.ox : k.w - k.ox)*u, top = foot - k.oy*u;
   if (!dry(scene, left, left + k.w*u)) return null;
-  scene.tile(`ride/walk-${look}-${f === FRAMES ? "still" : f}${east ? "" : "-l"}`, left, top, k.w*u, k.h*u, alpha);
+  // f is how far through a stride, in twelfths; a walker drawn with more frames shows the one between.
+  const n = k.frames ?? FRAMES, frame = f === FRAMES ? "still" : Math.floor(f * n / FRAMES) % n;
+  scene.tile(`ride/walk-${look}-${frame}${east ? "" : "-l"}`, left, top, k.w*u, k.h*u, alpha);
   return (name) => [left + (east ? k[name][0] : k.w - k[name][0])*u, top + k[name][1]*u];
 }
 function traffic(scene, town) {
@@ -178,10 +181,10 @@ function traffic(scene, town) {
     if (town.look === "dunhuang" && (roll >>> 3) % 3 === 0) [look, load] = ["monk", null];
     const east = !!((roll >>> 11) & 1), far = (roll >>> 12) & 1, scale = size * (far ? .82 : 1), foot = far ? 129 : 137;
     const phase = (roll >>> 14) % LOOP, t = (clock + phase) % LOOP;
-    const speed = WALK[look].stride * scale * scene.unit / CYCLE / unitsPerKm;
+    const speed = WALK[look].stride * scale * scene.unit / cycleOf(look) / unitsPerKm;
     const x = at(c0 + (east ? 1 : -1) * speed * (t - LOOP/2));
     if (x < -120 || x > span + 120) continue;
-    const f = still ? FRAMES : Math.floor((clock + phase) / CYCLE * FRAMES) % FRAMES;
+    const f = still ? FRAMES : ((clock + phase) / cycleOf(look) * FRAMES) % FRAMES;
     const alpha = clamp(Math.min(t, LOOP - t) / 2.5), point = walker(scene, look, x, foot, scale, east, f, alpha);
     if (point && load) {
       const [w, h, anchor, dx, dy] = LOADS[load], [px, py] = point(anchor), u = scene.unit*scale;
@@ -278,9 +281,9 @@ function festival(scene, depth) {
     }
     if (has("procession") || has("races")) {
       const races = has("races"), loop = races ? 10 : 40, t = still ? .5 : (clock / loop) % 1;
-      const lead = -5 + 10*t, alpha = clamp(Math.min(t, 1 - t)*8), f2 = still ? FRAMES : Math.floor(clock / CYCLE * FRAMES * (races ? 2 : 1)) % FRAMES;
+      const lead = -5 + 10*t, alpha = clamp(Math.min(t, 1 - t)*8), f2 = (look) => still ? FRAMES : (clock / cycleOf(look) * FRAMES * (races ? 2 : 1)) % FRAMES;
       const who = races ? ["horse-rider", "horse-rider"] : ["horse-rider", "guide", "guide", "monk"];
-      who.forEach((look, i) => walker(scene, look, at(lead - i*1.1), 138 + (i % 2)*2, look === "horse-rider" ? .62 : .66, true, f2, alpha));
+      who.forEach((look, i) => walker(scene, look, at(lead - i*1.1), 138 + (i % 2)*2, look === "horse-rider" ? .62 : .66, true, f2(look), alpha));
     }
   }
   if (depth === "front" && decor) tile(`ride/town-fete-${decor}`, at(0) - 80, 6, 160, 44);

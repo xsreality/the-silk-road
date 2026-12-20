@@ -33,9 +33,12 @@
     "614966 pass Passed Baghdad",
     "726641 pass Passed Bisotun",
     "874139 pass Passed Rayy",
+    "885000 famous Met Du Huan near Rayy, who gave a sheet of paper from Samarkand",
     "1282946 pass Passed Merv",
     "1390060 pass Passed Bukhara",
+    "1470000 famous Met Rabban Bar Sauma near Samarkand, who gave a small cross of the Church of the East",
     "1477908 pass Passed Samarkand",
+    "1560000 famous Met Zhang Qian near Khujand, who gave a pouch of grape seeds from Ferghana",
     "1718197 pass Crossed the Irkeshtam at 2,990 m",
     "1785949 pass Passed Kashgar",
     "2010959 pass Passed Kucha",
@@ -53,7 +56,6 @@
     "4056750 pass Passed Tingri",
     "4122206 pass Passed Kathmandu",
     "4200000 done Took a room at the caravanserai in Vaishali, the work done",
-    "8625000 famous Met Yijing near Vaishali, who gave a palm-leaf page of Sanskrit grammar",
     "9000000 working Left the caravanserai in Vaishali and rode on",
     "9016943 pass Passed Pataliputra",
     "9097072 pass Passed Varanasi",
@@ -92,6 +94,7 @@
     "614966 pass Passed Baghdad",
     "726641 pass Passed Bisotun",
     "874139 pass Passed Rayy",
+    "885000 famous Met Du Huan near Rayy, who gave a sheet of paper from Samarkand",
     "1200000 blocked Halted near Tus with a broken wheel, waiting for your word",
     "1800000 blocked Vultures began to circle overhead",
     "3000000 blocked A sandstorm closed in",
@@ -132,6 +135,7 @@
     "9013393 pass Passed Baghdad",
     "9125069 pass Passed Bisotun",
     "9272566 pass Passed Rayy",
+    "9495000 famous Met Rabban Bar Sauma near Nishapur, who gave a small cross of the Church of the East",
     "9681373 pass Passed Merv",
     "9788488 pass Passed Bukhara",
     "9876335 pass Passed Samarkand",
@@ -140,7 +144,8 @@
     "10409386 pass Passed Kucha",
     "10623838 pass Passed Loulan",
     "10765402 pass Passed Dunhuang",
-    "10800000 done Made camp near Dunhuang, the work done"
+    "10800000 done Made camp near Dunhuang, the work done",
+    "11040000 famous Met The Silk Princess near Dunhuang, who gave a silkworm cocoon"
    ]
   },
   "t3": {
@@ -161,6 +166,7 @@
     "617738 pass Passed Trebizond",
     "876656 pass Passed Tabriz",
     "973467 pass Passed Sultaniyeh",
+    "1065000 famous Met Du Huan near Rayy, who gave a sheet of paper from Samarkand",
     "1065015 pass Passed Rayy",
     "1473822 pass Passed Merv",
     "1675961 pass Passed Balkh",
@@ -213,6 +219,7 @@
     "5244791 pass Passed Chang'an",
     "5358891 turn Reached Luoyang and turned for Lhasa",
     "5472991 pass Passed Chang'an",
+    "5565000 famous Met The Silk Princess near Tianshui, who gave a silkworm cocoon",
     "5660489 pass Passed Lanzhou",
     "5753982 pass Crossed the Riyue Pass at 3,520 m",
     "6000000 blocked Halted near Yushu with a broken wheel, waiting for your word",
@@ -273,6 +280,7 @@
     "7835011 pass Passed Baghdad",
     "7946687 pass Passed Bisotun",
     "8094184 pass Passed Rayy",
+    "8370000 famous Met Rabban Bar Sauma near Tus, who gave a small cross of the Church of the East",
     "8502991 pass Passed Merv",
     "8610106 pass Passed Bukhara",
     "8697953 turn Reached Samarkand and turned for Alexandria",
@@ -294,10 +302,10 @@
   "11481750 working Alexandria | caravan t1 is home in Alexandria and sets out again",
   "11280000 trade Acre | caravan t1 and caravan t6 meet and trade spices for silk",
   "11115000 trade Antioch | caravan t1 and caravan t3 meet and trade spices for silk",
+  "11040000 famous Dunhuang | The Silk Princess gives caravan t2 a silkworm cocoon",
   "10800000 done Dunhuang | caravan t2 makes camp, its work done",
   "10200000 done Acre | caravan t6 takes a room at the caravanserai, its work done",
-  "10186728 working Lhasa | caravan t5 is home in Lhasa and sets out again",
-  "10035000 trade Antioch | caravan t3 and caravan t6 meet and trade soap for silk"
+  "10186728 working Lhasa | caravan t5 is home in Lhasa and sets out again"
  ],
  "fog": 847
 }

@@ -3,7 +3,7 @@
 import { LANDMARKS, HERDS, PLACES } from "./scene.js";
 import { amend, altOf, camped, fresh, innAt, nameOf, stopAt, troubleOf, stormAt, routeFor, placeOf as posOf } from "./journey.js";
 import { CLASSIC_ROUTE, along, stopAt as stopOn } from "./routes.js";
-import { visitAt } from "./famous.js";
+import { visitsAt } from "./famous.js";
 import { happenings } from "./festivals.js";
 import { seasonOn, today } from "./calendar.js";
 
@@ -498,12 +498,13 @@ function audience(road, a, visit, now) {
   const h = hash(`${visit.slot}:${a.address}`), quote = h % keep.quotes.length;
   t.keepsakes ??= {};
   const first = !t.keepsakes[who.key];
-  const lines = [["famous", keep.quotes[quote]], [a.address, fill(pick(AWE, h >>> 6), { name: who.name })]];
+  const me = `famous:${who.key}`;
+  const lines = [[me, keep.quotes[quote]], [a.address, fill(pick(AWE, h >>> 6), { name: who.name })]];
   if (first) {
     t.keepsakes[who.key] = { at: now, place };
-    lines.push(["famous", fill(pick(GIVE, h >>> 10), { gift: keep.gift })], [a.address, pick(THANKS, h >>> 14)]);
+    lines.push([me, fill(pick(GIVE, h >>> 10), { gift: keep.gift })], [a.address, pick(THANKS, h >>> 14)]);
   } else {
-    lines.push(["famous", keep.quotes[(quote + 1) % keep.quotes.length]]);
+    lines.push([me, keep.quotes[(quote + 1) % keep.quotes.length]]);
   }
   road.talks.unshift({ at: now, lines });
   log(t, now, first ? `Met ${who.name} near ${place}, who gave ${keep.gift}` : `Met ${who.name} again near ${place}`, "famous");
@@ -547,8 +548,7 @@ function news(n, now, h) {
     const there = f.at.map(placeOf).find((p) => along.some((s) => s.name === p));
     if (there) heard.push(f.eve ? `They're hanging lanterns in ${there} for ${f.name}.` : `${f.name} in ${there}! The whole town is out.`);
   }
-  const visit = visitAt(now);
-  if (visit) heard.push(`${visit.who.name} is on the road near ${visit.near}, bound for ${visit.who.to}!`);
+  for (const v of visitsAt(now)) heard.push(v.stop ? `${v.who.name} is stopping at ${v.stop.name}. Go and see!` : `${v.who.name} is on the road near ${v.near}, bound for ${v.to}!`);
   const season = seasonNow(now), pass = along.find((s) => s.alt > 2400);
   if (season === "winter" && pass) heard.push(`Snow is deep near ${pass.name}. Wrap your camels' feet.`);
   if (season === "summer") heard.push(`It's hot as a kiln back at ${pick(along, h >>> 3).name}.`);
@@ -577,7 +577,7 @@ export function meetings(keeper, list, now, listen = () => null, { tripOf = null
 }
 
 function meet(keeper, list, now, listen) {
-  const visit = visitAt(now);
+  const visits = visitsAt(now);
   return amend(keeper, now, (road) => {
     road.met ??= {};
     road.talks ??= [];
@@ -607,7 +607,9 @@ function meet(keeper, list, now, listen) {
         dirty = critical = true;
       }
     }
-    if (visit && visit.t > 0.02 && visit.t < 0.98) {
+    // An expedition's party keeps company with them instead (companions.js).
+    for (const visit of TOGETHER ? [] : visits) {
+      if (visit.t <= 0.02 || visit.t >= 0.98) continue;
       for (const a of out) {
         const id = `${visit.slot}:${a.address}`;
         if (!near(posOf(tripIn(road, a.address)), along(visit.route, visit.d), NEAR * 1.4) || road.guests.includes(id)) continue;
@@ -687,7 +689,7 @@ function muse(a, trip, now, ctx, slot) {
   return say(pick(pools, h));
 }
 
-// Every line being spoken now, keyed by the speaker: an agent's address, "famous" for the traveller of history,
+// Every line being spoken now, keyed by the speaker: an agent's address, "famous:" and the key of a traveller of history,
 // or "stop:", "npc:", "herd:", "bridge:" or "inn:" and which one, for the people of the road.
 // talks are the conversations meetings() returned; context(a) gives { night, season, lodged, helpers } for a caravan.
 export function speech(list, trips, talks, now, context) {
@@ -706,10 +708,11 @@ export function speech(list, trips, talks, now, context) {
     if ((now + off) % MUSE >= SAY || hash(`${a.address}:${slot}`) % 10 >= 7) continue;
     out.set(a.address, muse(a, trip, now, context(a), slot));
   }
-  const visit = visitAt(now);
-  if (visit && !busy.has("famous") && (now % FAMOUS_MUSE) < SAY) {
-    const quotes = KEEPSAKES[visit.who.key].quotes;
-    out.set("famous", quotes[Math.floor(now / FAMOUS_MUSE) % quotes.length]);
+  for (const v of visitsAt(now)) {
+    const me = `famous:${v.who.key}`, off = hash(me) % FAMOUS_MUSE;
+    if (busy.has(me) || (now + off) % FAMOUS_MUSE >= SAY) continue;
+    const quotes = KEEPSAKES[v.who.key].quotes;
+    out.set(me, quotes[Math.floor((now + off) / FAMOUS_MUSE) % quotes.length]);
   }
   return out;
 }

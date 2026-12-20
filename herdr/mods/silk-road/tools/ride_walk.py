@@ -99,21 +99,23 @@ def shade(d, i):
 
 
 def walker(d, name):
-    pictures = [shade(d, i) for i in range(FRAMES + 1)]
+    points = json.loads((d / "points.json").read_text())
+    frames = len(points["frames"]) - 1
+    pictures = [shade(d, i) for i in range(frames + 1)]
     seen = np.any([p[..., 3] > 0 for p in pictures], axis=0)
     rows, cols = np.nonzero(seen)
     y0, y1, x0, x1 = rows.min(), rows.max() + 1, cols.min(), cols.max() + 1
-    for f, p in zip([*range(FRAMES), "still"], pictures):
+    for f, p in zip([*range(frames), "still"], pictures):
         im = Image.fromarray(p[y0:y1, x0:x1])
         im.save(OUT / f"walk-{name}-{f}.png")
         im.transpose(Image.Transpose.FLIP_LEFT_RIGHT).save(OUT / f"walk-{name}-{f}-l.png")
-    points = json.loads((d / "points.json").read_text())
-    walking = points["frames"][:FRAMES]
+    walking = points["frames"][:frames]
     mean = lambda k: [round((np.mean([f[k][0] for f in walking]) - x0) * UNIT, 2),
                       round(max(0, np.mean([f[k][1] for f in walking]) - y0) * UNIT, 2)]
     return {"w": round((x1 - x0) * UNIT, 2), "h": round((y1 - y0) * UNIT, 2),
-            "ox": round((points["frames"][FRAMES]["back"][0] - x0) * UNIT, 2), "oy": round((y1 - 1 - y0) * UNIT, 2),
-            **{k: mean(k) for k in ("head", "tail", "pole", "top")}, "stride": round(points["stride"] * UNIT, 3)}
+            "ox": round((points["frames"][frames]["back"][0] - x0) * UNIT, 2), "oy": round((y1 - 1 - y0) * UNIT, 2),
+            **{k: mean(k) for k in ("head", "tail", "pole", "top")}, "stride": round(points["stride"] * UNIT, 3),
+            **({"frames": frames} if frames != FRAMES else {})}
 
 
 def flames(base, k):

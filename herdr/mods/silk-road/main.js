@@ -7,13 +7,14 @@ import { WORLD, LANDMARKS, SPRITES, SPARKLES, SMOKE, SITES, WHEEL, FLAGS, VILLAG
 import { thousands, kms, kmFrom, homeName, routeFor, placeOf, clock, metres, camped, fresh, duration, nameOf as realName, stopAt, riseOf,
   groundY, troubleOf, stormAt, innAt,
   charted, chartedShare, mapDraws, lodging } from "./journey.js";
-import { FAMOUS, visitAt, nextVisitIn } from "./famous.js";
+import { FAMOUS, visitsAt, visitAt, rumourAt } from "./famous.js";
+import { conversation, FAREWELL } from "./companions.js";
 import { initBar, renderBar } from "./bar.js";
 import { step, close as closeWorld } from "./world.js";
 import { attention, letters, departure, bookSheet, expeditionOf, departed, whereabouts, foundCount, unreadCount, FINDABLE } from "./pages.js";
 import { fete, gatherings, spotOf, placeName, title, feastNews } from "./fete.js";
 import { PLACE, CLASSIC_ROUTE, along as alongRoute, stopAt as stopOn, homeOf, routeOf } from "./routes.js";
-import { rideAlong, landscape, FRAME } from "./ride.js";
+import { rideAlong, landscape, FRAME, CAMP_FRAME } from "./ride.js";
 import { partyOf, WORD as ROLE_WORD } from "./party.js";
 import { haltOf } from "./expedition.js";
 import { BENCH } from "./bench.js";
@@ -594,8 +595,8 @@ export default class SilkRoad extends View {
     };
     cx.timer.after(this.role === "caravanserai" ? PANEL_FIRST : 0, beat);
     if (!this.role) {
-      const visit = visitAt(Date.now());
-      if (visit && localStorage.getItem("met") !== String(visit.slot)) this.meet(visit);
+      const visit = visitsAt(Date.now()).find((v) => !this.met(v));
+      if (visit) this.meet(visit);
       cx.timer.after(250, () => this.keys.focus());
     }
     cx.notify();
@@ -613,9 +614,9 @@ export default class SilkRoad extends View {
       // A party rides on while any of its members works, whoever is followed.
       const chosen = agents().find((a) => a.address === this.selected);
       const moving = chosen && (this.parties ? agents().some((a) => a.space === chosen.space && a.status === "working") : chosen.status === "working");
-      return moving ? FRAME : PACE.work;
+      return moving ? FRAME : CAMP_FRAME;
     }
-    const moving = agents().some((a) => a.status === "working") || !!visitAt(now);
+    const moving = agents().some((a) => a.status === "working") || visitsAt(now).length > 0;
     return paceOf(motion.still && (mode === "explore" || mode === "observe") ? "work" : mode, moving);
   }
 
@@ -647,11 +648,60 @@ export default class SilkRoad extends View {
     return this.role === "map" ? ZOOMS[1] : ZOOMS[2];
   }
 
-  // Opens a famous traveller's card and remembers that this visit has been greeted.
+  // Opens a famous traveller's card and remembers that this journey of theirs has been greeted.
   meet(visit) {
     this.pin = `f:${visit.who.key}`;
     this.pinnedAt = Date.now();
-    localStorage.setItem("met", String(visit.slot));
+    if (!this.met(visit)) localStorage.setItem("met", JSON.stringify([visit.slot, ...this.metSlots()].slice(0, 12)));
+  }
+
+  metSlots() {
+    try { const m = JSON.parse(localStorage.getItem("met") ?? "[]"); return Array.isArray(m) ? m : []; } catch { return []; }
+  }
+
+  met(visit) { return this.metSlots().includes(visit.slot); }
+
+  // The expedition a traveller of history rides with now, if any: who keeps them company, by space.
+  companionOf(spaceId, now) {
+    const l = this.book?.ledger, e = l?.settings.style === "expedition" ? expeditionOf(this.book, spaceId) : null;
+    if (!e) return null;
+    const key = e.companion?.key ?? (e.parted && now - e.parted.at < FAREWELL ? e.parted.key : null), who = key && FAMOUS.find((f) => f.key === key);
+    return who ? { e, who, key, kind: who.kind, name: who.name, since: e.companion?.since ?? e.parted.at, parting: e.companion ? null : e.parted.at } : null;
+  }
+
+  // Where on the map a traveller of history riding with a party is: beside its first member.
+  besideOf(v, list, at) {
+    const a = list.find((x) => this.companionOf(x.space, Date.now())?.key === v.who.key && !this.companionOf(x.space, Date.now()).parting);
+    return a ? at.get(a.address) ?? null : null;
+  }
+
+  // What travellers of history keeping company with an expedition say, and what its party answers (companions.js).
+  withCompany(said, list, now) {
+    const l = this.book?.ledger, done = new Set();
+    for (const a of list) {
+      if (done.has(a.space)) continue;
+      done.add(a.space);
+      const c = this.companionOf(a.space, now);
+      if (!c) continue;
+      const camped = !list.some((x) => x.space === a.space && x.status === "working");
+      for (const [speaker, text] of conversation(l, c.e, c.who, now, camped)) said.set(speaker === "famous" ? `famous:${c.key}` : a.address, text);
+    }
+    return said;
+  }
+
+  // The next few places your caravans will reach, for word of travellers of history coming their way.
+  ahead(list) {
+    return list.flatMap((a) => {
+      const t = this.trips?.[a.address];
+      return t ? routeFor(t).stops.filter((x) => x.d > t.d).slice(0, 4).map((x) => x.id) : [];
+    });
+  }
+
+  // The traveller of history the map speaks of first: the one pinned or ridden with, else one not yet greeted, else the
+  // one who set out last.
+  featured(visits) {
+    const key = this.pin?.startsWith("f:") ? this.pin.slice(2) : this.follow?.startsWith("famous:") ? this.follow.slice(7) : null;
+    return visits.find((v) => v.who.key === key) ?? visits.find((v) => !this.met(v)) ?? visits.at(-1) ?? null;
   }
 
   // Which tale a traveller tells: the first at a first meeting, then the next one on each later visit or asking.
@@ -671,8 +721,8 @@ export default class SilkRoad extends View {
     cx.notify();
   }
 
-  rideFamous(cx) {
-    this.follow = this.follow === "famous" ? null : "famous";
+  rideFamous(cx, key) {
+    this.follow = this.follow === `famous:${key}` ? null : `famous:${key}`;
     if (this.follow && this.zoom < this.closeUp()) this.zoom = this.closeUp();
     this.cut++;
     this.pinnedAt = Date.now();
@@ -709,8 +759,8 @@ export default class SilkRoad extends View {
         camped: still && !sea, night: sk.night > 0.5, dusk: sk.dusk > 0.25, town, arrive: town != null && town < 8,
         river: l.crossing ? Math.abs(l.crossing.delta) : null, frozen: !!l.crossing?.ice && season === "winter", cinema: this.cinema };
     };
-    if (this.follow === "famous" && !this.cinema) {
-      const v = visitAt(now);
+    if (this.follow?.startsWith("famous:") && !this.cinema) {
+      const v = visitAt(now, this.follow.slice(7));
       return v ? around({ path: v.route.path, d: v.d }, v.who.kind, true, false, false) : null;
     }
     const a = (this.cinema && chosen) || agents().find((x) => x.address === this.follow) || chosen, t = a && this.trips[a.address];
@@ -818,11 +868,12 @@ export default class SilkRoad extends View {
           ...(p.kind === "edge" ? [] : [near(p.x, p.y)])] };
     }
     if (id[0] === "f") {
-      const v = this.visit;
-      if (!v || v.who.key !== key) return null;
-      const tale = this.taleOf(v);
+      const v = this.visits?.find((x) => x.who.key === key);
+      if (!v) return null;
+      const tale = this.taleOf(v), left = (at) => Math.max(1, Math.round((at - Date.now()) / 60000));
       return { title: v.who.name, badge: v.who.years, sub: v.who.role, text: v.who.tales[tale], famous: v, tale,
-        rows: [["Journey", v.who.route], ["Now", `Near ${v.near}, bound for ${v.who.to}`]] };
+        rows: [["Journey", v.who.route], ["This stretch", `${v.from} to ${v.to}`],
+          ["Now", v.stop ? `Stopping at ${v.stop.name}, for about ${left(v.stop.until)} more minutes` : `Near ${v.near}, bound for ${v.to}`]] };
     }
     const r = REGIONS.find((x) => x[0] === key), info = LANDS[key];
     if (r && !info && RANGE_NOTES[key]) {
@@ -1240,10 +1291,11 @@ export default class SilkRoad extends View {
   }
 
   // A traveller of history on the road: in purple and gold, with a light about them and their name on a gold plate.
-  famous(v, s, zk) {
+  // `beside`: where the party they ride with is, to keep them together on the map too.
+  famous(v, s, zk, beside = null) {
     const p = alongRoute(v.route, v.d), kind = v.who.kind, spr = SPRITES[kind];
     const w = spr.w * s * 0.95, h = spr.h * s * 0.95, face = p.east !== v.back ? "-r" : "";
-    const pos = { x: p.x - p.nx * 6, y: p.y - p.ny * 6 + 3 }, seen = Math.max(0, Math.min(1, v.t / 0.02, (1 - v.t) / 0.02));
+    const pos = beside ? { x: beside.x + 9, y: beside.y - 2 } : { x: p.x - p.nx * 6, y: p.y - p.ny * 6 + 3 }, seen = Math.max(0, Math.min(1, v.t / 0.02, (1 - v.t) / 0.02));
     const on = this.pin === `f:${v.who.key}`;
     const body = () => fade(glide(div().id(`famous-${v.slot}-${zk}`).absolute().left(pos.x * s - w / 2).top(pos.y * s - h).w(w).h(h).opacity(seen)), TICK)
       .child(image(`${ART}/glow.svg`).absolute().left(w / 2 - 24 * s).top(h - 28 * s).w(48 * s).h(44 * s).loop("opacity", { from: 0.55, to: 1, period: 1200 }))
@@ -1882,7 +1934,8 @@ export default class SilkRoad extends View {
           .children(c.rows.map(row))))
       .when(!!c.famous, (el) => el.child(h_flex().flex_none().items_center().gap(8).mt(2)
         .child(button("tale-next", "Next tale  ›", (_e, cx) => { this.taleOf(c.famous, 1); this.pinnedAt = Date.now(); cx.notify(); }))
-        .child(button("tale-ride", this.follow === "famous" ? "Riding along" : "Ride along", (_e, cx) => this.rideFamous(cx), this.follow === "famous"))
+        .child(button("tale-ride", this.follow === `famous:${c.famous.who.key}` ? "Riding along" : "Ride along", (_e, cx) => this.rideFamous(cx, c.famous.who.key),
+          this.follow === `famous:${c.famous.who.key}`))
         .child(div().flex_1())
         .child(div().font_family(SERIF).italic().text_size(11.5).text_color(DIM).child(`Tale ${c.tale + 1} of ${c.famous.who.tales.length}`))));
     return v_flex().absolute().left(x).top(top).w(w).h(Math.max(0, room)).when(!below, (el) => el.justify_end()).child(card);
@@ -1895,15 +1948,14 @@ export default class SilkRoad extends View {
       .child(v_flex().gap(0)
         .child(div().font_family(SERIF).font_weight(700).text_size(15).text_color(TEXT).child(String(value)))
         .child(div().font_family(SERIF).text_size(10.5).text_color(DIM).child(label)));
-    const dark = sk.night > 0.5, visit = this.visit;
-    const word = visit
+    const dark = sk.night > 0.5, visit = this.visit, rumour = rumourAt(now, { ahead: this.ahead(list) });
+    const word = visit && !this.met(visit)
       ? div().id("silk-famous").px(10).py(3).rounded(3).border(1).border_color(GOLD).bg("#4a3d1c").cursor_pointer().truncate()
         .font_family(SERIF).font_weight(700).text_size(12.5).text_color("#ffd76a").hover((el) => el.bg("#5a4a22"))
-        .when(localStorage.getItem("met") !== String(visit.slot), (el) => el.loop("opacity", { from: 0.5, to: 1, period: 900 }))
+        .loop("opacity", { from: 0.5, to: 1, period: 900 })
         .on_click((_e, cx) => { this.meet(visit); cx.notify(); })
-        .child(`★ ${visit.who.name} is passing ${visit.near} · hear the tale`)
-      : div().truncate().font_family(SERIF).italic().text_size(11.5).text_color(DIM)
-        .child(`Next famous traveller in ${Math.max(1, Math.round(nextVisitIn(now) / 60000))} min`);
+        .child(`★ ${visit.who.name} is ${visit.stop ? "stopping at" : "passing"} ${visit.stop?.name ?? visit.near} · hear the tale`)
+      : div().truncate().font_family(SERIF).italic().text_size(11.5).text_color(DIM).child(rumour?.text ?? "The road is quiet");
     return h_flex().h(50).flex_none().items_center().rounded(4).border(2).border_color(BRONZE).bg(PANEL).overflow_hidden()
       .child(h_flex().h_full().items_center().gap(10).px(14).bg(HEAD)
         .child(image(art("camel-still")).w(25).h(30))
@@ -2130,8 +2182,8 @@ export default class SilkRoad extends View {
   // Bubbles over whoever is speaking: a caravan's over its name plate, the traveller of history's over theirs.
   voices(shown, at, guest, s, now, sk, season, helpers) {
     const name = season.t < 0.5 ? season.from : season.to;
-    const said = speech(shown, this.trips, this.talks ?? [], now, (a) => ({ night: sk.night > 0.5, season: name,
-      lodged: !!at.get(a.address)?.lodged, helpers: helpers.get(a.address) ?? 0 }));
+    const said = this.withCompany(speech(shown, this.trips, this.talks ?? [], now, (a) => ({ night: sk.night > 0.5, season: name,
+      lodged: !!at.get(a.address)?.lodged, helpers: helpers.get(a.address) ?? 0 })), shown, now);
     const out = [];
     for (const a of shown) {
       const text = said.get(a.address), pos = at.get(a.address);
@@ -2139,14 +2191,16 @@ export default class SilkRoad extends View {
       const h = SPRITES[typeOf(a)].h * s * 0.9, top = pos.y * s - h - 18 - (pos.lift ?? 0);
       out.push(this.bubble(`say-${a.address}`, text, pos.x * s, top - 2, false, pos.y * s + 2));
     }
-    if (guest && said.has("famous")) {
-      const h = SPRITES[this.visit.who.kind].h * s * 0.95;
-      out.push(this.bubble("say-famous", said.get("famous"), guest.pos.x * s, guest.pos.y * s - h - 24, true, guest.pos.y * s + 2));
+    for (const g of guest) {
+      const me = `famous:${g.who.key}`;
+      if (!said.has(me)) continue;
+      const h = SPRITES[g.who.kind].h * s * 0.95;
+      out.push(this.bubble(`say-${me}`, said.get(me), g.pos.x * s, g.pos.y * s - h - 24, true, g.pos.y * s + 2));
     }
     // The people of the road. A villager, herder, ferryman or innkeeper steps out to the roadside to speak.
     for (const [who, text] of said) {
       const [kind, key] = who.split(":");
-      if (!key) continue;
+      if (!key || kind === "famous") continue;
       let x, y, tall;
       if (kind === "npc") {
         const n = NPCS[key], p = along(npcAt(n, now).d), side = n.dir > 0 ? -4 : 4;
@@ -2301,8 +2355,8 @@ export default class SilkRoad extends View {
     if (this.role !== "caravanserai") mapDraws(now);
     const { list, trips, events, fog, talks, book } = step(this, now);
     Object.assign(this, { trips, events, fog, talks, book });
-    const visit = this.visit = visitAt(now);
-    if (!visit && this.pin?.startsWith("f:")) this.pin = null;
+    const visits = this.visits = visitsAt(now), visit = this.visit = this.featured(visits);
+    if (this.pin?.startsWith("f:") && !visits.some((v) => `f:${v.who.key}` === this.pin)) this.pin = null;
     this.bannersFor(list);
     const share = chartedShare(this.fog, now);
     // Whether the land at a point of the map has been charted. Until it has, a town there is only a name.
@@ -2404,10 +2458,10 @@ export default class SilkRoad extends View {
         .when(!this.cinema && !!visit, (el) => el.child(h_flex().absolute().left(0).top(10).w(mapW).justify_center()
           .child(div().id("silk-famous").px(10).py(3).rounded(3).border(1).border_color(GOLD).bg("#4a3d1ce6").cursor_pointer()
             .font_family(SERIF).font_weight(700).text_size(12.5).text_color("#ffd76a").hover((el) => el.bg("#5a4a22"))
-            .when(localStorage.getItem("met") !== String(visit.slot), (el) => el.loop("opacity", { from: 0.5, to: 1, period: 900 }))
+            .when(!this.met(visit), (el) => el.loop("opacity", { from: 0.5, to: 1, period: 900 }))
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
             .on_click((_e, cx) => { this.meet(visit); cx.notify(); })
-            .child(`★ ${visit.who.name} is passing ${visit.near} · hear the tale`))));
+            .child(`★ ${visit.who.name} is ${visit.stop ? "stopping at" : "passing"} ${visit.stop?.name ?? visit.near} · hear the tale${visits.length > 1 ? ` · ${visits.length - 1} more on the road` : ""}`))));
     }
     return v_flex().id("silk-root").size_full().bg(BACK).p(pad).gap(gap)
       .track_focus(this.keys)
@@ -2434,8 +2488,8 @@ export default class SilkRoad extends View {
     if (active && this.rideAt != null) this.rideElapsed += Math.max(0, Math.min(now - this.rideAt, FRAME * 2));
     this.rideAt = active ? now : null;
     const name = season.t < .5 ? season.from : season.to, talks = this.talks ?? [];
-    const said = speech(list, this.trips, talks, now, (a) => ({ night: sky.night > 0.5, season: name, lodged: false,
-      helpers: helpers.get(a.address) ?? 0 }));
+    const said = this.withCompany(speech(list, this.trips, talks, now, (a) => ({ night: sky.night > 0.5, season: name, lodged: false,
+      helpers: helpers.get(a.address) ?? 0 })), list, now);
     // Others on the road pass in the far lane; a party's own members ride with it.
     const company = list.filter((a) => a.address !== agent.address && !(party && a.space === agent.space))
       .map((a) => ({ address: a.address, status: a.status, kind: typeOf(a), trip: this.trips[a.address] }));
@@ -2445,15 +2499,16 @@ export default class SilkRoad extends View {
       keepsakes: [...new Set(carriers.flatMap((t) => Object.keys(t.keepsakes ?? {})))] };
     return rideAlong({ trip: this.trips[agent.address], agent, name: nameOf(agent), kind: typeOf(agent),
       season: name, sky, width, height, elapsed: this.rideElapsed, now, still: motion.still, company, said, talks,
-      visit: this.visit, party, banner: this.bannerOf[agent.space] ?? null, goods, leave: (_e, cx) => this.toggleRide(cx) });
+      visits: this.visits ?? [], party, banner: this.bannerOf[agent.space] ?? null, goods, companion: party ? this.companionOf(agent.space, now) : null,
+      leave: (_e, cx) => this.toggleRide(cx) });
   }
 
   atlas({ mapW, mapH, base, now, band, chosen, list, helpers, visit, season, sk, dark, known, share }) {
     const z = this.zoom, s = base * z, wW = WORLD.w * s, wH = WORLD.h * s, zk = `${z}-${this.cut}-${this.measured ? 1 : 0}`;
     const roomy = wW > mapW + 1 || wH > mapH + 1;
     const at = this.at = this.places(list, helpers);
-    const guest = visit && this.measured ? this.famous(visit, s, zk) : null;
-    if (guest) at.set("famous", guest.pos);
+    const guest = this.measured ? (this.visits ?? []).map((v) => ({ who: v.who, ...this.famous(v, s, zk, this.besideOf(v, list, at)) })) : [];
+    for (const g of guest) at.set(`famous:${g.who.key}`, g.pos);
     const riding = this.follow ? at.get(this.follow) : null;
     if (this.follow && !riding && this.measured) this.follow = null;
     if (riding) this.cam = { x: riding.x, y: riding.y - 12 };
@@ -2491,7 +2546,7 @@ export default class SilkRoad extends View {
         hold(pos.x, pos.y, camped(a) ? 44 : 24);
         for (const q of [...pos.train, ...(pos.units ?? [])]) hold(q.x, q.y);
       }
-      for (const spot of [...at.fires, ...at.inns, ...(guest ? [guest.pos] : [])]) hold(spot.x, spot.y);
+      for (const spot of [...at.fires, ...at.inns, ...guest.map((g) => g.pos)]) hold(spot.x, spot.y);
       return cells;
     });
     const bodies = () => [...standing.flatMap((a) => {
@@ -2502,7 +2557,7 @@ export default class SilkRoad extends View {
         ...(near(pos, 100) ? [[pos.y, this.body(a, pos, s, zk)]] : [])]);
     }), ...LANDMARKS.filter((m) => this.vis(...SITES[m.key], 80)).map((m) => [SITES[m.key][1], this.landmark(m, s, icy, sk)]),
     ...fires.map((f) => [f.y, this.bonfire(f, s)]), ...inns.map((i) => [i.y - 1, this.inn(i, s)]),
-    ...(guest && near(guest.pos, 100) ? [[guest.pos.y, guest.body()]] : []), ...party().ground]
+    ...guest.filter((g) => near(g.pos, 100)).map((g) => [g.pos.y, g.body()]), ...party().ground]
       .sort((x, y) => x[0] - y[0]).map((x) => x[1]);
     const trip = chosen && this.trips[chosen.address];
     const scribe = this.journal && list.find((a) => a.address === this.journal);
@@ -2580,7 +2635,7 @@ export default class SilkRoad extends View {
       .children(show("night", () => (sk.night > 0.05 ? fires.map((f, i) => fade(div().id(`fireglow-${i}`).absolute().left((f.x - 26) * s).top((f.y - 30) * s).opacity(sk.night))
         .child(image(`${ART}/glow.svg`).w(52 * s).h(48 * s).loop("opacity", { from: 0.6, to: 1, period: 700 }))) : [])))
       .children(show("tags", () => standing.filter((a) => !at.get(a.address).hidden && near(at.get(a.address), 100)).map((a) => this.animated(a, () => this.tag(a, at.get(a.address), s, zk, now, sk.night)))))
-      .children(show("tags", () => (guest && near(guest.pos, 140) ? [guest.tag()] : [])))
+      .children(show("tags", () => guest.filter((g) => near(g.pos, 140)).map((g) => g.tag())))
       .children(show("tags", () => (this.measured ? this.voices(shown, at, guest, s, now, sk, season, helpers) : [])))
 
     const card = this.pin ? this.describe(this.pin, list) : null;
@@ -2655,7 +2710,7 @@ export default class SilkRoad extends View {
           (_e, cx) => { toggleAmbience(this.whereAbout(chosen, Date.now())); cx.notify(); })))
       .when(z > 1, (el) => el.child(div().absolute().left(band ? 84 : 10).top(10).max_w(mapW - (band ? 84 : 10) - 56).truncate().px(8).py(2).rounded(3).bg("#1c2132e0").border(1).border_color(BRONZE)
         .font_family(SERIF).italic().text_size(11).text_color(DIM)
-        .child(this.follow === "famous" && visit ? `Riding with ${visit.who.name}. Drag to look around.`
+        .child(this.follow?.startsWith("famous:") && visit ? `Riding with ${visit.who.name}. Drag to look around.`
           : this.follow && chosen ? `Riding with ${nameOf(chosen)}. Drag to look around.` : "Drag to move. Double-click a traveller to ride along.")))
       .child(h_flex().absolute().left(10).top(mapH - 36).max_w(mapW - 100).gap(6)
         .when(band, (el) => el.child(div().id("lodge-toggle").flex_none().px(9).py(3).rounded(3).border(1).border_color(BRONZE).bg("#1c2132e6")

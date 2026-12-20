@@ -11,6 +11,8 @@ import { PACES } from "./ledger.js";
 import { tripOf } from "./expedition.js";
 import { newOn } from "./explore.js";
 import { REGIONS } from "./regions.js";
+import { FAMOUS, hintOf } from "./famous.js";
+import { WORDS } from "./companions.js";
 import { duration, kms, stopAt, troubleOf } from "./journey.js";
 import { choose } from "./world.js";
 import { option } from "./sounds.js";
@@ -142,6 +144,36 @@ function nextJourney(view, e, pick) {
       .child(pick(`next-wander-${e.id}`, "Wander", now === "wander", (_e, cx) => { choose.next(view, e.id, "wander"); cx.notify(); })));
 }
 
+const SAID_AS = { history: "In their words", account: "As told of them", legend: "Legend" };
+
+// The travellers of history an expedition has kept company with: where they met, how far they rode together, the
+// small kindness, the keepsake, the tales heard and what they really said; and for those not met yet, where to look.
+// What they say on the road is imagined; only the lines marked with a source are theirs.
+function companions(l, line, view) {
+  const mem = l.companions ?? {}, met = FAMOUS.filter((f) => mem[f.key]?.meetings.length || mem[f.key]?.kindness);
+  const unmet = FAMOUS.filter((f) => !met.includes(f));
+  const open = view.companion;
+  return v_flex().gap(3)
+    .child(small(met.length ? "Everything they say on the road is imagined, except the lines marked with a source." : "None met yet. When one rides your road, they keep you company for a while.", QUILL))
+    .children(met.map((f) => {
+      const m = mem[f.key], w = WORDS[f.key], first = m.meetings[0], last = m.meetings.at(-1), on = open === f.key;
+      const row = h_flex().id(`companion-${f.key}`).gap(6).items_center().px(2).rounded(3).cursor_pointer().hover((el) => el.bg("#e2cf9a"))
+        .on_click((_e, cx) => { view.companion = on ? null : f.key; cx.notify(); })
+        .child(div().w(10).flex_none().text_size(10).text_color(QUILL).child(on ? "▾" : "▸"))
+        .child(div().flex_1().min_w(0).truncate().font_family(SERIF).font_weight(700).text_size(12.5).text_color(INK).child(`★ ${f.name}`))
+        .child(small(`${m.meetings.length || 1} meeting${m.meetings.length > 1 ? "s" : ""}${m.km >= 1 ? ` · ${kms(m.km)}` : ""}`, QUILL));
+      if (!on) return row;
+      return v_flex().gap(2).child(row).child(v_flex().gap(2).pl(16).pb(4)
+        .when(!!first, (el) => el.child(small(`First met near ${name(first.place)}${last !== first ? `; last parted at ${name(last.to)}` : `; parted at ${name(first.to)}`}.`, INK)))
+        .when(!!m.kindness, (el) => el.child(small(`Imagined: “${w.kindness.give}” (${name(m.kindness.place)})`, QUILL)))
+        .when(!!m.gift, (el) => el.child(line(`Keepsake: ${m.gift.item}, given near ${name(m.gift.place)}`)))
+        .children((m.heard ?? []).map((i) => small(`Tale: ${f.tales[i].split(". ")[0]}.`, INK)))
+        .when(!!w.said, (el) => el.child(small(`${SAID_AS[w.said.kind]}: “${w.said.text}” (${w.said.source})`, INK))));
+    }))
+    .when(unmet.length > 0, (el) => el.child(small(`Not met yet: ${unmet.length}`, QUILL)).children(unmet.map((f) =>
+      small(`◇ ${f.name}, ${f.role.toLowerCase()}. ${hintOf(f.key)}`, QUILL))));
+}
+
 // The passport by region: how much of each is found, and the places in one, opened. A place not found yet can be
 // made the next journey of the expedition of the space in front.
 function regions(view, l, target) {
@@ -222,6 +254,8 @@ export function bookSheet(view, now, mapH) {
       : [small("No expedition yet: one sets out when an agent of a space reports its status.", QUILL)])
     .child(heading("Stamps"))
     .children(stamps.length ? stamps.map((j) => line(`◈ ${name(j.place)} · ${day(j.at)}`)) : [small("None yet. The first is at Khotan.", QUILL)])
+    .child(heading("Companions of the road"))
+    .child(companions(l, line, view))
     .child(heading("Goods"))
     .children(Object.values(l.cargo).length ? Object.values(l.cargo).map((c) => v_flex()
       .child(line(`${CARGO[c.item]?.name ?? c.item}, from ${name(c.origin)}`))

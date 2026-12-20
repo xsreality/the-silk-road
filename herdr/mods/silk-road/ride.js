@@ -5,6 +5,7 @@ import { h_flex } from "gpui-base";
 import { EDGES, LANDMARKS, SPRITES } from "./scene.js";
 import { LIT_SITES } from "./ride-sites.js";
 import { WALK, FRAMES, CAMP } from "./ride-walk.js";
+import { FAMOUS_ART } from "./ride-famous-art.js";
 import { along, stopAt, CLASSIC_ROUTE } from "./routes.js";
 import { NPCS, hash } from "./encounters.js";
 import { routeFor } from "./journey.js";
@@ -196,21 +197,30 @@ export function wareOf(good) {
 }
 // One tick draws one scene. No native loops or transitions survive between ticks.
 export const FRAME = 160;
-// Seconds per stride: one frame of the walk per redraw.
-const CYCLE = FRAME * FRAMES / 1000;
+// A camp redraws less often: its fire, smoke and gestures are slow enough to look smooth at this rate.
+export const CAMP_FRAME = 200;
+// Seconds a redraw. A walker shows one frame of its stride a redraw at its own pace; a camel's longer stride has
+// more frames than a horse's.
+const TICK = FRAME / 1000, STILL = -1;
+const framesOf = (look) => WALK[look]?.frames ?? FRAMES;
 // `party`, in the Expedition style: the agent's whole company as { members: [{ address, name, kind, status, since,
 // role }], stage, working }, roles and stage as party.js gives them. Without it the agent rides alone.
+// `companion`: a traveller of history keeping the party company (companions.js), as { key, kind, name, since, parting },
+// `parting` the moment they parted while they ride off.
 export function rideAlong({ trip, agent, name, kind, season, sky, width, height, elapsed, leave,
-  now = 0, still = false, company = [], said = new Map(), talks = [], visit = null, party = null, banner = null,
-  goods = { cargo: [], keepsakes: [] } }) {
+  now = 0, still = false, company = [], said = new Map(), talks = [], visits = [], party = null, banner = null,
+  goods = { cargo: [], keepsakes: [] }, companion = null }) {
   const mix = lands(trip, season);
   const here = landscape(trip, season);
   const { edge, fraction, prev, next, biome, altitude, distance, remaining, crossing, site } = here;
   const sea = biome === "sea";
   const working = party ? party.working > 0 : agent.status === "working", blocked = !party && agent.status === "blocked";
   const phase = working ? elapsed / 1000 : 0;
-  // One frame of the walk is a twelfth of a stride. The road moves the same distance a frame, so planted feet hold.
-  const step = Math.floor(phase / CYCLE * FRAMES);
+  // Each redraw the lead walks one frame of its stride, and the road moves as far, so planted feet hold. Others
+  // walking with it keep its pace, each at its own frame.
+  const leadLook = kind === "monk" ? "monk" : WALK[`${kind}-lead`] ? `${kind}-lead` : "camel-lead", ticks = framesOf(leadLook);
+  const step = Math.floor(phase / TICK);
+  const gait = (look, t) => Math.floor(t * framesOf(look) / ticks + 1e-6) % framesOf(look);
   const scale = height / 180, span = width / scale, layers = [];
   const unit = Math.min(1, span/445), clock = still ? 0 : now / 1000;
   const camped = !working && !blocked && !sea;
@@ -331,7 +341,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     tile(site.land === "china" ? "ride/village-tile" : "ride/village-adobe", groundX(site.delta)-90, 62, 180, 60);
   }
   // The road moves by the lead's stride, so its planted feet stay put.
-  const leader = WALK[kind === "monk" ? "monk" : `${kind}-lead`] ?? WALK["camel-lead"], pace = leader.stride/FRAMES * unit;
+  const leader = WALK[leadLook], pace = leader.stride/ticks * unit;
   paint("field");
   plane("road", Math.floor(step * pace), [112, 180]);
   paint("verge");
@@ -350,9 +360,39 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     const left = x - (east ? k.ox : k.w - k.ox)*u, top = ground - k.oy*u;
     if (size === 1) layers.push(div().absolute().left((x - w*.3)*scale).top((ground - 2)*scale)
       .w(w*.6*scale).h(4*scale).rounded(100).bg("#42263555"));
-    tile(`ride/walk-${look}-${f === FRAMES ? "still" : f}${east ? "" : "-l"}`, left, top, w, h);
+    tile(`ride/walk-${look}-${f < 0 ? "still" : f}${east ? "" : "-l"}`, left, top, w, h);
     const at = (name) => [left + (east ? k[name][0] : k.w - k[name][0])*u, top + k[name][1]*u];
     return { head: at("head"), tail: at("tail"), pole: at("pole"), top: at("top") };
+  };
+  // A traveller of history in their own art (ride-famous-art.js), or a walker of their kind where it has none yet.
+  // pose: "walk" (f strides on), "still", "greet" or "farewell" (frame f), "glance", "sit" (frame f) or "mount". Returns
+  // the point over their head, and draws those who travel with them (a guide, a dog, an entourage) alongside.
+  const figure = (key, kind, pose, f, x, ground, east, size = .7) => {
+    const a = FAMOUS_ART[key], u = unit*size, back = east ? 1 : -1;
+    if (!a) {
+      if (pose === "sit") { piece(kind === "monk" ? "camp-sitter-monk" : `camp-sitter${east ? "-r" : ""}`, x - 14*u, ground); return [x, ground - 40*u]; }
+      if (pose === "mount") return [x, ground];
+      return walker(LOOKS[kind], x, east, pose === "walk", ground).top;
+    }
+    const box = pose === "sit" ? a.sit : pose === "mount" ? a.mount : a;
+    const stride = (art) => Math.floor(f * (a.stride / art.stride) * (art.frames ?? FRAMES) + 1e-6) % (art.frames ?? FRAMES);
+    const name = pose === "walk" ? stride(a) : ["still", "glance", "mount"].includes(pose) ? pose : `${pose}-${f}`;
+    const left = x - (east ? box.ox : box.w - box.ox)*u, top = ground - box.oy*u;
+    for (const c of pose === "mount" ? [] : a.companions ?? []) {
+      const cb = pose === "sit" ? c.sit ?? c : c, cx = x - back*(pose === "sit" ? box.w/2 + cb.w/2 + 4 : c.offset)*u;
+      const cf = pose === "walk" ? `${c.id}-${stride(c)}` : pose === "sit" && c.sit ? `${c.id}-sit-${f % 2}` : `${c.id}-still`;
+      tile(`ride/famous-${key}-${cf}${east ? "" : "-l"}`, cx - (east ? cb.ox : cb.w - cb.ox)*u, ground + (pose === "sit" ? 1 : 0) - cb.oy*u, cb.w*u, cb.h*u);
+    }
+    tile(`ride/famous-${key}-${name}${east ? "" : "-l"}`, left, top, box.w*u, box.h*u);
+    return box === a ? [left + (east ? a.top[0] : a.w - a.top[0])*u, top + a.top[1]*u] : [x, top];
+  };
+  // A traveller of history's name, on a gold plate.
+  const plate = (text, x, y) => {
+    const w = Math.min(150, 18 + text.length*5.6);
+    y = Math.max(y, 18/scale);
+    layers.push(div().absolute().left(Math.round(x*scale - w/2)).top(Math.round(y*scale) - 16).w(w).h(15).rounded(3).border(1).border_color(GOLD)
+      .bg("#4a3d1cf0").flex().items_center().justify_center().font_family(SERIF).font_weight(700).text_size(10).text_color("#ffd76a")
+      .child(div().truncate().child(`★ ${text}`)));
   };
   // A lead rope hangs from the follower's head to the back of the animal it follows, whichever way they face.
   const rope = (a, b, braided, size = 1) => {
@@ -418,9 +458,9 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     if (still || !working || sea) return;
     const PERIOD = 300000, slot = Math.floor(now / PERIOD), t = (now - slot*PERIOD) / 1000;
     if (t > 80 || hash(`letter:${(trip.path ?? []).join(">")}:${slot}`) % 3) return;
-    const near = front + 70*unit, enter = span + 60, gait = Math.floor(clock*5) % FRAMES;
-    const [x, east, f] = t < 40 ? [enter - (enter - near) * t/40, false, gait] : t < 46 ? [near, true, FRAMES] : [near + (t - 46)*18, true, gait];
-    const b = beast(WALK["horse-rider-v4"] ? "horse-rider-v4" : "horse-rider", x, 141, f, .82, east);
+    const look = WALK["horse-rider-v4"] ? "horse-rider-v4" : "horse-rider", trot = Math.floor(clock*5) % framesOf(look), near = front + 70*unit, enter = span + 60;
+    const [x, east, f] = t < 40 ? [enter - (enter - near) * t/40, false, trot] : t < 46 ? [near, true, STILL] : [near + (t - 46)*18, true, trot];
+    const b = beast(look, x, 141, f, .82, east);
     if (t < 43) tile("ride/party-letter", b.pole[0] - 4*unit, b.pole[1] - 3*unit, 8*unit, 4.5*unit);
   };
   // Two scouts riding side by side talk a while, taking turns.
@@ -440,7 +480,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   // Others on this stretch walk the far lane. Agents stand at their real distance. The road's caravans and the
   // traveller of history move too fast for a walk at this scale, so they pass at walking pace when the map has them pass.
   const walker = (look, x, east, moving, ground = 137) => {
-    const f = moving ? Math.floor(clock / CYCLE * FRAMES) % FRAMES : FRAMES;
+    const f = moving ? Math.floor(clock / TICK) % framesOf(look) : STILL;
     return beast(look, x, ground, f, .7, east);
   };
   // A caravan of animals roped head to tail, led on foot by a guide or a monk holding the first one's rope.
@@ -493,14 +533,13 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       const top = caravan(n.kind, x, east, n.train, true);
       if (said.has(`npc:${i}`)) talk.push({ id: `ride-say-npc-${i}`, text: said.get(`npc:${i}`), x, y: top - 3 });
     });
-    const famous = visit && onRoute(visit.route);
-    if (famous && visit.t < 1) {
-      const since = (visit.t - famous.d) * visit.left / (1 - visit.t) / 1000, east = famous.dir > 0;
-      const x = passing(since, east);
-      if (seen(x)) {
-        const top = walker(LOOKS[visit.who.kind], x, east, true).top[1];
-        if (said.has("famous")) talk.push({ id: "ride-say-famous", text: said.get("famous"), x, y: top - 3, gold: true });
-      }
+    for (const v of visits) {
+      const famous = v.who.key !== companion?.key && onRoute(v.route);
+      if (!famous) continue;
+      const east = famous.dir > 0, x = passing((now - v.timeAt(famous.d)) / 1000, east), me = `famous:${v.who.key}`;
+      if (!seen(x)) continue;
+      const top = figure(v.who.key, v.who.kind, "walk", clock / TICK / FRAMES, x, 137, east)[1];
+      if (said.has(me)) talk.push({ id: `ride-say-${me}`, text: said.get(me), x, y: top - 3, gold: true });
     }
     // Townsfolk, innkeepers, herders and ferrymen speaking with this traveller come to the roadside.
     for (const t of talks) {
@@ -536,7 +575,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   // wagon, and who stops falls back to it, over SHIFT; a still view shows them where they end up.
   const riding = () => {
     const u = unit, draft = kind === "horse" ? "horse-pack" : "camel-pack", members = party.members;
-    const frame = (i, look) => working ? Math.floor((step + i*3) * (leader.stride / WALK[look].stride) + 1e-6) % FRAMES : FRAMES;
+    const frame = (i, look) => working ? gait(look, (step + i*ticks/4) * (leader.stride / WALK[look].stride)) : STILL;
     const eased = (since) => {
       const t = still || since == null ? 1 : Math.max(0, Math.min(1, (now - since) / SHIFT));
       return t * t * (3 - 2*t);
@@ -590,10 +629,24 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     members.filter((m) => m.role === "waiting" || m.role === "error").slice(0, 3)
       .forEach((m, j) => signal(m, Math.max(back, wagonX - (62 + j*36)*u), 156, frame(5 + j, "guide")));
     let top = wagon.top[1];
+    if (companion) alongside(Math.min(span - 60*u, (riders.length ? Math.max(...riders.map((r) => r.x)) : lead) + 105*u), u);
     [...riders, ...leaving].filter((r) => !r.far).forEach((r, n) => { const b = ride(r, n); if (r.i === 0) top = b.top[1]; });
     if (scouts.length > SHOWN) label({ address: "" }, Math.min(span - 40, slot(SHOWN - 1) + 60*u), 112, `+${scouts.length - SHOWN} more`);
     ripples();
     return top;
+  };
+  // A traveller of history riding with the party, in the far lane beside it: a greeting as they fall in, and after they
+  // part, a farewell as they ride on ahead.
+  const alongside = (x0, u) => {
+    const a = FAMOUS_ART[companion.key], gone = companion.parting != null ? (now - companion.parting) / 1000 : null;
+    const greeting = gone == null && !still && now - companion.since < 4000;
+    const pose = greeting ? "greet" : gone != null && gone < 3 ? "farewell" : working || gone != null ? "walk" : "still";
+    const f = pose === "greet" ? Math.floor((now - companion.since) / 500) % 4 : pose === "farewell" ? Math.floor(gone*2) % 2
+      : pose === "walk" ? step / ticks * (leader.stride / (a?.stride ?? leader.stride)) : 0;
+    const x = x0 + (gone ?? 0)*30*u, [tx, ty] = figure(companion.key, companion.kind, pose, f, x, 150, true, 1);
+    plate(companion.name, tx, ty - 4);
+    const me = `famous:${companion.key}`;
+    if (said.has(me)) talk.push({ id: `ride-say-${me}`, text: said.get(me), x: tx, y: ty - 20, gold: true });
   };
   // At sea the party is aboard one dhow, never camped: under sail while anyone works, at anchor with the sail furled
   // while nobody does. Those working stand on deck as its crew, those resting sit aft as passengers, and those
@@ -615,13 +668,13 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     // The crew pace the deck while the ship sails, each a step apart.
     const spots = [-.9, .3, 1.4, -1.6, 2.0];
     crew.slice(0, spots.length).forEach((m, i) => {
-      const f = set ? Math.floor(step/2 + i*3) % FRAMES : FRAMES;
+      const f = set ? gait("guide", step/2 + i*ticks/4) : STILL;
       const b = beast("guide", at(spots[i]), deck + 2*u, f, .78);
       label(m, b.top[0], b.top[1] - 4);
       if (said.has(m.address)) talk.push({ id: `ride-say-${m.address}`, text: said.get(m.address), x: b.top[0], y: b.top[1] - 20 });
     });
     if (crew.length > spots.length) label({ address: "" }, at(2.6), deck - 70*u, `+${crew.length - spots.length} crew`);
-    flagged.slice(0, 2).forEach((m, j) => signal(m, at(2.55 - j*.5), deck + 2*u, FRAMES, .78));
+    flagged.slice(0, 2).forEach((m, j) => signal(m, at(2.55 - j*.5), deck + 2*u, STILL, .78));
     return deck - 60*u;
   };
   const talk = [];
@@ -643,7 +696,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     const roll = hash(`${agent.address}:${Math.round(distance)}`), u = cu, g = 148, size = cu / unit;
     const felt = ["tarim", "gobi", "sogdiana", "pamir", "tibet"].includes(next.land);
     // The wagon stands where it stopped; once the camp is up it is drawn back out of the way, behind the fire.
-    if (party) beast("wagon", lead + (at >= 2 ? 30 : 175)*u, at >= 2 ? g - 24 : g + 2, FRAMES, size * (at >= 2 ? .7 : 1));
+    if (party) beast("wagon", lead + (at >= 2 ? 30 : 175)*u, at >= 2 ? g - 24 : g + 2, STILL, size * (at >= 2 ? .7 : 1));
     if (at >= 2) {
       const home = piece(felt ? "camp-yurt" : "camp-tent", lead + 140*u, g - 4);
       if (kind !== "monk" && at >= 3) flag(lead + 140*u + home + 62.9*u, g - 5.4*u, 1.29*u);
@@ -656,8 +709,8 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       if (kind !== "monk") piece(`${couched}-lead`, lead - 90*u, g + 1);
       piece("camp-bags", lead - 8*u, g + 2);
     } else {
-      beast(standing, lead - 230*u, g - 4, FRAMES, size*.9);
-      beast(standing, lead - 140*u, g + 1, FRAMES, size);
+      beast(standing, lead - 230*u, g - 4, STILL, size*.9);
+      beast(standing, lead - 140*u, g + 1, STILL, size);
     }
     if (at >= 1) piece("camp-rug", lead + 30*u, g + 5);
     // Who is in camp: those that need you stand under their pennants, the rest sit at the fire once it is lit.
@@ -665,20 +718,23 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     const flagged = members.filter((m) => m.role === "waiting" || m.role === "error").slice(0, 3);
     const seated = members.filter((m) => !flagged.includes(m)).slice(0, at >= 1 ? 4 : 3);
     const friends = ["camp-sitter-lute", "camp-sitter-tea", ...(kind === "monk" ? [] : ["camp-sitter-monk"])];
+    // A traveller of history keeping company takes the place across the fire.
+    const seats = companion && companion.parting == null ? [72, 176, 202] : [124, 72, 168];
     if (at >= 1) seated.forEach((m, i) => {
       if (i === 0) piece(m.kind === "monk" ? "camp-sitter-monk-r" : "camp-sitter-r", seat.x - 14*u, g + 2);
-      else piece(friends[(roll + i) % friends.length], lead + [124, 72, 168][i - 1]*u, g + 2 + (i === 2 ? 3 : 0));
-      if (party) label(m, i ? lead + [124, 72, 168][i - 1]*u + 14*u : seat.x, g + 22*u);
+      else piece(friends[(roll + i) % friends.length], lead + seats[i - 1]*u, g + 2 + (i === 2 ? 3 : 0));
+      if (party) label(m, i ? lead + seats[i - 1]*u + 14*u : seat.x, g + 22*u);
     });
+    if (companion) guest(u, g, size, at);
     // Standing about at the halt, each now and then waves, stretches or looks round.
     else seated.forEach((m, i) => {
       const gesture = ["idle", "wave", "idle", "reach"][(Math.floor(clock / 8) + i*3) % 4], [w, h] = CAMP[`stand-${gesture}`] ?? CAMP["camp-sitter"];
       const x = lead - 70*u + i*34*u;
       if (CAMP[`stand-${gesture}`]) piece(`stand-${gesture}-r`, x - w*cu/2, g + 3);
-      else beast("guide", x, g + 3, FRAMES, size);
+      else beast("guide", x, g + 3, STILL, size);
       if (party) label(m, x, g + 3 - h*cu - 4);
     });
-    flagged.forEach((m, i) => signal(m, lead - (at >= 1 ? 40 : 170)*u - i*34*u, g + 4, FRAMES, size));
+    flagged.forEach((m, i) => signal(m, lead - (at >= 1 ? 40 : 170)*u - i*34*u, g + 4, STILL, size));
     if (at >= 3) piece("camp-pot", fireX - 13.5*u, g + 2);
     if (at >= 1 && sky.night < .5 && biome !== "snow") for (let i = 0; i < 3; i++) {
       const drift = (clock*3 + i*9) % 27;
@@ -690,6 +746,24 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       layers.push(svg(`${ART}/${biome === "dunes" ? "vulture" : "bird"}-${(Math.floor(clock*2) + i) % 2 ? "a" : "b"}.svg`)
         .absolute().left(x*scale).top(y*scale).w(9*u*scale).h(6*u*scale));
     }
+  };
+  // A traveller of history at the party's camp: across the fire once it is lit, their mount standing behind; at a halt,
+  // standing by, looking round now and then. After they part, they ride on ahead, waving.
+  const guest = (u, g, size, at) => {
+    const a = FAMOUS_ART[companion.key], gone = companion.parting != null ? (now - companion.parting) / 1000 : null;
+    let top;
+    if (gone != null) top = figure(companion.key, companion.kind, gone < 3 ? "farewell" : "walk", gone < 3 ? Math.floor(gone*2) % 2
+      : clock / TICK / FRAMES, lead + 210*u + gone*30*u, g + 2, true, size);
+    else if (at >= 1) {
+      if (a?.mounted) figure(companion.key, companion.kind, "mount", 0, lead + 272*u, g + 6, false, size*.85);
+      top = figure(companion.key, companion.kind, "sit", Math.floor(clock / 5) % 2, fireX + 40*u, g + 2, false, size);
+    } else {
+      const t = now - companion.since, pose = !still && t < 4000 ? "greet" : !still && Math.floor(clock) % 30 < 2 ? "glance" : "still";
+      top = figure(companion.key, companion.kind, pose, Math.floor(t / 500) % 4, lead + 60*u, g + 2, false, size);
+    }
+    plate(companion.name, top[0], top[1] - 4);
+    const me = `famous:${companion.key}`;
+    if (said.has(me)) talk.push({ id: `ride-say-${me}`, text: said.get(me), x: top[0], y: top[1] - 20, gold: true });
   };
   // Firelight, the lantern and fireflies are drawn over the night veil.
   const lights = () => {
@@ -716,7 +790,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   else {
     const horse = kind === "horse", pack = horse ? "horse-pack" : "camel-pack", gap = (horse ? 80 : 92)*unit;
     // Walkers with a shorter or longer stride than the lead step faster or slower to keep its pace.
-    const frame = (i, look) => working ? Math.floor((step + i*3) * (leader.stride / WALK[look].stride) + 1e-6) % FRAMES : FRAMES;
+    const frame = (i, look) => working ? gait(look, (step + i*ticks/4) * (leader.stride / WALK[look].stride)) : STILL;
     const train = [];
     tracks(lead + 20*unit);
     if (ford != null) tile("ride/party-ford", ford - 120*unit, 141, 240*unit, 16*unit, .9);

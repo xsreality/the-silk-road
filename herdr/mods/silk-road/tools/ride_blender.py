@@ -278,19 +278,25 @@ def sample(arm, action, u):
     arm.animation_data.action = None
 
 
-def even(pose_at, feet, forward, steps=144):
+def even(pose_at, feet, forward, steps=144, floor=0.0):
     """Times through the loop at which the body has moved evenly, judged by the lowest foot, and the metres it moves.
-    The models walk in place, so the foot on the ground slides back as fast as the body would go forward."""
+    The models walk in place, so the foot on the ground slides back as fast as the body would go forward. With a
+    floor, the body is taken to move at least that share of its mean pace, so a moment when no foot pushes back is
+    not skipped in one frame."""
     marks = []
     for k in range(steps):
         pose_at(k / steps)
         update()
         marks.append([(p.dot(forward), p.z) for p in feet()])
-    moved = [0.0]
+    pushes = []
     for k in range(steps):
         now, then = marks[k], marks[(k + 1) % steps]
         down = min(range(len(now)), key=lambda f: now[f][1])
-        moved.append(moved[-1] + max(0.0, now[down][0] - then[down][0]))
+        pushes.append(max(0.0, now[down][0] - then[down][0]))
+    mean = sum(pushes) / steps
+    moved = [0.0]
+    for push in pushes:
+        moved.append(moved[-1] + max(push, floor * mean))
     total, times = moved[-1], []
     for i in range(FRAMES):
         goal = total * i / FRAMES
@@ -329,6 +335,14 @@ class Beast:
         self.top = ray(saddle + UP * 3, -UP) or saddle
         self.bone = "Torso2"
         self.hooves = "FF.L" in body.vertex_groups
+        if not self.hooves:
+            # The camel's hooves sit well below its leg bones: its feet are found on the mesh, without the smoothing
+            # so its vertices keep their places.
+            for m in body.modifiers:
+                if m.type == "SUBSURF":
+                    m.show_viewport = False
+            names = {g.index: g.name for g in body.vertex_groups}
+            self.legs = [[v.index for v in body.data.vertices if any(names[e.group] == leg and e.weight > 0.5 for e in v.groups)] for leg in LEGS]
 
     def pose_at(self, u):
         sample(self.arm, self.action, u)
@@ -336,14 +350,50 @@ class Beast:
 
     def pose(self, i):
         self.pose_at(self.times[i] if i < FRAMES else None)
+        if getattr(self, "lift", None):
+            update()
+            (self.arm.parent or self.arm).location.z = self.base + self.lift[i]
 
     def feet(self):
-        # The horse's hooves hang from its free foot bones; the camel's were moved onto its legs.
+        if not self.hooves:
+            ev = self.body.evaluated_get(bpy.context.evaluated_depsgraph_get())
+            m, w = ev.to_mesh(), ev.matrix_world
+            out = [min((w @ m.vertices[i].co for i in leg), key=lambda p: p.z) for leg in self.legs]
+            ev.to_mesh_clear()
+            return out
+        # The horse's hooves hang from its free foot bones.
         names = [f"{foot}.{side}" for foot in ("FF", "FFB") for side in "LR"] if self.hooves else [f"{end}LowerLeg.{side}" for end in ("Front", "Back") for side in "LR"]
         return [bone(self.arm, n, end) for n in names for end in (("head", "tail") if self.hooves else ("tail",))]
 
     def walk(self):
-        self.times, self.metres = even(self.pose_at, self.feet, self.forward)
+        # The camel's feet all stall at once as its weight shifts, so frames spaced by distance alone would skip that
+        # part of the stride; and its walk lifts every foot for a moment, so each frame is set down on its lowest foot.
+        self.times, self.metres = even(self.pose_at, self.feet, self.forward, floor=0.0 if self.hooves else 0.3)
+        if not self.hooves:
+            self.base, self.lift = (self.arm.parent or self.arm).location.z, []
+            lows = []
+            for i in range(FRAMES + 1):
+                self.pose_at(self.times[i] if i < FRAMES else None)
+                lows.append(self.lowest())
+            self.lift = [min(lows) - z for z in lows]
+
+    def lowest(self):
+        """How low the body reaches in the picture, smoothing and all, in metres of height. The camera looks down a
+        little, so a planted foot on the far side shows higher than one on the near side: it is the picture that must
+        touch the ground line."""
+        right = Vector((self.forward.x, self.forward.y, 0)).normalized()
+        up = right.cross((Quaternion(right, -TILT) @ UP.cross(right)).normalized())
+        subs = [m for m in self.body.modifiers if m.type == "SUBSURF"]
+        for m in subs:
+            m.show_viewport = True
+        update()
+        ev = self.body.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        mesh, w = ev.to_mesh(), ev.matrix_world
+        z = min((w @ v.co).dot(up) for v in mesh.vertices) / up.z
+        ev.to_mesh_clear()
+        for m in subs:
+            m.show_viewport = False
+        return z
 
     def flank(self, along, down):
         """The surface of both flanks, along metres forward of the saddle and down metres below its top."""
@@ -1222,8 +1272,13 @@ WALKERS = {
     **{f"{kind}-rider-v{i}": (camel_walker if kind == "camel" else horse_walker)(look=LOOKS[i]) for kind in ("camel", "horse") for i in range(1, len(LOOKS))},
 }
 
+# A camel's stride is half as long again as a horse's: drawn in more frames, one a redraw, its party keeps the horse's
+# pace over the ground and its feet stay planted.
+CAMEL_FRAMES = 18
+
 if __name__ == "__main__":
     argv = sys.argv[sys.argv.index("--") + 1:]
     out = Path(argv[0])
     for name in argv[1:] or WALKERS:
+        FRAMES = CAMEL_FRAMES if name.startswith("camel-") else 12
         {**WALKERS, **CAMP}[name](out, name)
