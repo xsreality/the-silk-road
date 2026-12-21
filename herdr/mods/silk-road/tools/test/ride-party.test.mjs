@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { walk } from "./scene.mjs";
-import { rideAlong, landscape, riderOf, wareOf } from "../../ride.js";
+import { rideAlong, landscape, riderOf, wareOf, errands, ERRAND } from "../../ride.js";
 import { EDGES } from "../../scene.js";
 import { WALK } from "../../ride-walk.js";
 import { KEEPSAKES } from "../../encounters.js";
@@ -129,4 +129,34 @@ test("none of it moves the journey", () => {
   draw({ trip, sky: NIGHT, goods: { cargo: ["silk"], keepsakes: ["faxian"] }, banner: 2 });
   draw({ trip, members: null });
   assert.equal(JSON.stringify(trip), copy);
+});
+
+test("helpers go in a pack train, laden while they work, and at sea in boats in tow, rowing while they work", () => {
+  const helper = (status, extra = {}) => ({ address: `h-${status}`, name: `h-${status}`, status, since: NOW - 3e5, doneAt: null, machine: null, ...extra });
+  const helpers = [helper("working"), helper("blocked"), helper("done")];
+  const texts = (tree) => [...walk(tree)].flatMap((el) => el.kids.filter((k) => typeof k === "string"));
+  const land = draw({ helpers });
+  assert.ok(has(land, /walk-camel-pack-/) && has(land, /walk-camel-bare-/), "laden while working, unladen once done");
+  assert.ok(has(land, /signal-wait-/), "one that needs you raises a pennant");
+  assert.ok(texts(land).includes("3 helpers  ·  1 working  ·  1 needs you"));
+  assert.ok(!has(draw(), /walk-camel-bare-/), "no helpers, no train");
+  assert.ok(has(draw({ helpers, stage: "settled", members: crew(3, "resting") }), /walk-camel-bare-still/), "tethered at camp");
+  const lane = EDGES.find((e) => e.sea), sea = draw({ helpers, trip: { path: [lane.a, lane.b], d: .5 } });
+  const boats = sources(sea).filter((s) => /walk-skiff-/.test(s));
+  assert.equal(boats.length, 3);
+  assert.equal(boats.filter((s) => /still/.test(s)).length, 2, "only the working rower pulls");
+  assert.ok(!has(sea, /walk-camel-(pack|bare)-/));
+  for (const f of ["0", "11", "still"]) for (const look of ["skiff", "camel-bare", "horse-bare"]) for (const side of ["", "-l"])
+    assert.ok(existsSync(new URL(`art/ride/walk-${look}-${f}${side}.png`, mod)), `${look}-${f}${side}`);
+});
+
+test("a messenger rides off as a helper starts and back as it is done, further for one on another computer", () => {
+  const says = (tree) => [...walk(tree)].filter((el) => el.elId?.startsWith("ride-say-errand-")).map((el) => JSON.stringify(el.kids));
+  const one = (h) => draw({ helpers: [{ address: "h", name: "cleanup", status: "working", since: NOW - 3e5, doneAt: null, machine: null, ...h }] });
+  assert.match(says(one({ since: NOW - 2000 }))[0], /Off with cleanup!/);
+  assert.match(says(one({ since: NOW - 2000, address: "vm/h", machine: "vm" }))[0], /Off to vm with cleanup!/);
+  assert.deepEqual(says(one({ since: NOW - ERRAND.out - 1 })), [], "out of sight");
+  assert.equal(errands([{ since: NOW - ERRAND.out - 1, machine: "vm" }], NOW).length, 1, "another computer is further away");
+  assert.match(says(one({ status: "done", doneAt: NOW - ERRAND.back * .8 }))[0], /cleanup is done!/);
+  assert.deepEqual(says(one({ status: "done", doneAt: NOW - ERRAND.back - 1 })), [], "back with the party");
 });

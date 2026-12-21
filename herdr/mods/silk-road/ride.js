@@ -195,6 +195,24 @@ export function wareOf(good) {
     : /jade/.test(good) ? "jade" : /silk/.test(good) ? ["crimson", "saffron", "indigo"][h % 3] : HUES[h % HUES.length];
   return `party-cargo-${shape}-${hue}`;
 }
+// A messenger goes on each helper's errand: out of sight as the helper starts, and back as it is done. One sent to
+// another computer has further to go. t runs from 0 to 1 over the ride.
+export const ERRAND = { out: 14000, back: 24000, far: 1.6 };
+export function errands(helpers, now) {
+  const out = [];
+  for (const h of helpers) {
+    const k = h.machine ? ERRAND.far : 1, gone = now - (h.since ?? -Infinity), back = now - (h.doneAt ?? -Infinity);
+    if (gone >= 0 && gone < ERRAND.out*k) out.push({ h, way: "out", t: gone / (ERRAND.out*k) });
+    else if (h.status === "done" && back >= 0 && back < ERRAND.back*k) out.push({ h, way: "back", t: back / (ERRAND.back*k) });
+  }
+  return out.slice(0, 2);
+}
+// How many helpers are drawn; the rest are counted on the train's name plate.
+export const HELD = 4;
+export function helperTally(helpers) {
+  const n = helpers.length, w = helpers.filter((h) => h.status === "working").length, b = helpers.filter((h) => h.status === "blocked").length;
+  return [`${n} helper${n === 1 ? "" : "s"}`, w && `${w} working`, b && `${b} need${b === 1 ? "s" : ""} you`].filter(Boolean).join("  ·  ");
+}
 // At most 18% more scheduled draws than the old 160 ms cadence, only while riding.
 // The artwork still plays at its original speed, independent of the redraw timer.
 export const FRAME = 136, CAMP_FRAME = 200;
@@ -205,9 +223,11 @@ const framesOf = (look) => WALK[look]?.frames ?? FRAMES;
 // role }], stage, working }, roles and stage as party.js gives them. Without it the agent rides alone.
 // `companion`: a traveller of history keeping the party company (companions.js), as { key, kind, name, since, parting },
 // `parting` the moment they parted while they ride off.
+// `helpers`: the terminals the party's agents started, as { address, name, status, since, doneAt, machine }, status one
+// of working, blocked, done or idle; `machine` is set for one running on another computer.
 export function rideAlong({ trip, agent, name, kind, season, sky, width, height, elapsed, leave,
   now = 0, still = false, company = [], said = new Map(), talks = [], visits = [], party = null, banner = null,
-  goods = { cargo: [], keepsakes: [] }, companion = null }) {
+  goods = { cargo: [], keepsakes: [] }, companion = null, helpers = [] }) {
   const mix = lands(trip, season);
   const here = landscape(trip, season);
   const { edge, fraction, prev, next, biome, altitude, distance, remaining, crossing, site } = here;
@@ -572,6 +592,75 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     if (said.has(m.address)) talk.push({ id: `ride-say-${m.address}`, text: said.get(m.address), x: px - 16*k, y: py - 60*k });
     return body;
   };
+  // The helpers: a pack animal each, laden while it works and unladen once its work is delivered; at sea a boat each,
+  // its rower pulling while it works. One that needs you raises a pennant.
+  const crew = helpers.slice(0, HELD);
+  const pennant = (h, [px, py], k) => {
+    if (h.status === "blocked") tile(`ride/signal-wait-${still ? 0 : Math.floor(clock*1.5) % 2}`, px - 36*k, py - 40*k, 40*k, 58*k);
+  };
+  const plateOver = (tops) => {
+    const seen = tops.filter(([x]) => x > 0 && x < span);
+    if (!seen.length) return;
+    const half = (Math.min(130, 14 + helperTally(helpers).length*5.6)/2 + 6)/scale;
+    const x = Math.max(half, Math.min(span - half, seen.reduce((sum, t) => sum + t[0], 0) / seen.length));
+    label({ address: "" }, x, Math.min(...seen.map((t) => t[1])) - 4, helperTally(helpers));
+  };
+  const looks = (h) => `${kind === "horse" ? "horse" : "camel"}-${h.status === "working" ? "pack" : "bare"}`;
+  // On the road they keep to the far lane beside the wagon, roped head to tail and led by a drover on foot.
+  const packTrain = (front, ground, f, shore = -Infinity) => {
+    if (!crew.length) return;
+    const size = .72, u = unit*size, tops = [];
+    let x = front, ahead = null, first = null;
+    for (const [j, h] of crew.entries()) {
+      const look = looks(h), k = WALK[look];
+      if (ahead) x = ahead[0] - (k.head[0] - k.ox)*u - 4*unit;
+      if (x - k.ox*u < shore) break;
+      const b = beast(look, x, ground + (j % 2)*1.5, f(j, look), size);
+      if (ahead) rope(b.head, ahead, kind === "horse", size);
+      pennant(h, b.pole, .6*unit);
+      tops.push(b.top);
+      first ??= b;
+      ahead = b.tail;
+    }
+    if (!first) return;
+    const drover = beast("guide", first.head[0] + 20*u, ground + 2, f(crew.length, "guide"), size);
+    rope(first.head, drover.head, kind === "horse", size);
+    plateOver(tops);
+  };
+  // At camp they stand tethered in a row behind the couched animals, facing the fire.
+  const tethered = (x0, ground, size) => {
+    const tops = [];
+    crew.forEach((h, j) => {
+      const b = beast(looks(h), x0 + j*48*unit*size, ground - (j % 2)*2, STILL, size);
+      pennant(h, b.pole, .6*unit);
+      tops.push(b.top);
+    });
+    plateOver(tops);
+  };
+  const towed = (tail, keel) => {
+    const size = .9, u = unit*size, k = WALK.skiff, tops = [];
+    crew.forEach((h, j) => {
+      const rowing = h.status === "working" && !still, bob = still ? 0 : Math.sin(clock*1.3 + j*1.7)*1.2;
+      const b = beast("skiff", tail[0] - (k.head[0] - k.ox)*u - 24*unit, keel + bob, rowing ? Math.floor(clock*4 + j*5) % framesOf("skiff") : STILL, size);
+      rope(b.head, tail, false, size);
+      pennant(h, b.pole, .6*unit);
+      tops.push(b.top);
+      tail = b.tail;
+    });
+    plateOver(tops);
+  };
+  // The messenger on a helper's errand rides off ahead of the party, or rides back to it and says the work is done;
+  // at sea a boat rows. `front` is the head of the party, `keel` the waterline at sea.
+  const errand = (front, keel = 166) => errands(helpers, now).forEach(({ h, way, t }, n) => {
+    const near = front + (60 + n*80)*unit, gone = span + 80, back = way === "back";
+    const there = still ? 0 : back ? 1 - Math.min(1, t / .7) : t, moving = !still && (!back || t < .7);
+    const x = near + (gone - near)*there, east = !back;
+    const look = sea ? "skiff" : WALK["horse-rider-v4"] ? "horse-rider-v4" : "horse-rider";
+    const f = moving ? Math.floor(clock*(sea ? 4 : 5)) % framesOf(look) : STILL;
+    const b = beast(look, x, sea ? keel - n*6 : 141 - n*4, f, .82, east);
+    if (back ? t >= .55 || still : t < .45) talk.push({ id: `ride-say-errand-${h.address}`, x: b.top[0], y: b.top[1] - 4,
+      text: back ? `${h.name} is done!` : h.machine ? `Off to ${h.machine} with ${h.name}!` : `Off with ${h.name}!` });
+  });
   // The party on the road. Scouts ride ahead in two lanes, the first under the banner; the wagon follows, drawn by
   // a pack animal, with those resting in it; those who need you walk beside it. Who starts work comes up from the
   // wagon, and who stops falls back to it, over SHIFT; a still view shows them where they end up.
@@ -613,7 +702,9 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     tracks((riders.length ? Math.max(...riders.map((r) => r.x)) : wagonX) + 20*u);
     if (ford != null) tile("ride/party-ford", ford - 120*u, 141, 240*u, 16*u, .9);
     messenger(riders.length ? Math.max(...riders.map((r) => r.x)) : wagonX);
+    errand(riders.length ? Math.max(...riders.map((r) => r.x)) : wagonX);
     [...riders, ...leaving].filter((r) => r.far).forEach((r, n) => ride(r, n + 4));
+    packTrain(wagonX + 90*u, 139, (j, look) => frame(6 + j, look), back);
     const shafts = wagonX + (W.head[0] - W.ox)*u;
     const animal = beast(draft, shafts - (D.tail[0] - D.ox)*u - 4*u, 149, frame(1, draft));
     const wagon = beast("wagon", wagonX, 152, frame(2, "wagon"));
@@ -656,6 +747,8 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   const sailing = () => {
     const u = unit, set = working, members = party.members, [w, h] = CAMP[set ? "ship-sail" : "ship-anchored"];
     const mid = lead + 20*u, keel = 168 + Math.sin(clock*1.3)*(set ? 1.2 : .5), deck = keel - 40*u;
+    towed([mid - w/2*u + 4*u, keel - 22*u], keel - 2);
+    errand(mid + w/2*u, keel - 2);
     tile(`ride/${set ? "ship-sail" : "ship-anchored"}`, mid - w/2*u, keel - h*u, w*u, h*u);
     const at = (m) => mid + m*26.4*u;
     const crew = members.filter((m) => m.role === "scout"), aboard = members.filter((m) => m.role === "resting");
@@ -698,6 +791,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     const roll = hash(`${agent.address}:${Math.round(distance)}`), u = cu, g = 148, size = cu / unit;
     const felt = ["tarim", "gobi", "sogdiana", "pamir", "tibet"].includes(next.land);
     // The wagon stands where it stopped; once the camp is up it is drawn back out of the way, behind the fire.
+    tethered(lead - 250*u, g - 16, .62*size);
     if (party) beast("wagon", lead + (at >= 2 ? 30 : 175)*u, at >= 2 ? g - 24 : g + 2, STILL, size * (at >= 2 ? .7 : 1));
     if (at >= 2) {
       const home = piece(felt ? "camp-yurt" : "camp-tent", lead + 140*u, g - 4);
@@ -737,6 +831,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       if (party) label(m, x, g + 3 - h*cu - 4);
     });
     flagged.forEach((m, i) => signal(m, lead - (at >= 1 ? 40 : 170)*u - i*34*u, g + 4, STILL, size));
+    errand(lead + 150*u);
     if (at >= 3) piece("camp-pot", fireX - 13.5*u, g + 2);
     if (at >= 1 && sky.night < .5 && biome !== "snow") for (let i = 0; i < 3; i++) {
       const drift = (clock*3 + i*9) % 27;
@@ -786,7 +881,12 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   };
   let leadTop = 144 - 84*unit;
   if (sea && party) leadTop = sailing();
-  else if (sea) sprite("felucca", lead, 84, 0);
+  else if (sea) {
+    const w = 84*unit*SPRITES.felucca.w/SPRITES.felucca.h;
+    towed([lead - w/2 + 6*unit, 132], 150);
+    errand(lead + w/2, 150);
+    sprite("felucca", lead, 84, 0);
+  }
   else if (camped) pitch();
   else if (party) leadTop = riding();
   else {
@@ -797,6 +897,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     tracks(lead + 20*unit);
     if (ford != null) tile("ride/party-ford", ford - 120*unit, 141, 240*unit, 16*unit, .9);
     messenger(lead + 30*unit);
+    packTrain(lead + 10*unit, 139, (j, look) => frame(4 + j, look));
     for (let i = 2; i >= 1; i--) train.push(beast(pack, lead - (kind === "monk" ? 30*unit : 0) - gap*i, 148 + i%2*2, frame(i, pack)));
     lashed(train[0].tail[0] + 8*unit, train[0].top[1] + 10*unit, unit);
     charms(train[1].tail[0] + 4*unit, train[1].top[1] + 12*unit, unit);
@@ -806,6 +907,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     if (kind !== "monk") flag(head.pole[0], head.pole[1], unit);
     rope(train[0].head, train[1].tail, horse);
     rope(train[1].head, head.tail, horse);
+    errand(lead + 30*unit);
     if (working && biome !== "snow" && biome !== "fields") for (const b of [...train, head])
       tile(glow > .3 ? "ride/dust-gold" : "ride/dust", b.tail[0] - 36*unit - Math.floor(step)%2*4, 135, 44*unit, 14*unit);
     if (kind !== "monk") {

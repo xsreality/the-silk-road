@@ -22,7 +22,7 @@ OUT = MOD / "art" / "ride"
 FRAMES = 12
 # Ride units for each pixel of a sprite.
 UNIT = 0.6
-WALKERS = ["camel-lead", "camel-rider", "camel-pack", "horse-lead", "horse-rider", "horse-pack", "guide", "monk", "wagon"]
+WALKERS = ["camel-lead", "camel-rider", "camel-pack", "horse-lead", "horse-rider", "horse-pack", "guide", "monk", "wagon", "skiff", "camel-bare", "horse-bare"]
 # Riders in the looks of tools/ride_blender.py LOOKS, one look to each agent.
 WALKERS += [f"{kind}-rider-v{i}" for kind in ("camel", "horse") for i in range(1, 6)]
 # Sunlight thresholds between the five light steps, and each step's brightness and tint: cool shadows, warm light.

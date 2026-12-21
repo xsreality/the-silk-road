@@ -859,7 +859,7 @@ def camel_walker(rider=True, pack=False, look=None):
         s = reset()
         b = camel(look["camel"]) if look else camel()
         saddle_cloth(b, 1.1, 0.95, seed=3 if pack else 1, **({"colours": look["cloth"]} if look else {}))
-        extra = lambda: {}
+        extra = lambda: {"pole": b.top + UP * 0.2, "top": b.top + UP * 0.35}
         if pack:
             bundles(b, [(-0.05, 0.12, 0.15, 0.8), (-0.05, -0.12, 0.15, 0.8), (0.02, 0.0, 0.12, 0.6)],
                     ["#2c4a86", "#2c4a86", "#8c3a2c"])
@@ -881,7 +881,7 @@ def horse_walker(rider=True, pack=False, look=None):
         s = reset()
         b = horse(look["horse"]) if look else horse()
         saddle_cloth(b, 0.62, 0.7, seed=5 if pack else 2, colours=look["horse_cloth"] if look else ("#273f78", "#c9963c", "#e9c46a", "#8d2a25"))
-        extra = lambda: {}
+        extra = lambda: {"pole": b.top + UP * 0.2, "top": b.top + UP * 0.35}
         if pack:
             bundles(b, [(0.0, 0.0, 0.12, 0.55), (0.0, 0.0, 0.1, 0.4)], ["#7a3a2c", "#d6b26a"])
             bags(b, 0.0, 0.25, "#6b4429")
@@ -1211,6 +1211,92 @@ def ship(furled):
     return build
 
 
+def skiff(out, name):
+    """A rowing boat seen from the side, bow to the east, its rower on the thwart facing the stern, in FRAMES poses of
+    one stroke: the blades dip at the catch and sweep aft, then lift and swing forward. x = 0 is its middle; the
+    blades never reach below the keel, so the sea can be drawn over its foot."""
+    s = reset()
+    planks, rail, band = material("hull", "#7a4e2e"), material("rail", "#4a2c1c"), material("band", "#c9b48a")
+    L, top = 1.7, 0.55
+
+    def section(u, v):
+        beam = 0.55 * max(0.0, 1 - abs(2 * u - 1) ** 2.6) ** 0.5 + 0.02
+        rise = top + 0.22 * max(0, 2 * u - 1) ** 3 + 0.12 * max(0, 1 - 2 * u) ** 3
+        keel = 0.04 + (rise - 0.1) * abs(2 * u - 1) ** 2.4
+        a = v * math.pi
+        return Vector(((u - 0.5) * 2 * L, beam * math.cos(a), rise - (rise - keel) * math.sin(a) ** 0.7))
+    grid("hull", 40, 12, section, planks)
+    grid("band", 40, 1, lambda u, v: section(u, 0) + Vector((0, -0.01, -0.08 - 0.06 * v)), band)
+    grid("rail", 40, 1, lambda u, v: section(u, 0) + Vector((0, -0.01, 0.05 * v)), rail)
+    seat = Vector((0.25, 0, 0.26))
+    bpy.ops.mesh.primitive_cube_add(location=seat, scale=(0.12, 0.5, 0.03))
+    bpy.context.object.data.materials.append(rail)
+
+    man, _ = person("guide", robe=False)
+    face(man, -EAST)
+    bones = man.pose.bones
+    held = {side: bones[f"LowerLeg.{side}"].matrix.inverted() @ bones[f"Foot.{side}"].matrix for side in "LR"}
+    for bone_name, rot in SITTING.items():
+        if bone_name.startswith(("UpperLeg", "LowerLeg")):
+            bones[bone_name].rotation_quaternion = turn(rot)
+    update()
+    for side in "LR":
+        bones[f"Foot.{side}"].matrix = bones[f"LowerLeg.{side}"].matrix @ held[side]
+    update()
+    root = man.parent or man
+    root.location += seat + UP * 0.04 - bone(man, "Hips", "head")
+    update()
+
+    # Each hand reaches for its oar's handle; the oars pivot on locks a little aft of the seat.
+    hands = {}
+    for side in "LR":
+        target = bpy.data.objects.new(f"grip-{side}", None)
+        s.collection.objects.link(target)
+        ik = bones[f"LowerArm.{side}"].constraints.new("IK")
+        ik.target, ik.chain_count = target, 2
+        hands[side] = target
+    wood = material("oar", "#9a6a3a")
+    oars = {}
+    for side, y in (("L", -1), ("R", 1)):
+        bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.022, depth=1.0)
+        shaft = bpy.context.object
+        shaft.data.materials.append(wood)
+        bpy.ops.mesh.primitive_cube_add(scale=(0.05, 0.012, 0.2))
+        blade = bpy.context.object
+        blade.data.materials.append(wood)
+        oars[side] = (y, shaft, blade)
+    lock = Vector((-0.1, 0, top + 0.06))
+    INBOARD, OUTBOARD = 0.62, 1.2
+
+    def pose(i):
+        p = (i % FRAMES) / FRAMES if i < FRAMES else 0.5
+        sweep = math.cos(2 * math.pi * p)
+        dip = max(0.0, math.sin(2 * math.pi * p))
+        root.rotation_mode = "XYZ"
+        bones["Abdomen"].rotation_quaternion = turn((14 * sweep, 0, 0))
+        for side, (y, shaft, blade) in oars.items():
+            fan = math.radians(38) * sweep
+            pivot = lock + Vector((0, y * 0.56, 0))
+            out = Vector((math.sin(fan), y * math.cos(fan), -0.1 - 0.2 * dip)).normalized()
+            grip = pivot - out * INBOARD
+            end = pivot + out * OUTBOARD
+            hands[side].location = grip
+            mid = (grip + end) / 2
+            shaft.location = mid
+            shaft.rotation_mode = "QUATERNION"
+            shaft.rotation_quaternion = (end - grip).to_track_quat("Z", "Y")
+            shaft.scale = (1, 1, (end - grip).length)
+            blade.location = end - out * 0.18
+            blade.rotation_mode = "QUATERNION"
+            blade.rotation_quaternion = out.to_track_quat("Z", "Y")
+        update()
+    pose(FRAMES)
+    cam = camera(s, EAST, Vector((0, 0, 0.75)), 200, 130)
+    points = lambda: {"back": Vector((0, 0, 0)), "head": Vector((L, 0, top + 0.2)), "tail": Vector((-L, 0, top + 0.1)),
+                      "pole": Vector((-L + 0.15, 0, top + 0.1)), "top": bone(man, "Head") + UP * 0.1}
+    shoot(s, out / name, [lambda i=i: pose(i) for i in range(FRAMES + 1)], cam, points)
+
+
 def tent(out, name):
     """A black goat-hair tent, open at the front on a hanging carpet, its roof sagging between the poles."""
     s = reset()
@@ -1365,9 +1451,12 @@ WALKERS = {
     "horse-lead": horse_walker(),
     "horse-rider": horse_walker(),
     "horse-pack": horse_walker(rider=False, pack=True),
+    "camel-bare": camel_walker(rider=False),
+    "horse-bare": horse_walker(rider=False),
     "guide": walking("guide"),
     "monk": walking("monk"),
     "wagon": wagon,
+    "skiff": skiff,
     **{f"{kind}-rider-v{i}": (camel_walker if kind == "camel" else horse_walker)(look=LOOKS[i]) for kind in ("camel", "horse") for i in range(1, len(LOOKS))},
 }
 

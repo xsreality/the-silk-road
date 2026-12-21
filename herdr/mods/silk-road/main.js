@@ -2406,6 +2406,7 @@ export default class SilkRoad extends View {
       const word = listed.get(k.address) ?? (k.status === "error" ? "blocked" : k.status);
       return [{ k, depth, status: STATE[word] ? word : "idle", agent: listed.has(k.address) }, ...kin(k.address, depth + 1, seen)];
     });
+    this.kin = kin;
     const sorted = [...list].sort((x, y) => STATE_ORDER[x.status] - STATE_ORDER[y.status]
       || (this.trips[y.address]?.d ?? 0) - (this.trips[x.address]?.d ?? 0) || y.seq - x.seq);
     setAgentOrder(sorted.map((a) => a.address));
@@ -2524,10 +2525,15 @@ export default class SilkRoad extends View {
     const carriers = party ? party.members.map((m) => this.trips[m.address]).filter(Boolean) : [this.trips[agent.address]].filter(Boolean);
     const goods = { cargo: [...new Set(carriers.flatMap((t) => t.cargo ?? []))],
       keepsakes: [...new Set(carriers.flatMap((t) => Object.keys(t.keepsakes ?? {})))] };
+    // Helpers that are agents themselves ride as members of a party of their own, so only the rest are drawn here.
+    const helping = (party ? party.members : [agent]).flatMap((m) => this.kin?.(m.address) ?? []).filter((x) => !x.agent)
+      .map(({ k, status }) => ({ address: k.address, name: masked(k.name || k.title || k.address), status, since: k.created_ms ?? null,
+        doneAt: status === "done" ? k.status_ms ?? null : null, machine: k.address.includes("/") ? k.address.split("/")[0] : null }))
+      .sort((a, b) => STATE_ORDER[a.status] - STATE_ORDER[b.status] || (a.since ?? 0) - (b.since ?? 0));
     return rideAlong({ trip: this.trips[agent.address], agent, name: nameOf(agent), kind: typeOf(agent),
       season: name, sky, width, height, elapsed: this.rideElapsed, now, still: motion.still, company, said, talks,
       visits: this.visits ?? [], party, banner: this.bannerOf[agent.space] ?? null, goods, companion: party ? this.companionOf(agent.space, now) : null,
-      leave: (_e, cx) => this.toggleRide(cx) });
+      helpers: helping, leave: (_e, cx) => this.toggleRide(cx) });
   }
 
   atlas({ mapW, mapH, base, now, band, chosen, list, helpers, visit, season, sk, dark, known, share }) {
