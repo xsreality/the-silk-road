@@ -4,6 +4,7 @@ valley, road and near ground of each kind of land.
 Run from the mod directory with python3 tools/ride_scenery.py [sky|ground|ridges] [NAME ...], where a name is a
 kind of ground such as fields or persia-spring, or a road such as merv-tus."""
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -66,19 +67,31 @@ SCRUB = ramp("2c3446 3c4a48 52604a 6e7652 948e5e b8a46c", 6)
 HAZE = hexes("a49cc0")[0]
 # Columns past a town over which its mountains sink to the plain; Ride Along overlaps neighbouring roads by as much.
 TAPER = 80
+# Columns before the shore over which the mountains come down to the coast.
+SHORE_TAPER = 60
+
+
+def coast_roads():
+    """The fractions of each road along the sea, from COAST_ROADS in ride.js: {"a>b": [[from, to], ...]}."""
+    text = (Path(__file__).resolve().parent.parent / "ride.js").read_text()
+    literal = re.search(r"const COAST_ROADS = (\{.*?\});", text, re.S).group(1)
+    roads = json.loads(re.sub(r"(?<![\d])\.(\d)", r"0.\1", re.sub(r"([{,]\s*)(\w+):", r'\1"\2":', literal)))
+    return {k: v.get("sea", [[0, 1]]) for k, v in roads.items()}
 
 
 def ridges(only=()):
     terrain, (west, east, north, south) = geo.elevation()
     net = json.loads((geo.GEO / "network.json").read_text())
+    coast = coast_roads()
     for edge in net["edges"]:
         name = f"{edge['a']}-{edge['b']}"
         if edge["sea"] or (only and name not in only):
             continue
-        Image.fromarray(ridge(edge, terrain, (west, east, north, south))).save(OUT / f"ridge-{name}.png")
+        shore = coast.get(f"{edge['a']}>{edge['b']}", [])
+        Image.fromarray(ridge(edge, terrain, (west, east, north, south), shore=shore)).save(OUT / f"ridge-{name}.png")
 
 
-def ridge(edge, terrain, box, rows=700, reach=100):
+def ridge(edge, terrain, box, rows=700, reach=100, shore=()):
     """The land up to 270 km beside the road, on whichever side has the higher ground, lit from the west."""
     west, east, north, south = box
     pts = np.array(edge["pts"])[:, :2]
@@ -104,6 +117,13 @@ def ridge(edge, terrain, box, rows=700, reach=100):
     # Past either town the land sinks to the plain, so this road's mountains give way to the next road's.
     beyond = np.maximum(0, np.maximum(384 - np.arange(width), np.arange(width) - (width - 385))) / TAPER
     sink = 1 - np.clip(beyond, 0, 1) ** 2 * (3 - 2 * np.clip(beyond, 0, 1))
+    # Where the road runs along the sea the land comes down to the shore.
+    col, ashore = np.arange(width), np.ones(width)
+    for a, b in shore:
+        c0, c1 = 384 + a * (width - 768), 384 + b * (width - 768)
+        off = np.clip(np.maximum(c0 - col, col - c1) / SHORE_TAPER, 0, 1)
+        ashore = ashore * off ** 2 * (3 - 2 * off)
+    sink = sink * ashore
     height = np.maximum(0, z - base * .86) * np.minimum(1, depth / 13) * sink
     seed = sum(map(ord, edge["a"] + edge["b"]))
     relief = np.clip(height / 1200, 0, 1)
@@ -148,7 +168,8 @@ def ridge(edge, terrain, box, rows=700, reach=100):
     rgb = rgb + (HAZE - rgb) * (0.42 * (1 - near) ** 2)[..., None]
     pixels = np.zeros((112, width, 4), np.uint8)
     pixels[..., :3] = rgb.round().clip(0, 255)
-    pixels[..., 3] = inside * 255
+    # Along the shore the far plain thins out, dithered, and leaves the sea's horizon clear.
+    pixels[..., 3] = (inside & (bayer(seen.shape) + 0.47 < np.clip(ashore / 0.06, 0, 1)[None, :])) * 255
     # A one-pixel light rim along every skyline catches the sun.
     sky = pixels[..., 3] == 0
     rim = ~sky & np.roll(sky, 1, 0)

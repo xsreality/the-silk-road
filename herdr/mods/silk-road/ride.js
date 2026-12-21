@@ -29,10 +29,16 @@ const GRASSLAND = new Set(["suyab", "karakol", "naryn", "xining"]);
 // How each land builds its farms and hamlets; the herders of the grasslands, the Gobi and the Pamir live in yurts.
 const HOUSES = { china: "tile", tibet: "tibet", india: "india", syria: "stone", anatolia: "terracotta", rome: "terracotta",
   gobi: "yurts", pamir: "yurts" };
-// Roads that keep to the shore with the sea in sight; the Delta road passes lagoons over the given fractions of it.
-const COAST_ROADS = { "gaza>pelusium": [], "acre>gaza": [], "tyre>acre": [], "antioch>tyre": [], "pelusium>alexandria": [[0, .72]] };
+// Roads with the sea in sight, over the fractions of them (from a to b) in `sea`, or all the way; the Delta road
+// passes lagoons over those in `lagoon`.
+const COAST_ROADS = { "gaza>pelusium": {}, "tyre>acre": {}, "acre>gaza": { sea: [[0, .11], [.7, 1]] },
+  "antioch>tyre": { sea: [[.11, 1]] }, "pelusium>alexandria": { lagoon: [[0, .72]] }, "nicaea>constantinople": { sea: [[.11, 1]] },
+  "antioch>ayas": { sea: [[.25, 1]] }, "ayas>tarsus": { sea: [[0, .19]] }, "damascus>tyre": { sea: [[.88, 1]] },
+  "erzurum>trebizond": { sea: [[.91, 1]] } };
 const coastOf = (edge) => edge && !edge.sea ? COAST_ROADS[`${edge.a}>${edge.b}`] : undefined;
+const within = (ranges, f) => ranges?.some(([a, b]) => f >= a && f <= b);
 export const coastal = (edge) => !!coastOf(edge);
+const allCoast = (edge) => coastal(edge) && !coastOf(edge).sea;
 // Ground where water fills the far plain, so nothing stands on it.
 export const WATERSIDE = new Set(["sea", "coast", "lagoon"]);
 // The row where the far ground meets the sky, or the sea meets it, on the 180-unit picture.
@@ -55,7 +61,7 @@ export function landscape(trip, season) {
   const rgb = tint?.[seasons.indexOf(season) + 1]?.match(/[a-f0-9]{2}/gi)?.map((x) => parseInt(x, 16));
   const [red, green, blue] = rgb ?? [160, 130, 80];
   const snow = altitude > 4250 || (season === "winter" && altitude > 1900) || (blue > 155 && green > 165 && red > 165);
-  const coast = coastOf(edge);
+  const coast = coastOf(edge) && (!coastOf(edge).sea || within(coastOf(edge).sea, fraction));
   const biome = edge?.sea ? "sea" : coast ? "coast" : snow ? "snow" : altitude > 2650 ? "alpine"
     : green > red * 1.03 || place.land === "india" ? "fields"
     : ["gobi", "tarim"].includes(place.land) && !GRASSLAND.has(place.id)
@@ -65,7 +71,7 @@ export function landscape(trip, season) {
   const persian = place.land === "persia" || (edge && [edge.a, edge.b].includes("kermanshah")
     && [edge.a, edge.b].includes("baghdad"));
   const persianGrass = persian && (biome === "steppe" || biome === "fields");
-  const lagoon = coast?.some(([a, b]) => fraction >= a && fraction < b);
+  const lagoon = coast && within(coastOf(edge).lagoon, fraction);
   const terrain = lagoon ? "lagoon" : persianGrass ? `persia-${season}` : biome;
   const valley = persianGrass ? `${terrain}-${altitude >= 650 ? "zagros" : "plain"}` : terrain;
   return { edge, rev: !!seg?.rev, fraction, prev, next, biome, terrain, valley, altitude, distance: (trip.start ?? 0) + km, remaining: Math.max(0, offset(next)),
@@ -80,8 +86,8 @@ export function landscape(trip, season) {
 const REACH = 75, GRID = 3, CHUNK = 60, ROADS = new Map();
 const kindOf = (l) => `${l.edge?.a}>${l.edge?.b}|${l.biome}|${l.terrain}|${l.valley}`;
 // A stretch of ground shorter than SHORT km, such as a few km of dunes in the steppe, is too brief to read as a land of
-// its own, so it takes the look of the last long stretch before it, or of the road's first. Water keeps its own look
-// and lends none.
+// its own, so it takes the look of the last long stretch before it, or of the road's first. Water and shore keep their
+// own look, and open water lends none.
 const SHORT = 40;
 const look = (l) => `${l.biome}|${l.terrain}|${l.valley}`;
 
@@ -128,7 +134,7 @@ export function lands(trip, season) {
       else groups.push({ land: r.land, from: r.from, to: r.to, open: !!r.open, runs: [r] });
     }
     // Every short stretch in reach must be measured whole, and must find the long one before it.
-    const long = (g) => g.to - g.from >= SHORT || g.land.biome === "sea";
+    const long = (g) => g.to - g.from >= SHORT || g.land.biome === "sea" || g.land.biome === "coast";
     const f = groups.findIndex((g) => g.to > lo), l = groups.findLastIndex((g) => g.from < hi);
     let j = f;
     while (j > 0 && !long(groups[j])) j--;
@@ -341,7 +347,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     route.segs.forEach((g, j) => {
       const e = EDGES[g.edge], travel = Math.min(1500, Math.max(120, Math.round(e.km))), progress = (km - g.k0) / (g.k1 - g.k0);
       const left = (span - 768*grow)/2 - progress*travel*grow, from = left + (384 - TAPER)*grow, to = left + (384 + travel + TAPER)*grow;
-      if (e.sea || coastal(e) || to < 0 || from > span) return;
+      if (e.sea || allCoast(e) || to < 0 || from > span) return;
       clipped(j ? from : -Infinity, j < route.segs.length - 1 ? to : Infinity, 0, 112, (box) =>
         tile(`ride/ridge-${e.a}-${e.b}`, left, 112 - 112*grow, (768+travel)*grow, 112*grow, 1, box));
     });

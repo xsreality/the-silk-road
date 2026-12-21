@@ -18,18 +18,21 @@ const near = (path, id, g) => {
   return { path, d: (stop.d * route.km + g) / route.km };
 };
 
-test("the coast roads from Alexandria to Antioch keep the sea in sight, and the Delta road passes its lagoons", () => {
-  for (const [a, b] of [["alexandria", "pelusium"], ["pelusium", "gaza"], ["gaza", "acre"], ["acre", "tyre"], ["tyre", "antioch"]]) {
-    for (const path of [[a, b], [b, a]]) {
-      const land = landscape({ path, d: .8 }, "winter");
-      assert.equal(land.biome, "coast", path.join(">"));
-      assert.ok(coastal(land.edge));
-    }
+test("the coast roads keep the sea in sight where they run along the shore, and the Delta road passes its lagoons", () => {
+  const cases = [[["pelusium", "gaza"], .5, true], [["gaza", "pelusium"], .5, true], [["acre", "tyre"], .5, true], [["tyre", "acre"], .5, true],
+    [["acre", "gaza"], .05, true], [["acre", "gaza"], .4, false], [["acre", "gaza"], .9, true], [["gaza", "acre"], .6, false],
+    [["antioch", "tyre"], .05, false], [["antioch", "tyre"], .5, true], [["tyre", "antioch"], .5, true],
+    [["nicaea", "constantinople"], .05, false], [["nicaea", "constantinople"], .6, true], [["constantinople", "nicaea"], .3, true],
+    [["antioch", "ayas"], .1, false], [["antioch", "ayas"], .7, true], [["ayas", "tarsus"], .1, true], [["ayas", "tarsus"], .6, false],
+    [["damascus", "tyre"], .5, false], [["damascus", "tyre"], .95, true], [["erzurum", "trebizond"], .5, false], [["trebizond", "erzurum"], .04, true]];
+  for (const [path, d, coast] of cases) {
+    const land = landscape({ path, d }, "winter");
+    assert.equal(land.biome === "coast", coast, `${path.join(">")} at ${d}`);
+    assert.ok(coastal(land.edge));
   }
   assert.equal(landscape({ path: ["pelusium", "alexandria"], d: .4 }, "summer").terrain, "lagoon");
   assert.equal(landscape({ path: ["alexandria", "pelusium"], d: .6 }, "summer").terrain, "lagoon");
   assert.equal(landscape({ path: ["pelusium", "alexandria"], d: .9 }, "summer").terrain, "coast");
-  assert.notEqual(landscape({ path: ["damascus", "tyre"], d: .5 }, "summer").biome, "coast");
   for (const ground of ["coast", "lagoon"]) for (const layer of ["valley", "road", "near"])
     assert.ok(existsSync(new URL(`art/ride/${layer}-${ground}.png`, mod)), `${layer}-${ground}`);
 });
@@ -83,8 +86,19 @@ test("the Pharos stands on its island off Alexandria, its fire lit only after da
   assert.ok(!gaza.includes("ride/coast-islet.png"));
 });
 
-test("only the Mediterranean shore is coast", () => {
+test("only roads along the Mediterranean, the Sea of Marmara and the Black Sea are coast", () => {
   const coast = EDGES.filter(coastal).map((e) => `${e.a}>${e.b}`).sort();
-  assert.deepEqual(coast, ["acre>gaza", "antioch>tyre", "gaza>pelusium", "pelusium>alexandria", "tyre>acre"]);
+  assert.deepEqual(coast, ["acre>gaza", "antioch>ayas", "antioch>tyre", "ayas>tarsus", "damascus>tyre", "erzurum>trebizond",
+    "gaza>pelusium", "nicaea>constantinople", "pelusium>alexandria", "tyre>acre"]);
   assert.ok(!EDGES.some((e) => e.sea && coastal(e)));
+});
+
+test("on a road partly along the shore, the mountains stand over the land and the sea shows where the road meets it", () => {
+  const inland = sources(ride({ path: ["damascus", "tyre"], d: .5 }));
+  assert.ok(inland.includes("ride/ridge-damascus-tyre.png") && !inland.some((s) => s.startsWith("ride/coast-surf-")));
+  const shore = sources(ride({ path: ["damascus", "tyre"], d: .96 }));
+  assert.ok(shore.some((s) => s.startsWith("ride/coast-surf-")), "a short stretch of shore keeps its sea");
+  const across = sources(ride({ path: ["antioch", "ayas"], d: .25 }));
+  assert.ok(across.includes("ride/ridge-antioch-ayas.png") && across.some((s) => s.startsWith("ride/coast-surf-")));
+  assert.ok(!sources(ride({ path: ["gaza", "pelusium"], d: .5 })).some((s) => s.startsWith("ride/ridge-")));
 });
