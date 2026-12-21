@@ -203,6 +203,9 @@ export function apart(p, q) {
 
 const FRESH = { meetings: [], km: 0, kindness: null, gift: null, heard: [] };
 const memoryOf = (l, key) => (l.companions ??= {})[key] ??= { meetings: [], km: 0, kindness: null, gift: null, heard: [] };
+// The other expedition this journey of the traveller rides with, if any. Whoever they joined first keeps them.
+const heldBy = (l, e, key, slot, since = Infinity) => Object.values(l.expeditions ?? {}).find((o) => o !== e && o.companion?.key === key
+  && o.companion.slot === slot && (o.companion.since < since || (o.companion.since === since && o.id < e.id)));
 const thousands = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, ",");
 const together = (c, km) => (km < 20 ? `We shared a fire at ${c.placeName}` : `${thousands(km)} km together from ${c.placeName}`);
 
@@ -213,7 +216,7 @@ export function accompany(l, e, trip, visits, now, place) {
   const c = e.companion;
   if (c) {
     const v = visits.find((x) => x.who.key === c.key && x.slot === c.slot);
-    const gap = v ? apart(here, onRoad(v.route, v.d)) : Infinity, mem = memoryOf(l, c.key);
+    const gap = v && !heldBy(l, e, c.key, c.slot, c.since) ? apart(here, onRoad(v.route, v.d)) : Infinity, mem = memoryOf(l, c.key);
     c.km = Math.max(0, e.km - c.k0);
     if (gap <= PART) {
       if (!mem.kindness && now - c.since >= KINDNESS_AT) {
@@ -234,7 +237,7 @@ export function accompany(l, e, trip, visits, now, place) {
   }
   let best = null;
   for (const v of visits) {
-    if (e.parted?.slot === v.slot && e.parted.key === v.who.key) continue;
+    if (e.parted?.slot === v.slot && e.parted.key === v.who.key || heldBy(l, e, v.who.key, v.slot)) continue;
     const gap = apart(here, onRoad(v.route, v.d));
     if (gap <= REACH && (!best || gap < best.gap)) best = { v, gap };
   }

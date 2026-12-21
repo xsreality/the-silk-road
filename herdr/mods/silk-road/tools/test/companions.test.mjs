@@ -90,6 +90,17 @@ test("far away, nobody falls in; within reach on the road, they do", () => {
   assert.equal(meet(l, e, first, T0)[0].kind, "joined");
 });
 
+test("a traveller keeps one party company at a time, however many are within reach", () => {
+  const { l, e } = beside(first), b = found(l, "spB", T0);
+  Object.assign(b, { path: [...e.path], start: e.start, km: e.km + 20, itinerary: null, legs: 1 });
+  assert.equal(meet(l, e, first, T0)[0].kind, "joined");
+  assert.deepEqual(meet(l, b, first, T0), [], "already riding with the other party");
+  assert.ok(!b.companion);
+  b.companion = { ...e.companion, since: T0 + 1000 };
+  assert.equal(meet(l, b, first, T0 + 2000)[0].kind, "parted", "a party that took them second lets them go");
+  assert.deepEqual(meet(l, e, first, T0 + 2000), [], "the first party keeps them");
+});
+
 test("every traveller has their own greeting, recognition, kindness, fireside talk and farewell, and sources for their words", () => {
   for (const f of FAMOUS) {
     const w = WORDS[f.key];
