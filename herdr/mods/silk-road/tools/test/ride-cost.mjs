@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// What one Ride Along redraw builds and costs, in fixed scenes: elements in the tree and milliseconds per redraw.
+// Fixed Ride Along scenes under Node. Median CPU time to build the scene, excluding native layout and paint.
 //   node --import ./tools/test/register.mjs tools/test/ride-cost.mjs
 import { walk } from "./scene.mjs";
-import { rideAlong } from "../../ride.js";
+import { rideAlong, FRAME, CAMP_FRAME } from "../../ride.js";
 
 const NOW = Date.UTC(2026, 11, 21, 12), HOUR = 3600000;
 const sky = (hour, night = 0, dusk = 0) => ({ hour, dawn: 0, dusk, night, moon: 4, moonlight: 1 });
@@ -21,13 +21,22 @@ const CASES = {
 };
 const rows = [];
 for (const [name, c] of Object.entries(CASES)) {
+  const interval = c.party?.working === 0 ? CAMP_FRAME : FRAME;
   const args = (i) => ({ trip: c.trip, agent: { address: "ana", status: c.party ? (c.party.working ? "working" : "idle") : "working" },
-    name: "ana", kind: "camel", season: c.season ?? "summer", sky: c.sky, width: 1584, height: 390, elapsed: 2600 + i*160,
-    now: NOW + i*160, party: c.party ?? null });
+    name: "ana", kind: "camel", season: c.season ?? "summer", sky: c.sky, width: 1584, height: 390, elapsed: 2600 + i*interval,
+    now: NOW + i*interval, party: c.party ?? null });
   let count = 0;
   for (const el of walk(rideAlong(args(0)))) count++;
-  const t0 = performance.now(), N = 60;
+  const N = Math.round(30000 / interval);
   for (let i = 0; i < N; i++) rideAlong(args(i));
-  rows.push({ name, elements: count, ms: +((performance.now() - t0) / N).toFixed(2) });
+  const trials = [];
+  for (let trial = 0; trial < 5; trial++) {
+    const cpu = process.cpuUsage();
+    for (let i = 0; i < N; i++) rideAlong(args(i));
+    const { user, system } = process.cpuUsage(cpu);
+    trials.push((user + system) / 1000 / N);
+  }
+  const ms = trials.sort((a, b) => a - b)[2];
+  rows.push({ name, elements: count, interval, "CPU ms/frame": +ms.toFixed(3), "CPU ms/s": +(ms * 1000 / interval).toFixed(2) });
 }
 console.table(rows);

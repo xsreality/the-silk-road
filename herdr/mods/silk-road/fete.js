@@ -3,7 +3,7 @@ import { div, image } from "gpui-kit";
 import { SQUARES, SITES, LANDMARKS, VILLAGES, SPRITES } from "./scene.js";
 import { PLACE } from "./routes.js";
 import { happenings, comingUp } from "./festivals.js";
-import { quiet } from "./motion.js";
+import { poseBlend, quiet } from "./motion.js";
 
 const ART = "mods/silk-road/art";
 const TICK = 4000;
@@ -22,8 +22,8 @@ const svg = (name) => `${ART}/${name}.svg`;
 function twoFrames(a, b, period, w, h) {
   if (quiet()) return div().relative().w(w).h(h).flex_none().child(image(a).absolute().top(0).left(0).w(w).h(h));
   return div().relative().w(w).h(h).flex_none()
-    .child(image(a).absolute().top(0).left(0).w(w).h(h).loop("opacity", { from: 7, to: -6, period, easing: "linear" }))
-    .child(image(b).absolute().top(0).left(0).w(w).h(h).loop("opacity", { from: -6, to: 7, period, easing: "linear" }));
+    .child(image(a).absolute().top(0).left(0).w(w).h(h).loop("opacity", poseBlend(period, false)))
+    .child(image(b).absolute().top(0).left(0).w(w).h(h).loop("opacity", poseBlend(period, true)));
 }
 
 const landmark = (key) => LANDMARKS.find((l) => l.key === key);

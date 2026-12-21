@@ -35,7 +35,7 @@ test("the working band runs no loops: caravans step between poses, and one that 
 test("touching the band wakes it for a minute, then it is calm again", async () => {
   const { view, cx, scene } = await stage("five", "band");
   const calm = loopsOf(view.render());
-  view.touch();
+  view.touch(cx);
   const lively = loopsOf(view.render());
   assert.ok(lively > calm * 5, `lively ${lively} against calm ${calm}`);
   const busy = simulate(view, cx, scene, 40);
@@ -68,6 +68,7 @@ test("a still map shows one pose of each sprite, not two", async () => {
   motion.still = true;
   const tree = view.render();
   motion.still = false;
+  await view.close();
   assert.equal(loopsOf(tree), 0);
   for (const el of walk(tree)) {
     const frames = el.kids.filter((k) => typeof k === "object" && k.kind === "image" && /-(a|b)(-r)?\.(png|svg)$/.test(k.src ?? ""));
@@ -81,4 +82,33 @@ test("the road covers the same ground at any redraw pace", () => {
   const fast = run(400), slow = run(15000), odd = run(2000, 9000);
   assert.deepEqual(slow, fast);
   assert.deepEqual(odd, fast);
+});
+
+test("a lively map blends the two walking poses over multiple native paints without transitions", async () => {
+  const { view, cx } = await stage("one", "band");
+  fire(cx);
+  view.touch(cx);
+  const tree = view.render();
+  const poses = [...walk(tree)].filter(el => el.kind === "image" && /\/(pack)?(horse|camel|monk)-[ab](-r)?\.png$/.test(el.src));
+  assert.ok(poses.length >= 2);
+  for (const pose of poses) {
+    const [[kind, prop, { from, to, period }]] = pose.loops;
+    assert.equal(kind, "loop");
+    assert.equal(prop, "opacity");
+    assert.ok(Math.max(from, to) >= 1 && Math.min(from, to) <= 0);
+    const blend = period / (2 * Math.abs(from - to));
+    assert.ok(blend >= 2000 / 30 && blend <= period / 4, `blend lasts ${blend} ms`);
+  }
+  assert.ok([...walk(tree)].every(el => el.loops.every(([kind]) => kind !== "transition")));
+});
+
+test("input between map beats delays the next draw only by the time remaining", async () => {
+  const { view, cx, scene } = await stage("one", "band");
+  simulate(view, cx, scene, .1);
+  view.touch(cx);
+  view.render();
+  simulate(view, cx, scene, .25);
+  view.render();
+  assert.equal(simulate(view, cx, scene, .39).renders, 0);
+  assert.equal(simulate(view, cx, scene, .01).renders, 1);
 });

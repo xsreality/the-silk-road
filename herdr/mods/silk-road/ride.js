@@ -195,13 +195,11 @@ export function wareOf(good) {
     : /jade/.test(good) ? "jade" : /silk/.test(good) ? ["crimson", "saffron", "indigo"][h % 3] : HUES[h % HUES.length];
   return `party-cargo-${shape}-${hue}`;
 }
-// One tick draws one scene. No native loops or transitions survive between ticks.
-export const FRAME = 160;
-// A camp redraws less often: its fire, smoke and gestures are slow enough to look smooth at this rate.
-export const CAMP_FRAME = 200;
-// Seconds a redraw. A walker shows one frame of its stride a redraw at its own pace; a camel's longer stride has
-// more frames than a horse's.
-const TICK = FRAME / 1000, STILL = -1;
+// At most 18% more scheduled draws than the old 160 ms cadence, only while riding.
+// The artwork still plays at its original speed, independent of the redraw timer.
+export const FRAME = 136, CAMP_FRAME = 200;
+export const POSE_MS = 160;
+const TICK = POSE_MS / 1000, STILL = -1;
 const framesOf = (look) => WALK[look]?.frames ?? FRAMES;
 // `party`, in the Expedition style: the agent's whole company as { members: [{ address, name, kind, status, since,
 // role }], stage, working }, roles and stage as party.js gives them. Without it the agent rides alone.
@@ -216,11 +214,11 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   const sea = biome === "sea";
   const working = party ? party.working > 0 : agent.status === "working", blocked = !party && agent.status === "blocked";
   const phase = working ? elapsed / 1000 : 0;
-  // Each redraw the lead walks one frame of its stride, and the road moves as far, so planted feet hold. Others
-  // walking with it keep its pace, each at its own frame.
+  // Keep the fractional stride through to pixel placement. Only the sprite needs
+  // a discrete pose, chosen closest to where its planted foot should be.
   const leadLook = kind === "monk" ? "monk" : WALK[`${kind}-lead`] ? `${kind}-lead` : "camel-lead", ticks = framesOf(leadLook);
-  const step = Math.floor(phase / TICK);
-  const gait = (look, t) => Math.floor(t * framesOf(look) / ticks + 1e-6) % framesOf(look);
+  const step = working ? elapsed / POSE_MS : 0;
+  const gait = (look, t) => Math.round(t * framesOf(look) / ticks) % framesOf(look);
   const scale = height / 180, span = width / scale, layers = [];
   const unit = Math.min(1, span/445), clock = still ? 0 : now / 1000;
   const camped = !working && !blocked && !sea;
@@ -249,7 +247,12 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       .overflow_hidden().children(box.children));
   };
   const stretch = (start, end, [top, bottom], draw) => {
-    if (!start && !end) return draw(null);
+    // wave can displace an edge by at most 16 + 6 + 128*.6 + 15 + 8
+    // units in these rows. Avoid dozens of full-width clips when the
+    // transition is wholly off screen, especially on the way into town.
+    const margin = 122;
+    if (start && start.x >= span + margin || end && end.x <= -margin) return;
+    if ((!start || start.x <= -margin) && (!end || end.x >= span + margin)) return draw(null);
     for (let y = top; y < bottom; y += BAND)
       clipped(start ? start.x + wave(start.id, y) : 0, end ? end.x + wave(end.id, y) : span, y, Math.min(bottom, y + BAND), draw);
   };
@@ -341,9 +344,9 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     tile(site.land === "china" ? "ride/village-tile" : "ride/village-adobe", groundX(site.delta)-90, 62, 180, 60);
   }
   // The road moves by the lead's stride, so its planted feet stay put.
-  const leader = WALK[leadLook], pace = leader.stride/ticks * unit;
+  const leader = WALK[leadLook], travel = step * leader.stride/ticks * unit;
   paint("field");
-  plane("road", Math.floor(step * pace), [112, 180]);
+  plane("road", travel, [112, 180]);
   paint("verge");
   const sprite = (id, x, size, index) => {
     const pose = Math.floor(phase*2.5+index*.5) % 2;
@@ -432,7 +435,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   const tracks = (front) => {
     const ground = !sea && soft();
     if (!ground || front <= 0) return;
-    const shift = Math.floor(step * pace) % 384;
+    const shift = travel % 383;
     [[0, .3, .3], [.3, .6, .55], [.6, 1, .8]].forEach(([a, b, o]) => clipped(front * a, front * b, 144, 156, (box) => {
       for (let x = -shift; x < span; x += 383) tile(`ride/party-tracks-${ground}`, x, 145, 384, 10, o, box);
     }));
@@ -620,7 +623,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     breath(animal.head[0], animal.head[1], 3);
     if (night > .35) lamps.push({ x: wagon.head[0] - 8*u, y: wagon.top[1] + 6*u, r: 45*u });
     if (working && biome !== "snow" && biome !== "fields") for (const b of [animal, wagon])
-      tile(glow > .3 ? "ride/dust-gold" : "ride/dust", b.tail[0] - 36*u - step%2*4, 135, 44*u, 14*u);
+      tile(glow > .3 ? "ride/dust-gold" : "ride/dust", b.tail[0] - 36*u - Math.floor(step)%2*4, 135, 44*u, 14*u);
     const resting = members.filter((m) => m.role === "resting"), mine = resting.find((m) => m.address === agent.address);
     if (resting.length) label(mine ?? resting[0], wagon.top[0], wagon.top[1] - 4,
       mine ? `${mine.name}${resting.length > 1 ? ` and ${resting.length - 1} resting` : " resting"}` : `${resting.length} resting`);
@@ -804,7 +807,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     rope(train[0].head, train[1].tail, horse);
     rope(train[1].head, head.tail, horse);
     if (working && biome !== "snow" && biome !== "fields") for (const b of [...train, head])
-      tile(glow > .3 ? "ride/dust-gold" : "ride/dust", b.tail[0] - 36*unit - step%2*4, 135, 44*unit, 14*unit);
+      tile(glow > .3 ? "ride/dust-gold" : "ride/dust", b.tail[0] - 36*unit - Math.floor(step)%2*4, 135, 44*unit, 14*unit);
     if (kind !== "monk") {
       const guide = beast("guide", head.head[0] + 26*unit, 151, frame(3, "guide"));
       rope(head.head, guide.head, horse);
@@ -815,7 +818,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     leadTop = head.top[1];
   }
   paint("front");
-  plane("near", Math.floor(step * pace * 1.4), [130, 180]);
+  plane("near", travel * 1.4, [130, 180]);
   branches();
   paint("near");
   if (!party && said.has(agent.address)) talk.unshift({ id: "ride-say", text: said.get(agent.address),

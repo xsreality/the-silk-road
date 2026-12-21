@@ -21,7 +21,7 @@ import { BENCH } from "./bench.js";
 import { seasonOn, today } from "./calendar.js";
 import { speech, hash, KEEPSAKES, NPCS, HERDS, npcAt } from "./encounters.js";
 import { SERIF, BACK, PANEL, HEAD, GOLD, BRONZE, EDGE, TEXT, DIM, PARCH, INK, FEAST, dot, panel, button } from "./palette.js";
-import { state as motion, quiet, hush, modeOf, paceOf, MOVES, TOUCH, BURST, PACE } from "./motion.js";
+import { state as motion, poseBlend, quiet, hush, modeOf, paceOf, MOVES, TOUCH, BURST, PACE } from "./motion.js";
 import { tuneIn, air, sound, toggleSound, toggleAmbience, option } from "./sounds.js";
 
 const ART = "mods/silk-road/art";
@@ -317,13 +317,13 @@ function twoFrames(a, b, period, w, h, dim = false) {
     const pose = motion.step && motion.pose ? b : a;
     return dim ? still(pose, w, h) : div().relative().w(w).h(h).flex_none().child(image(art(pose)).absolute().top(0).left(0).w(w).h(h));
   }
-  const swap = (from, to) => ({ from, to, period, easing: "linear" });
+  const first = poseBlend(period, false), second = poseBlend(period, true);
   return div().relative().w(w).h(h).flex_none()
-    .child(image(art(a)).absolute().top(0).left(0).w(w).h(h).loop("opacity", swap(7, -6)))
-    .child(image(art(b)).absolute().top(0).left(0).w(w).h(h).loop("opacity", swap(-6, 7)))
+    .child(image(art(a)).absolute().top(0).left(0).w(w).h(h).loop("opacity", first))
+    .child(image(art(b)).absolute().top(0).left(0).w(w).h(h).loop("opacity", second))
     .when(dim && shadeNow > 0.02, (el) => el.child(div().absolute().top(0).left(0).w(w).h(h).opacity(shadeNow)
-      .child(shadow(a, w, h).loop("opacity", swap(7, -6)))
-      .child(shadow(b, w, h).loop("opacity", swap(-6, 7)))));
+      .child(shadow(a, w, h).loop("opacity", first))
+      .child(shadow(b, w, h).loop("opacity", second))));
 }
 
 // A still sprite that darkens with the night.
@@ -574,6 +574,7 @@ export default class SilkRoad extends View {
   unroll(cx) {
     this.bar = false;
     this.drawnAt = 0;
+    let beatTask;
     const beat = (cx) => {
       const now = Date.now(), win = window();
       // A heartbeat, not the dialog's draws, says the dialog is open: a still or quiet dialog draws rarely.
@@ -590,10 +591,24 @@ export default class SilkRoad extends View {
         if (RELIEF.done.size > 12) RELIEF.done.delete(RELIEF.done.keys().next().value);
       }
       const mode = this.modeNow(now), pace = this.paceNow(mode, now);
-      if (changed || job || now - this.drawnAt >= pace - 50) cx.notify();
-      cx.timer.after(this.role === "caravanserai" ? pace : Math.min(1000, pace), beat);
+      // Hidden copies may skip render entirely. Drop their local time anchor
+      // here so the first frame back never tries to catch up with the journey.
+      if (mode === "hidden" || mode === "inactive" || motion.still) this.rideAt = null;
+      const remaining = this.drawnAt + pace - now;
+      const due = changed || job || remaining <= Math.min(50, pace / 4);
+      if (due) cx.notify();
+      // An input redraw can land just before this beat. Wait out the balance
+      // instead of dropping a whole frame. Never queue catch-up renders.
+      const delay = due ? pace : remaining;
+      beatTask = cx.timer.after(this.role === "caravanserai" ? delay : Math.min(1000, delay), beat);
     };
-    cx.timer.after(this.role === "caravanserai" ? PANEL_FIRST : 0, beat);
+    // When the user wakes a calm band there can be nearly a second left
+    // on its heartbeat. Replace the pending task so the first frame is on time.
+    this.restartBeat = (cx, delay) => {
+      beatTask?.cancel();
+      beatTask = cx.timer.after(delay, beat);
+    };
+    this.restartBeat(cx, this.role === "caravanserai" ? PANEL_FIRST : 0);
     if (!this.role) {
       const visit = visitsAt(Date.now()).find((v) => !this.met(v));
       if (visit) this.meet(visit);
@@ -612,19 +627,22 @@ export default class SilkRoad extends View {
   paceNow(mode, now) {
     if (this.cinema && !motion.still && ["work", "observe", "explore"].includes(mode)) {
       // A party rides on while any of its members works, whoever is followed.
-      const chosen = agents().find((a) => a.address === this.selected);
-      const moving = chosen && (this.parties ? agents().some((a) => a.space === chosen.space && a.status === "working") : chosen.status === "working");
+      const list = agents(), chosen = list.find((a) => a.address === this.selected);
+      const moving = chosen && (this.parties ? list.some((a) => a.space === chosen.space && a.status === "working") : chosen.status === "working");
       return moving ? FRAME : CAMP_FRAME;
     }
-    const moving = agents().some((a) => a.status === "working") || visitsAt(now).length > 0;
-    return paceOf(motion.still && (mode === "explore" || mode === "observe") ? "work" : mode, moving);
+    const calm = motion.still && (mode === "explore" || mode === "observe") ? "work" : mode;
+    const moving = calm === "work" && (agents().some((a) => a.status === "working") || visitsAt(now).length > 0);
+    return paceOf(calm, moving);
   }
 
   // A touch of the band wakes it for a while. True if it was calm, so the caller redraws.
-  touch() {
+  touch(cx) {
     const was = this.touched ?? -Infinity;
     this.touched = Date.now();
-    return this.role === "map" && this.touched - was >= TOUCH;
+    const woke = this.role === "map" && this.touched - was >= TOUCH;
+    if (woke && !this.cinema && !motion.still) this.restartBeat?.(cx, PACE.explore);
+    return woke;
   }
 
   // Animated if the copy's mode lets bodies move, or for a short while after a caravan comes to need you. Otherwise a
@@ -914,6 +932,13 @@ export default class SilkRoad extends View {
     cx.notify();
   }
 
+  toggleStill(cx) {
+    setStill(!motion.still);
+    if (!motion.still) this.restartBeat?.(cx, this.cinema ? FRAME : PACE.explore);
+    this.cut++;
+    cx.notify();
+  }
+
   toggleRide(cx) {
     this.cinema = !this.cinema;
     if (this.cinema) {
@@ -925,6 +950,7 @@ export default class SilkRoad extends View {
       }
     }
     this.drag = this.pin = null;
+    if (this.cinema && !motion.still) this.restartBeat?.(cx, FRAME);
     this.rideElapsed = 0;
     this.rideAt = null;
     this.keys.focus();
@@ -940,7 +966,7 @@ export default class SilkRoad extends View {
       }
       if (this.cinema && ["+", "=", "-", "0", "/", "f", "b", "j"].includes(e.key)) this.cinema = false;
     }
-    if (this.touch()) cx.notify();
+    if (this.touch(cx)) cx.notify();
     if (this.search != null) return this.searchKey(e, cx);
     if (e.key === "/" || e.key_char === "/") { this.search = ""; this.searchAt = 0; cx.notify(); return; }
     const i = sorted.findIndex((a) => a.address === this.selected);
@@ -952,7 +978,7 @@ export default class SilkRoad extends View {
     else if (k === "0") this.zoomBy(-ZOOMS.length, null, cx);
     else if (k === "f" && sorted[i]) this.ride(sorted[i].address, cx);
     else if (k === "m") this.toggleWhole(cx);
-    else if (k === "x") { setStill(!motion.still); this.cut++; cx.notify(); }
+    else if (k === "x") this.toggleStill(cx);
     else if (k === "s") { toggleSound(); cx.notify(); }
     else if (k === "a") { toggleAmbience(this.whereAbout(sorted[i], Date.now())); cx.notify(); }
     else if (k === "j" && sorted[i]) this.setJournal(sorted[i].address, cx);
@@ -1450,6 +1476,7 @@ export default class SilkRoad extends View {
       for (let j = 0; j < n.train; j++) {
         const d = lead - n.dir * j * 0.005;
         const p = along(d);
+        if (!this.vis(p.x, p.y)) continue;
         const face = (n.dir > 0 ? p.east : !p.east) ? "-r" : "";
         const side = n.dir > 0 ? -4 : 4;
         const kind = j > 0 && n.kind !== "monk" ? `pack${n.kind}` : n.kind;
@@ -2358,7 +2385,6 @@ export default class SilkRoad extends View {
     const visits = this.visits = visitsAt(now), visit = this.visit = this.featured(visits);
     if (this.pin?.startsWith("f:") && !visits.some((v) => `f:${v.who.key}` === this.pin)) this.pin = null;
     this.bannersFor(list);
-    const share = chartedShare(this.fog, now);
     // Whether the land at a point of the map has been charted. Until it has, a town there is only a name.
     const known = this.known = (x, y) => this.whole || charted(this.fog, Math.max(0, Math.min(FOG.rows - 1, Math.floor(y / FOG.cell))) * FOG.cols
       + Math.max(0, Math.min(FOG.cols - 1, Math.floor(x / FOG.cell))), now) > 0.5;
@@ -2439,6 +2465,7 @@ export default class SilkRoad extends View {
       base = Math.max(mapW / WORLD.w, mapH / WORLD.h);
     }
     if (!chosen || pick.book || this.journal) this.cinema = false;
+    const share = band && this.cinema ? 0 : chartedShare(this.fog, now);
     const map = this.cinema
       ? this.roadside(chosen, mapW, mapH, now, mode, season, sk, list, helpers)
       : this.atlas({ mapW, mapH, base, now, band, chosen, list, helpers, visit, season, sk, dark, known, share });
@@ -2643,14 +2670,14 @@ export default class SilkRoad extends View {
       .when(roomy, (el) => (this.drag ? el.cursor_grabbing() : el.cursor_grab()))
       .on_mouse_move((e, cx) => {
         if (this.drag) return;
-        const woke = this.touch(), zz = Number(settings().zoom) || 1;
+        const woke = this.touch(cx), zz = Number(settings().zoom) || 1;
         const q = (n) => Math.round(Math.max(-1, Math.min(1, n * 2 - 1)) * 12) / 12;
         const x = q(e.local_position.x / zz / mapW), y = q(e.local_position.y / zz / mapH);
         if (woke || x !== this.look.x || y !== this.look.y) { this.look = { x, y }; cx.notify(); }
       })
       .on_hover((on, cx) => { if (!on) { this.look = { x: 0, y: 0 }; cx.notify(); } })
       .on_scroll_wheel((e, cx) => {
-        if (this.touch()) cx.notify();
+        if (this.touch(cx)) cx.notify();
         this.wheel += e.delta.y;
         if (Math.abs(this.wheel) < 36) return;
         const zz = Number(settings().zoom) || 1, p = e.local_position;
@@ -2666,7 +2693,7 @@ export default class SilkRoad extends View {
       })
       .on_mouse_down("left", (e, cx) => {
         this.keys.focus();
-        if (this.touch()) cx.notify();
+        if (this.touch(cx)) cx.notify();
         if (roomy) this.drag = { from: pointer(e), cam: { x: (ox + mapW / 2) / s, y: (oy + mapH / 2) / s }, moved: false };
       })
       .on_window_mouse_move((e, cx) => {
@@ -2700,7 +2727,7 @@ export default class SilkRoad extends View {
         .child(div().h(4))
         .child(mapButton("still", div().text_color(motion.still ? "#5c6378" : GOLD).child(motion.still ? "▶" : "❚❚"),
           motion.still ? "The map stands still. Click to let it move again  (x)" : "Click to stop every animation, so the map costs next to nothing  (x)",
-          (_e, cx) => { setStill(!motion.still); this.cut++; cx.notify(); }))
+          (_e, cx) => this.toggleStill(cx)))
         .child(mapButton("sound", div().text_color(sound().on ? GOLD : "#5c6378").child("♪"),
           sound().on ? "Sounds on: a bell, a fire, a breaking wheel as things happen. Click to mute every sound  (s)" : "Sounds off. Click to hear the road  (s)",
           (_e, cx) => { toggleSound(); cx.notify(); }))

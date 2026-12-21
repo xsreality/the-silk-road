@@ -23,6 +23,16 @@ export const MOVES = {
 // `step`: a sprite being drawn steps rather than loops; `pose`: which of its two poses this redraw shows.
 export const state = { still: false, paused: false, hidden: false, hush: false, drawing: false, step: false, pose: 0 };
 
+// A linear native pulse takes half a period to go from high to low. Opacity
+// clamps at 0 and 1, so a range of 3 blends a 520 ms stride for 87 ms (~3
+// paints at 30 Hz). Cap slower swaps at 100 ms. The two poses overlap a
+// little at the midpoint to keep the body opaque against the scenery.
+export function poseBlend(period, second) {
+  const half = Math.max(1.5, period / 400);
+  const from = second ? .75 - half : .75 + half;
+  return { from, to: 1.5 - from, period, easing: "linear" };
+}
+
 // True while this mod draws something that must hold still: loops and transitions are left out.
 export const quiet = () => state.drawing && (state.still || state.paused || state.hidden || state.hush);
 

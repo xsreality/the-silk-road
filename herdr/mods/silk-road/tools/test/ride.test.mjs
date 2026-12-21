@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { stage, walk, Cx } from "./scene.mjs";
-import { landscape, rideAlong, drying, FRAME } from "../../ride.js";
+import { host } from "herdr";
+import { stage, walk, Cx, simulate } from "./scene.mjs";
+import { landscape, rideAlong, drying, FRAME, POSE_MS } from "../../ride.js";
 import { EDGES, KM_PER_HOUR } from "../../scene.js";
 import { empty, rateOf } from "../../ledger.js";
 import { state } from "../../motion.js";
@@ -260,7 +261,7 @@ test("a camp unloads the animals, seats the traveller at the fire and lights it 
   assert.ok(blocked.some((f) => f.includes("brokenwheel")) && !blocked.some((f) => f.includes("/camp-")));
 });
 
-test("each redraw moves the walk one frame and the road one frame of the lead's stride, so planted feet hold", async () => {
+test("the road covers one stride per walk cycle regardless of redraw pace", async () => {
   const { WALK, FRAMES } = await import("../../ride-walk.js");
   const draw = (elapsed) => images(rideAlong({ trip: { path: ["tus", "merv"], d: .3 }, season: "summer", agent: { status: "working" }, kind: "camel",
     sky: { hour: 12, dawn: 0, dusk: 0, night: 0 }, width: 1536, height: 360, elapsed }));
@@ -268,11 +269,60 @@ test("each redraw moves the walk one frame and the road one frame of the lead's 
   const n = WALK["camel-lead"].frames ?? FRAMES;
   let was = null;
   for (let k = 0; k < n*2; k++) {
-    const tree = draw(k * FRAME + 50);
+    const tree = draw(k * POSE_MS + 50);
     const lead = tree.find((el) => /walk-camel-(lead|rider-v\d)-\d/.test(el.src)).src;
     assert.ok(lead.endsWith(`-${k % n}.png`), lead);
     const road = Math.min(...tree.filter((el) => el.src.includes("/road-")).map((el) => el.style.left));
     if (was != null) assert.ok(Math.abs(((was - road) / (360/180)) - WALK["camel-lead"].stride/n*unit) <= 1, `${was} → ${road}`);
     was = road;
   }
+});
+
+test("the moving road and foreground follow elapsed time even between poses and across tile wraps", async () => {
+  const { WALK, FRAMES } = await import("../../ride-walk.js");
+  const lead = WALK["camel-lead"];
+  const speed = lead.stride / (lead.frames ?? FRAMES) / POSE_MS;
+  for (const elapsed of [0, 42, 87, 136, 155, 162, 312, 477, 38050, 38060, 38100, 54000]) {
+    const tree = images(rideAlong({ trip: { path: ["tus", "merv"], d: .3 }, season: "summer", agent: { status: "working" },
+      kind: "camel", sky: { hour: 12, dawn: 0, dusk: 0, night: 0 }, width: 1536, height: 360, elapsed }));
+    for (const [layer, multiple] of [["road", 1], ["near", 1.4]]) {
+      const left = Math.min(...tree.filter(el => el.src.includes(`/ride/${layer}-`)).map(el => el.style.left));
+      assert.ok(Math.abs(left + 2 * ((elapsed * speed * multiple) % 767)) <= .51, `${layer} at ${elapsed} ms: ${left}`);
+    }
+  }
+});
+
+test("entering a ride replaces the calm heartbeat and repeated toggles keep a single timer", async () => {
+  const { view, cx, scene } = await stage("one", "band");
+  simulate(view, cx, scene, .1);
+  for (let i = 0; i < 9; i++) view.toggleRide(cx);
+  view.render();
+  assert.equal(cx.tasks.filter(t => !t.done).length, 1);
+  assert.equal(simulate(view, cx, scene, FRAME / 1000).renders, 1);
+  assert.equal(view.rideElapsed, FRAME);
+  const { renders } = simulate(view, cx, scene, 10);
+  assert.ok(renders > 10000 / 160 && renders <= 1.2 * 10000 / 160, `${renders} redraws in 10 s`);
+  assert.equal(cx.tasks.filter(t => !t.done).length, 1);
+});
+
+test("hidden and Still rides suspend the animation clock without a catch-up step", async () => {
+  const { view, cx, scene } = await stage("one", "band");
+  view.toggleRide(cx);
+  view.render();
+  simulate(view, cx, scene, .5);
+  const elapsed = view.rideElapsed;
+  host.visible = false;
+  try {
+    assert.equal(simulate(view, cx, scene, 5).renders, 0);
+  } finally { host.visible = true; }
+  view.render();
+  assert.equal(view.rideElapsed, elapsed);
+  view.toggleStill(cx);
+  view.render();
+  assert.ok(simulate(view, cx, scene, 6).renders <= 2);
+  view.toggleStill(cx);
+  view.render();
+  assert.equal(view.rideElapsed, elapsed);
+  simulate(view, cx, scene, FRAME / 1000);
+  assert.equal(view.rideElapsed, elapsed + FRAME);
 });
