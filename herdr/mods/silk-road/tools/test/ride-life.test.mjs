@@ -39,7 +39,7 @@ test("wildlife and folk keep to their own country and season", () => {
     if (season === "winter") assert.ok(![...names].some((n) => n.startsWith("life-farmer") || n === "life-sheaves"), "no farmers in winter");
     if (names.has("life-ibex")) assert.ok(mix.some((l) => l.biome === "alpine" || l.biome === "snow" || l.altitude > 1500), "ibex only up high");
     const sea = landscape({ path, d: km / r.km }, season).biome === "sea";
-    if (names.has("life-dolphin")) assert.ok(sea, "dolphins only at sea");
+    if (names.has("life-dolphin")) assert.ok(mix.some((l) => l.biome === "sea" || l.terrain === "coast"), "dolphins only at sea or off a coast");
     if (sea) assert.ok(![...names].some((n) => /farmer|shepherd|gazelle|horse|child/.test(n)), "nothing of the land at sea");
   }
   for (const name of ["life-gazelle-graze", "life-horse-graze", "life-ibex", "life-farmer-sow", "life-farmer-hoe", "life-farmer-reap",
@@ -92,7 +92,7 @@ test("encounters are fixed by the road, fit their country, keep their distance, 
       assert.ok(e.at >= gap/2 && e.at <= route.km - gap/2, "none close to either end, so the next journey keeps the gap");
       if (e.kind === "eclipse") return void eclipses++;
       const l = landscape({ path: route.path, d: e.at / route.km }, season);
-      const coast = route.segs.some((g) => EDGES[g.edge].sea && e.at > g.k0 - 80 && e.at < g.k1 + 80);
+      const coast = l.terrain === "coast" || route.segs.some((g) => EDGES[g.edge].sea && e.at > g.k0 - 80 && e.at < g.k1 + 80);
       assert.ok(RARE[e.kind][1](l, l.terrain, coast), `${e.kind} fits where it is met`);
     });
   }

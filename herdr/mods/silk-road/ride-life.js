@@ -2,7 +2,7 @@
 import { hash } from "./encounters.js";
 import { EDGES, KM_PER_HOUR } from "./scene.js";
 import { routeFor } from "./journey.js";
-import { landscape } from "./ride.js";
+import { landscape, WATERSIDE } from "./ride.js";
 import { LIFE } from "./ride-life-art.js";
 import { WALK, FRAMES, CAMP } from "./ride-walk.js";
 
@@ -39,7 +39,7 @@ export const RARE = {
   musician: [2, (l, t) => !["sea", "dunes", "snow"].includes(t)],
   stampede: [4, (l, t) => FITS.horses(l, t)],
   ruin: [4, (l, t) => ["dunes", "sand"].includes(t) && has(l, SANDS)],
-  army: [1, (l, t) => !["sea", "snow"].includes(t)],
+  army: [1, (l, t) => t !== "snow" && !WATERSIDE.has(t)],
   pilgrims: [2, (l, t) => t !== "sea" && has(l, PILGRIMS)],
   wreck: [5, (l, t, coast) => coast],
 };
@@ -62,7 +62,7 @@ export function encountersOn(route, season) {
     let kind = "eclipse";
     if ((roll >>> 20) % ECLIPSE) {
       const l = landscape({ path: route.path, d: at / route.km }, season);
-      const coast = sea.some(([a, b]) => at > a - 80 && at < b + 80);
+      const coast = l.terrain === "coast" || sea.some(([a, b]) => at > a - 80 && at < b + 80);
       const fit = Object.keys(RARE).filter((name) => RARE[name][1](l, l.terrain, coast)).flatMap((name) => Array(RARE[name][0]).fill(name));
       if (!fit.length) continue;
       kind = fit[(roll >>> 12) % fit.length];
@@ -193,7 +193,7 @@ export function prepare(scene) {
     const EVERY = 18, path = (scene.trip.path ?? []).join(">");
     for (let k = Math.floor((km - 30) / EVERY); k * EVERY < km + 30; k++) {
       const roll = hash(`hamlet:${path}:${k}`), d = k*EVERY + (roll >>> 4) % 10 - km, kid = hash(`child:${way}:${k}`);
-      if (roll % 10 < 4 || kid % 100 >= 28 || !clear(d, 30) || ["dunes", "sand", "sea"].includes(groundAt(d))) continue;
+      if (roll % 10 < 4 || kid % 100 >= 28 || !clear(d, 30) || ["dunes", "sand"].includes(groundAt(d)) || WATERSIDE.has(groundAt(d))) continue;
       const x0 = groundX(d) + 24*unit, run = past(x0, 50), runs = (kid >>> 8) & 1, R = 300*unit;
       if (!runs || run <= 0) {
         const close = Math.abs(x0 - lead) < 260*unit;

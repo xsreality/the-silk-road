@@ -6,6 +6,8 @@ import { WALK, FRAMES, CAMP } from "./ride-walk.js";
 import { FOLK, LOCALS } from "./ride-folk-art.js";
 import { happeningsOn } from "./festivals.js";
 import { today } from "./calendar.js";
+import { horizonOf, WATERSIDE } from "./ride.js";
+import { HORIZON } from "./ride-coast.js";
 
 const clamp = (x) => Math.min(1, Math.max(0, x));
 // Seconds per stride, as in ride.js.
@@ -125,13 +127,12 @@ function skyline(scene, town, lit) {
   const s = (town.stop.kind === "city" ? 1 : .8) * (.6 + .4*grow), w = 340*s, h = 110*s;
   if (x + w/2 < 0 || x - w/2 > scene.span) return;
   const d = -town.g, shown = scene.groundAt(d), land = scene.landAt(d);
-  const horizon = shown === "dunes" ? 84 : shown.startsWith("persia-") ? 103 : 107;
-  const base = horizon + 3 + (1 - grow)*18*s;
+  const base = horizonOf(shown) + 3 + (1 - grow)*18*s;
   const snow = !lit && snowy(scene, land, town.stop) ? "-snow" : "", suffix = lit ? "-lit" : snow;
   const name = `ride/town-${town.look}-skyline`, key = marks.get(town.stop.id);
   const alpha = lit ? scene.night : 1, far = clamp(1 - 2*(square(scene, town)?.seen ?? 0));
   tile(`${name}-back${suffix}`, x - w/2, base - h, w, h, alpha);
-  if (key && (!lit || LIT_SITES.has(key)) && far > 0) {
+  if (key && !OFFSHORE.has(town.stop.id) && (!lit || LIT_SITES.has(key)) && far > 0) {
     const sw = 128*s*1.2, sh = 64*s*1.2;
     tile(`ride/site-${key}${lit ? "-lit" : snow}`, x - sw/2, base - 9*s - sh, sw, sh, alpha*far);
   }
@@ -154,6 +155,30 @@ function landmark(scene, town, lit) {
   scene.tile(`ride/site-${sq.key}-near${suffix}`, sq.x - sq.w/2, 137 - sq.h, sq.w, sq.h, lit ? scene.night : 1);
 }
 
+// A town whose landmark stands out at sea shows it on its island off the skyline, over the water, its fire lit at night
+// and thrown out to sea in two beams that wax and wane in turn.
+const OFFSHORE = new Set(["alexandria"]);
+function lighthouse(scene, town, lit) {
+  const key = marks.get(town.stop.id);
+  if (!OFFSHORE.has(town.stop.id) || !key || lit && scene.night < .05) return;
+  const { tile, unitsPerKm, lead, night, clock } = scene, grow = rise(town), s = (town.stop.kind === "city" ? 1 : .8) * (.6 + .4*grow);
+  const x = lead - town.g*unitsPerKm*PARALLAX - 150*s, far = clamp(1 - 2*(square(scene, town)?.seen ?? 0));
+  if (!far || [x - 75*s, x + 75*s].some((at) => scene.groundAt((at - lead) / unitsPerKm) !== "coast")) return;
+  const line = HORIZON + 6 + grow*6, w = 154*s, h = 77*s, left = x - w/2, top = line - 3*s - h;
+  if (!lit) {
+    tile("ride/coast-islet", x - 75*s, line - 17*s, 150*s, 20*s, far);
+    tile(`ride/site-${key}`, left, top, w, h, far);
+    return;
+  }
+  const a = night*far, fx = left + w*100/192, fy = top + h*14/96, sweep = Math.sin(clock*.4);
+  tile(`ride/site-${key}-lit`, left, top, w, h, a);
+  tile("ride/coast-glitter-dusk-0", x - 30*s, line, 60*s, 14, a*.8);
+  tile("ride/coast-beam-r", fx, fy - 36*s, 300*s, 72*s, a*(.6 + .4*sweep));
+  tile("ride/coast-beam-l", fx - 300*s, fy - 36*s, 300*s, 72*s, a*(.6 - .4*sweep));
+  for (const r of [70, 32, 12]) tile("glow.svg", fx - r*s, fy - r*s, 2*r*s, 2*r*s, a);
+  tile(`ride/coast-fire-${Math.floor(clock*3) % 2}`, fx - 3.5*s*1.4, fy - 5*s*1.4, 7*s*1.4, 7*s*1.4, a);
+}
+
 // Farms, orchards, irrigation and garden walls thicken toward the town, outside its walls.
 const STEP = 3, COUNTRY = ["orchard", "canal", "garden", "orchard", "farm"];
 const HOUSES = { china: "tile", tibet: "tibet", india: "india", syria: "stone", anatolia: "terracotta", rome: "terracotta",
@@ -169,7 +194,7 @@ function country(scene, town) {
     const d = delta(c + (roll >>> 7) % 10 / 10*STEP*.6);
     const kind = COUNTRY[(roll >>> 12) % COUNTRY.length], depth = (roll >>> 16) % 3, size = [.7, .85, 1][depth];
     const foot = [110, 114, 119][depth], x = scene.groundX(d);
-    if (!dry(scene, x - 70*size, x + 70*size)) continue;
+    if (!dry(scene, x - 70*size, x + 70*size) || WATERSIDE.has(scene.groundAt(d))) continue;
     if (kind === "farm") {
       const land = scene.landAt(d), style = HOUSES[land.next.land] ?? "adobe";
       tile(`ride/hamlet-${style}-${(roll >>> 22) % 3}`, x - 50*size, foot - 44*size, 100*size, 44*size);
@@ -357,7 +382,7 @@ export function far(scene) {
 }
 
 export function field(scene) {
-  each(scene, (town) => country(scene, town));
+  each(scene, (town) => { country(scene, town); lighthouse(scene, town, false); });
 }
 
 export function verge(scene) {
@@ -384,6 +409,7 @@ export function air(scene) {
 export function night(scene) {
   if (scene.night > .05) each(scene, (town) => {
     skyline(scene, town, true);
+    lighthouse(scene, town, true);
     streets(scene, town, "lit");
     landmark(scene, town, true);
     gates(scene, town, "back-lit");

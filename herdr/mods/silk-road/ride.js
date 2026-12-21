@@ -14,10 +14,11 @@ import { SERIF, BRONZE, GOLD, PARCH, INK, button } from "./palette.js";
 import * as SKY from "./ride-sky.js";
 import * as TOWNS from "./ride-cities.js";
 import * as LIFE from "./ride-life.js";
+import * as COAST from "./ride-coast.js";
 
 const ART = "mods/silk-road/art";
 // The modules that dress the scene, in the order they paint at each depth. See `paint` in rideAlong.
-const SCENERY = [SKY, TOWNS, LIFE];
+const SCENERY = [SKY, TOWNS, COAST, LIFE];
 const marks = new Map(LANDMARKS.map((m) => [m.place, m]));
 const seasons = ["spring", "summer", "autumn", "winter"];
 const clamp = (x) => Math.min(1, Math.max(0, x));
@@ -28,6 +29,15 @@ const GRASSLAND = new Set(["suyab", "karakol", "naryn", "xining"]);
 // How each land builds its farms and hamlets; the herders of the grasslands, the Gobi and the Pamir live in yurts.
 const HOUSES = { china: "tile", tibet: "tibet", india: "india", syria: "stone", anatolia: "terracotta", rome: "terracotta",
   gobi: "yurts", pamir: "yurts" };
+// Roads that keep to the shore with the sea in sight; the Delta road passes lagoons over the given fractions of it.
+const COAST_ROADS = { "gaza>pelusium": [], "acre>gaza": [], "tyre>acre": [], "antioch>tyre": [], "pelusium>alexandria": [[0, .72]] };
+const coastOf = (edge) => edge && !edge.sea ? COAST_ROADS[`${edge.a}>${edge.b}`] : undefined;
+export const coastal = (edge) => !!coastOf(edge);
+// Ground where water fills the far plain, so nothing stands on it.
+export const WATERSIDE = new Set(["sea", "coast", "lagoon"]);
+// The row where the far ground meets the sky, or the sea meets it, on the 180-unit picture.
+export const horizonOf = (ground) => ground === "dunes" ? 84 : ground.startsWith("persia-") ? 103
+  : ground === "coast" || ground === "lagoon" ? COAST.HORIZON : 107;
 const housing = (l) => GRASSLAND.has(l.next.id) || GRASSLAND.has(l.prev.id) ? "yurts" : HOUSES[l.next.land] ?? "adobe";
 
 export function landscape(trip, season) {
@@ -45,7 +55,8 @@ export function landscape(trip, season) {
   const rgb = tint?.[seasons.indexOf(season) + 1]?.match(/[a-f0-9]{2}/gi)?.map((x) => parseInt(x, 16));
   const [red, green, blue] = rgb ?? [160, 130, 80];
   const snow = altitude > 4250 || (season === "winter" && altitude > 1900) || (blue > 155 && green > 165 && red > 165);
-  const biome = edge?.sea ? "sea" : snow ? "snow" : altitude > 2650 ? "alpine"
+  const coast = coastOf(edge);
+  const biome = edge?.sea ? "sea" : coast ? "coast" : snow ? "snow" : altitude > 2650 ? "alpine"
     : green > red * 1.03 || place.land === "india" ? "fields"
     : ["gobi", "tarim"].includes(place.land) && !GRASSLAND.has(place.id)
       || red > 185 && red > green*1.17 && place.land !== "anatolia" ? "dunes" : "steppe";
@@ -54,8 +65,9 @@ export function landscape(trip, season) {
   const persian = place.land === "persia" || (edge && [edge.a, edge.b].includes("kermanshah")
     && [edge.a, edge.b].includes("baghdad"));
   const persianGrass = persian && (biome === "steppe" || biome === "fields");
-  const terrain = persianGrass ? `persia-${season}` : biome;
-  const valley = persianGrass ? `${terrain}-${altitude >= 650 ? "zagros" : "plain"}` : biome;
+  const lagoon = coast?.some(([a, b]) => fraction >= a && fraction < b);
+  const terrain = lagoon ? "lagoon" : persianGrass ? `persia-${season}` : biome;
+  const valley = persianGrass ? `${terrain}-${altitude >= 650 ? "zagros" : "plain"}` : terrain;
   return { edge, rev: !!seg?.rev, fraction, prev, next, biome, terrain, valley, altitude, distance: (trip.start ?? 0) + km, remaining: Math.max(0, offset(next)),
     crossing: river && Math.abs(offset(river)) < 40 ? { ...river, delta: offset(river) } : null,
     site: stop && Math.abs(offset(stop)) < 55 ? { ...stop, delta: offset(stop), mark: marks.get(stop.id) } : null };
@@ -308,7 +320,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   // foreground; air, weather under the night veil; night, lights over it. prepare runs first and may hide parts.
   const scene = { width, height, span, scale, unit, lead, unitsPerKm, distance, km, route, trip, here, mix, pieces, season,
     sky, glow, night, now, clock, still, working, blocked, camped, sea, party, agent, kind, layers, tile, clipped, veil,
-    groundX, groundAt, landAt, edgeAt, hide: new Set() };
+    groundX, groundAt, landAt, edgeAt, stretch, scroll, hide: new Set() };
   scene.weather = SKY.weatherAt(scene);
   for (const m of SCENERY) m.prepare?.(scene);
   const paint = (depth) => { for (const m of SCENERY) m[depth]?.(scene); };
@@ -327,7 +339,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     route.segs.forEach((g, j) => {
       const e = EDGES[g.edge], travel = Math.min(1500, Math.max(120, Math.round(e.km))), progress = (km - g.k0) / (g.k1 - g.k0);
       const left = (span - 768*grow)/2 - progress*travel*grow, from = left + (384 - TAPER)*grow, to = left + (384 + travel + TAPER)*grow;
-      if (e.sea || to < 0 || from > span) return;
+      if (e.sea || coastal(e) || to < 0 || from > span) return;
       clipped(j ? from : -Infinity, j < route.segs.length - 1 ? to : Infinity, 0, 112, (box) =>
         tile(`ride/ridge-${e.a}-${e.b}`, left, 112 - 112*grow, (768+travel)*grow, 112*grow, 1, box));
     });
@@ -341,13 +353,13 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     const cliff = landmark.key === "bisotun";
     const w = cliff ? 230 : 128, h = cliff ? 80 : 64;
     const ground = landAt(site.delta), shown = groundAt(site.delta);
-    const base = shown === "dunes" ? 84 : shown.startsWith("persia-") ? 103 : 107;
+    const base = horizonOf(shown);
     const x = groundX(site.delta) - w/2;
     tile(ground.biome === "snow" ? file+"-snow" : file, x, base-h, w, h);
     if (LIT_SITES.has(landmark.key)) tile(file+"-lit", x, base-h, w, h, sky.night);
   }
   plane("valley", scroll, [52, 180]);
-  if (crossing && !sea) tile("ride/river", groundX(crossing.delta)-130, 98, 260, 34);
+  if (crossing && !WATERSIDE.has(groundAt(crossing.delta))) tile("ride/river", groundX(crossing.delta)-130, 98, 260, 34);
   // Away from the towns a farm or hamlet stands back from the road every so often, a little farther or nearer.
   if (!sea && !scene.hide.has("hamlets")) {
     const EVERY = 18, way = (trip.path ?? []).join(">");
@@ -355,7 +367,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       const roll = hash(`hamlet:${way}:${k}`), delta = k*EVERY + (roll >>> 4) % 10 - km;
       if (roll % 10 < 4 || site && Math.abs(delta - site.delta) < 30 || crossing && Math.abs(delta - crossing.delta) < 8) continue;
       const land = landAt(delta);
-      if (["dunes", "sand", "sea"].includes(groundAt(delta))) continue;
+      if (["dunes", "sand"].includes(groundAt(delta)) || WATERSIDE.has(groundAt(delta))) continue;
       const far = (roll >>> 8) % 3, size = [.7, .85, 1][far], foot = [110, 114, 119][far];
       tile(`ride/hamlet-${housing(land)}-${(roll >>> 12) % 3}`, groundX(delta) - 50*size, foot - 44*size, 100*size, 44*size);
     }
@@ -451,7 +463,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     lamps.push({ x, y: y - 14*k, r: 60*k });
   };
   // In sand and snow the road keeps the party's tracks up to its leader, fading behind it; they move with the road.
-  const soft = () => ["sand", "dunes"].includes(groundAt(0)) ? "sand" : landAt(0).biome === "snow" ? "snow" : null;
+  const soft = () => ["sand", "dunes", "coast"].includes(groundAt(0)) ? "sand" : landAt(0).biome === "snow" ? "snow" : null;
   const tracks = (front) => {
     const ground = !sea && soft();
     if (!ground || front <= 0) return;
@@ -713,7 +725,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     charms(bx + 24*u, by + 34*u, u);
     breath(animal.head[0], animal.head[1], 3);
     if (night > .35) lamps.push({ x: wagon.head[0] - 8*u, y: wagon.top[1] + 6*u, r: 45*u });
-    if (working && biome !== "snow" && biome !== "fields") for (const b of [animal, wagon])
+    if (working && biome !== "snow" && biome !== "fields" && here.terrain !== "lagoon") for (const b of [animal, wagon])
       tile(glow > .3 ? "ride/dust-gold" : "ride/dust", b.tail[0] - 36*u - Math.floor(step)%2*4, 135, 44*u, 14*u);
     const resting = members.filter((m) => m.role === "resting"), mine = resting.find((m) => m.address === agent.address);
     if (resting.length) label(mine ?? resting[0], wagon.top[0], wagon.top[1] - 4,
@@ -908,7 +920,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     rope(train[0].head, train[1].tail, horse);
     rope(train[1].head, head.tail, horse);
     errand(lead + 30*unit);
-    if (working && biome !== "snow" && biome !== "fields") for (const b of [...train, head])
+    if (working && biome !== "snow" && biome !== "fields" && here.terrain !== "lagoon") for (const b of [...train, head])
       tile(glow > .3 ? "ride/dust-gold" : "ride/dust", b.tail[0] - 36*unit - Math.floor(step)%2*4, 135, 44*unit, 14*unit);
     if (kind !== "monk") {
       const guide = beast("guide", head.head[0] + 26*unit, 151, frame(3, "guide"));

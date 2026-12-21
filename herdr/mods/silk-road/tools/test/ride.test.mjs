@@ -40,7 +40,7 @@ test("every edge works in both directions, including sea lanes and the actual se
       }
     }
   }
-  assert.equal(biomes.size, 6);
+  assert.equal(biomes.size, 7);
   for (const file of files) assert.ok(existsSync(new URL(file.replace("mods/silk-road/", ""), mod)), file);
 });
 

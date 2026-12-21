@@ -1,6 +1,6 @@
 // The sky and the weather over the road.
 import { hash } from "./encounters.js";
-import { landscape } from "./ride.js";
+import { landscape, WATERSIDE } from "./ride.js";
 
 const MIN = 60000, HOUR = 3600000;
 // Each stretch of road keeps its weather for blocks of BLOCK ± JITTER/2 minutes, eased over EASE.
@@ -213,7 +213,7 @@ export function night(scene) {
     const r = mix(`campfire:${way}:${k}`), delta = k*EVERY + (r >>> 4) % EVERY - km;
     if (r % 10 >= 4 || site && ["city", "town", "port"].includes(site.kind) && Math.abs(delta - site.delta) < 25) continue;
     const ground = groundAt(delta);
-    if (["fields", "snow", "sea"].includes(ground)) continue;
+    if (["fields", "snow"].includes(ground) || WATERSIDE.has(ground)) continue;
     // A fire seen just behind the party would pass for a lantern on its wagon, so it fades there.
     const x = groundX(delta), y = (ground === "dunes" ? 84 : ground.startsWith("persia-") ? 101 : 105) + (r >>> 8) % 7;
     const clear = smooth((Math.abs(x - (lead - 60*unit)) - 190*unit) / 40);

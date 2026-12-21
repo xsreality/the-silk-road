@@ -131,7 +131,7 @@ export function listen(events, now) {
   lastCue = now;
 }
 
-const GROUND = { dunes: "sand", sand: "sand", dust: "sand", barren: "stone", alpine: "stone", snow: "snow" };
+const GROUND = { dunes: "sand", sand: "sand", dust: "sand", coast: "sand", barren: "stone", alpine: "stone", snow: "snow" };
 const groundOf = (w) => GROUND[w.biome] ?? (w.alt > 2200 ? "stone" : "grass");
 const FEET = { camel: "camel", horse: "horse", monk: "foot" }, CALLS = { camel: "groan", horse: "whinny" };
 
@@ -146,6 +146,7 @@ export function soundsAt(w) {
     add("sails", w.moving ? 3 : 1);
     return out;
   }
+  if (w.biome === "coast") add("waves", 4);
   if (w.river != null && !w.frozen) add(w.river < 10 ? "river-near" : w.river < 25 ? "river" : "river-far", w.river < 25 ? 8 : 4);
   if (w.night) {
     if (w.camped) add("campfire", 5);

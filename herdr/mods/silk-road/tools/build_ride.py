@@ -1,5 +1,5 @@
 """Generate all of Ride Along's art: scenery (tools/ride_scenery.py), landmarks, walkers and camp (tools/ride_walk.py),
-the desert and the sea.
+the desert, the sea and the coast (tools/ride_coast.py).
 
 Run from the mod directory with python3 tools/build_ride.py.
 """
@@ -194,6 +194,7 @@ def details():
 
 
 if __name__ == "__main__":
+    import ride_coast
     import ride_landmarks
     import ride_scenery
     import ride_walk
@@ -211,3 +212,4 @@ if __name__ == "__main__":
     ride_scenery.sun()
     ride_scenery.ridges()
     ride_scenery.clean()
+    ride_coast.build()
