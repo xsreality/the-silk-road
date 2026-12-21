@@ -5,7 +5,7 @@ import { FAMOUS_ART } from "../../ride-famous-art.js";
 import { FAMOUS } from "../../famous.js";
 
 const mod = new URL("../../", import.meta.url);
-// A camel's longer stride is drawn in 18 frames, as the party's camels are; everyone else walks in 12.
+// A camel's longer stride is drawn in 14 frames, as the party's camels are; everyone else walks in 12.
 const CAMELS = new Set(["silkprincess", "miwnay", "duhuan", "marcopolo"]);
 const png = (name) => new URL(`art/ride/${name}.png`, mod);
 const both = (name) => [name, `${name}-l`];
@@ -36,7 +36,7 @@ test("every picture the module names exists, facing both ways", () => {
 
 test("pose counts are the ones Ride Along plays", () => {
   for (const [key, a] of Object.entries(FAMOUS_ART)) {
-    const frames = CAMELS.has(key) ? 18 : 12;
+    const frames = CAMELS.has(key) ? 14 : 12;
     assert.equal(a.frames ?? 12, frames, `${key} walks in ${frames} frames`);
     assert.deepEqual({ ...a.poses, mount: undefined }, { walk: frames, greet: 4, farewell: 2, glance: 1, sit: 2, mount: undefined }, key);
     assert.equal(a.poses.mount === 1, a.mounted, key);

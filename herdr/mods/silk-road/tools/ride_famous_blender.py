@@ -497,7 +497,7 @@ def horse(main="#8a4f2a", light=None, dark=None, hair="#2a1d18", muzzle="#3a2a22
     b.forward = bone(arm, "Head") - bone(arm, "Tail1", "head")
     b.forward.z = 0
     b.forward.normalize()
-    b.bone, b.hooves, b.saddle_at, b.kind = "Torso2", True, saddle_at, "horse"
+    b.bone, b.saddle_at, b.kind = "Torso2", saddle_at, "horse"
     return turned(b)
 
 
@@ -530,7 +530,7 @@ def dog(main="#f2eee4", patch="#b0773a", dark="#2a2420", scale=0.19):
     b.forward = bone(arm, "Head") - bone(arm, "Tail1", "head")
     b.forward.z = 0
     b.forward.normalize()
-    b.bone, b.hooves, b.saddle_at, b.kind = "Torso2", "FF.L" in body.vertex_groups, 0.5, "dog"
+    b.bone, b.saddle_at, b.kind = "Torso2", 0.5, "dog"
     return turned(b)
 
 
@@ -658,13 +658,14 @@ def build_main(t, out, name, full=True):
     s = fresh()
     man = t.dress()
     t.kit(man)
-    b = t.steed() if t.mounted else None
+    b = t.beast = t.steed() if t.mounted else None
     # Ride Along draws a camel's longer stride in more frames, as it does the party's camels.
-    n = RB.FRAMES = RB.CAMEL_FRAMES if b and b.kind == "camel" else FRAMES
+    on_camel = bool(b) and b.kind == "camel"
+    n = RB.FRAMES = RB.CAMEL_FRAMES if on_camel else FRAMES
     if b:
         seat(man, b, t.along, t.up)
         b.walk()
-        if getattr(b, "lift", None):
+        if on_camel:
             b.pose(0)
             update()
             b.ground = b.lowest()
@@ -685,8 +686,11 @@ def build_main(t, out, name, full=True):
         def fn():
             beast_pose()
             man.reset()
-            seat_legs(man)
-            man.fix_feet()
+            if on_camel:
+                RB.straddle(man.arm, b, man.foot_rest)
+            else:
+                seat_legs(man)
+                man.fix_feet()
             arms()
             finish(pose, phase, 1.0 if pose == "walk" else 0.3)
         return fn
@@ -729,7 +733,7 @@ def build_main(t, out, name, full=True):
         b.pose(n)
         update()
         centre = (bone(b.arm, "Head") + bone(b.arm, "Tail1", "head")) / 2 + UP * t.lift
-        if getattr(b, "lift", None):
+        if on_camel:
             # Put the camel's ground line a little below the middle of a pixel row, so every frame fills that row.
             up = EAST.cross((Quaternion(EAST, -RB.TILT) @ UP.cross(EAST)).normalized())
             rows = (b.ground * up.z - centre.dot(up)) * RB.PX
@@ -746,15 +750,10 @@ def build_main(t, out, name, full=True):
 
 
 def idle(b, u):
+    if b.kind == "camel":
+        return b.stand("AnimalArmature|Idle", u)
     sample(b.arm, "AnimalArmature|Idle", u)
     RB.bend(b.arm, b.shape)
-    if getattr(b, "lift", None):
-        # A camel standing is set down where its walk plants its feet.
-        root = b.arm.parent or b.arm
-        root.location.z = b.base
-        update()
-        root.location.z = b.base + b.ground - b.lowest()
-        update()
 
 
 def build_sit(t, out, name):
@@ -1461,10 +1460,10 @@ class SilkBrother(SilkMonk):
 
 
 # The Silk Princess: a tall jewelled headdress where the eggs are hidden, red silk with gold roundels, a camel in
-# its finery with tassels.
+# its finery.
 
 class SilkPrincess(Traveller):
-    along, up = 0.05, 0.12
+    along, up = 0.02, 0.05
     lift = 0.8
 
     def dress(self):
@@ -1499,20 +1498,14 @@ class SilkPrincess(Traveller):
 
     def steed(self):
         b = camel("#cfa46e")
-        RB.saddle_cloth(b, 1.1, 0.95, seed=14, colours=("#1f5a5a", "#e0b04a", "#f4e0a0", "#e8dcc0"))
-        update()
-        neck = [bone(b.arm, n, "head") for n in ("Neck1", "Neck2", "Neck3")]
-        for k, n in enumerate(("Neck1", "Neck2", "Neck3")):
-            for side in (-1, 1):
-                o = ball(neck[k] + b.side * side * 0.1 - UP * 0.06, (0.035, 0.035, 0.05), ["#e0b04a", "#2a6a5a", "#a8222a"][k])
-                attach(b.arm, n, o)
-        RB.bundles(b, [(-0.42, 0.0, 0.11, 0.55)], ["#2a6a5a"])
-        RB.bags(b, -0.42, 0.34, "#a8222a")
+        RB.hump_cloth(b, 0.95, seed=14, colours=("#1f5a5a", "#e0b04a", "#f4e0a0", "#e8dcc0"))
+        RB.slung(b, -0.47, 0.16, 0.09, 0.48, "#2a6a5a")
+        RB.bags(b, -0.47, 0.40, "#a8222a", (0.10, 0.18, 0.13))
         return b
 
     def ride_arms(self, man, phase):
         reins(man, "L")
-        man.arm_to("R", (0.3, -0.3, -1), (0.9, 0.2, 0.1))
+        RB.hold_hump(man.arm, self.beast, "R")
 
     def greet(self, man, k):
         u = min(1, k / 2)
@@ -1541,7 +1534,7 @@ class SilkPrincess(Traveller):
 # Miwnay of the Sogdian letters: a patterned kaftan, a cap with a veil down her back, her letter in her hand.
 
 class Miwnay(Traveller):
-    along, up = 0.05, 0.12
+    along, up = 0.02, 0.05
     lift = 0.7
 
     def dress(self):
@@ -1564,13 +1557,13 @@ class Miwnay(Traveller):
 
     def steed(self):
         b = camel("#b88a5a")
-        RB.saddle_cloth(b, 1.1, 0.9, seed=15, colours=("#2f4a6a", "#d8a443", "#f0cf7a", "#8a2a3a"))
-        RB.bundles(b, [(-0.42, 0.0, 0.12, 0.55)], ["#8a2a3a"])
-        RB.bags(b, -0.42, 0.34, "#5a3a22")
+        RB.hump_cloth(b, 0.9, seed=15, colours=("#2f4a6a", "#d8a443", "#f0cf7a", "#8a2a3a"))
+        RB.slung(b, -0.47, 0.16, 0.095, 0.48, "#8a2a3a")
+        RB.bags(b, -0.47, 0.40, "#5a3a22", (0.10, 0.18, 0.13))
         return b
 
     def ride_arms(self, man, phase):
-        reins(man, "L")
+        RB.hold_hump(man.arm, self.beast, "L")
         man.arm_to("R", (0.3, -0.3, -1), (0.9, 0.15, 0.25))
 
     def greet(self, man, k):
@@ -1611,7 +1604,7 @@ class Shayn(Traveller):
 # Du Huan, taken at Talas: Tang lamellar gone dull and dusty, an iron helmet with its neck guard, a roll of paper.
 
 class DuHuan(Traveller):
-    along, up = 0.05, 0.12
+    along, up = 0.02, 0.05
     lift = 0.7
 
     def dress(self):
@@ -1637,14 +1630,13 @@ class DuHuan(Traveller):
 
     def steed(self):
         b = camel("#a88458")
-        RB.saddle_cloth(b, 1.0, 0.75, seed=16, colours=("#6a5a46", "#4a3a2c", "#8a7a5a", "#3a3028"))
-        RB.bundles(b, [(-0.42, 0.08, 0.1, 0.5), (-0.42, -0.08, 0.1, 0.5)], ["#8a7a5a", "#6a5a40"])
-        RB.bags(b, -0.42, 0.34, "#4a3a2a")
-        RB.bags(b, 0.3, 0.3, "#5a5040", (0.11, 0.18, 0.15))
+        RB.hump_cloth(b, 0.75, seed=16, colours=("#6a5a46", "#4a3a2c", "#8a7a5a", "#3a3028"))
+        RB.slung(b, -0.47, 0.16, 0.095, 0.48, "#8a7a5a")
+        RB.bags(b, -0.47, 0.40, "#4a3a2a", (0.10, 0.18, 0.13))
         return b
 
     def ride_arms(self, man, phase):
-        reins(man, "L")
+        RB.hold_hump(man.arm, self.beast, "L")
         man.arm_to("R", (0.2, -0.3, -1), (0.9, 0.1, 0.0))
 
     def greet(self, man, k):
@@ -1672,7 +1664,7 @@ class DuHuan(Traveller):
 # from the Holy Sepulchre on a cord, the ledger.
 
 class MarcoPolo(Traveller):
-    along, up = 0.05, 0.12
+    along, up = 0.02, 0.05
     lift = 0.7
 
     def dress(self):
@@ -1697,13 +1689,13 @@ class MarcoPolo(Traveller):
 
     def steed(self):
         b = camel("#c69a62")
-        RB.saddle_cloth(b, 1.1, 0.9, seed=17, colours=("#2b3f78", "#d8a443", "#f0cf7a", "#a0202a"))
-        RB.bundles(b, [(-0.42, 0.0, 0.12, 0.55)], ["#a0202a"])
-        RB.bags(b, -0.42, 0.34, "#6b4429")
+        RB.hump_cloth(b, 0.9, seed=17, colours=("#2b3f78", "#d8a443", "#f0cf7a", "#a0202a"))
+        RB.slung(b, -0.47, 0.16, 0.095, 0.48, "#a0202a")
+        RB.bags(b, -0.47, 0.40, "#6b4429", (0.10, 0.18, 0.13))
         return b
 
     def ride_arms(self, man, phase):
-        reins(man, "L")
+        RB.hold_hump(man.arm, self.beast, "L")
         man.arm_to("R", (0.15, -0.3, -1), (0.85, 0.2, 0.1))
 
     def greet(self, man, k):

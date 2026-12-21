@@ -351,28 +351,26 @@ def cart(out, name):
     framed(s, out, name, Vector((0.5, 0, 0.8)), [lambda: None], VERGE, (3.6, 2.2))
 
 
+def camel_drinks(b):
+    b.stand("AnimalArmature|Eating", 0.3)
+    for name, rot in {"Neck1": (-109, 0, 0), "Neck2": (4, 0, 0), "Neck3": (12, 0, 0), "Head": (34, 0, 0)}.items():
+        b.arm.pose.bones[name].rotation_quaternion = turn(rot)
+    update()
+
+
 def drinking(kind):
     """The party's own animal with its head down to the water."""
     def build(out, name):
         s = RB.reset()
         if kind == "camel":
-            b = RB.camel()
-            RB.saddle_cloth(b, 1.1, 0.95, seed=1)
-            b.action = "AnimalArmature|Eating"
-            shape = RB.CAMEL_SHAPE
+            b = RB.camel(pose=camel_drinks)
+            RB.hump_cloth(b)
+            pose = lambda: camel_drinks(b)
         else:
             b = RB.horse()
             RB.saddle_cloth(b, 0.62, 0.7, seed=2, colours=("#273f78", "#c9963c", "#e9c46a", "#8d2a25"))
-            b.action = "AnimalArmature|Eating"
-            shape = {}
+            pose = lambda: sample(b.arm, "AnimalArmature|Eating", 0.3)
         turned(b)
-
-        def pose():
-            RB.sample(b.arm, b.action, 0.3)
-            RB.bend(b.arm, shape)
-            if kind == "camel":
-                for n, r in {"Neck1": (-120, 0, 0), "Neck2": (10, 0, 0), "Neck3": (10, 0, 0), "Head": (40, 0, 0)}.items():
-                    b.arm.pose.bones[n].rotation_quaternion = turn(r)
         framed(s, out, name, (bone(b.arm, "Head") + bone(b.arm, "Tail1", "head")) / 2 - UP * 0.3, [pose], VERGE,
                (5.0 if kind == "camel" else 3.4, 4.4), lambda: {"back": bone(b.arm, "Torso2", "head")})
     return build

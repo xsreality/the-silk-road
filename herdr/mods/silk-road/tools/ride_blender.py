@@ -3,7 +3,7 @@ pixel art.
 
 Runs inside Blender: blender -b --factory-startup -P tools/ride_blender.py -- OUT [NAME ...], where a name is a walker
 or a piece of the camp. For each frame of a walk, or the one picture of a camp piece, it writes the flat colour, the
-sunlight with cast shadows, the surface direction and the depth as PNGs in OUT/NAME, and the screen positions of the
+sunlight with cast shadows, the surface direction, the depth and a camel's hair as PNGs in OUT/NAME, and the screen positions of the
 feet and of the points ropes and banners hang from in OUT/NAME/points.json."""
 import json
 import math
@@ -15,7 +15,8 @@ import bmesh
 import bpy
 import numpy as np
 from bpy_extras.object_utils import world_to_camera_view
-from mathutils import Euler, Matrix, Quaternion, Vector
+from mathutils import Euler, Matrix, Quaternion, Vector, noise
+from mathutils.bvhtree import BVHTree
 
 MODELS = Path(__file__).resolve().parent / "models"
 FRAMES = 12
@@ -215,12 +216,15 @@ def render(s, path, transform, grey=False):
 
 
 def shoot(s, out, poses, cam, points, metres=0.0):
-    """Render every pose, each a function that sets the armatures for one frame."""
+    """Render every pose, each a function that sets the armatures for one frame. A camel's hair is
+    marked in a picture of its own, as it takes the light in its own way."""
     out.mkdir(parents=True, exist_ok=True)
     meshes = [o for o in s.objects if o.type == "MESH" and not o.hide_render]
     slots = [(slot, slot.material) for o in meshes for slot in o.material_slots]
     flats = {m.name: flat(m) for _, m in slots if m}
     extra = {"sunlit": sunlit(), "normal": emitter("normal", normals), "depth": emitter("depth", depth)}
+    hairy = any(m and m.name.startswith("camel-hair") for _, m in slots)
+    black, white = flat(material("not-hair", "#000000")), flat(material("hair", "#ffffff"))
     record = []
     w, h = s.render.resolution_x, s.render.resolution_y
     for i, pose in enumerate(poses):
@@ -233,6 +237,10 @@ def shoot(s, out, poses, cam, points, metres=0.0):
             for slot, _ in slots:
                 slot.material = m
             render(s, out / f"{i:02}-{name}.png", "Standard" if name == "sunlit" else "Raw", name == "depth")
+        if hairy:
+            for slot, m in slots:
+                slot.material = white if m and m.name.startswith("camel-hair") else black
+            render(s, out / f"{i:02}-hair.png", "Raw")
         for slot, m in slots:
             slot.material = m
         here = {}
@@ -279,11 +287,9 @@ def sample(arm, action, u):
     arm.animation_data.action = None
 
 
-def even(pose_at, feet, forward, steps=144, floor=0.0):
+def even(pose_at, feet, forward, steps=144):
     """Times through the loop at which the body has moved evenly, judged by the lowest foot, and the metres it moves.
-    The models walk in place, so the foot on the ground slides back as fast as the body would go forward. With a
-    floor, the body is taken to move at least that share of its mean pace, so a moment when no foot pushes back is
-    not skipped in one frame."""
+    The models walk in place, so the foot on the ground slides back as fast as the body would go forward."""
     marks = []
     for k in range(steps):
         pose_at(k / steps)
@@ -294,10 +300,9 @@ def even(pose_at, feet, forward, steps=144, floor=0.0):
         now, then = marks[k], marks[(k + 1) % steps]
         down = min(range(len(now)), key=lambda f: now[f][1])
         pushes.append(max(0.0, now[down][0] - then[down][0]))
-    mean = sum(pushes) / steps
     moved = [0.0]
     for push in pushes:
-        moved.append(moved[-1] + max(push, floor * mean))
+        moved.append(moved[-1] + push)
     total, times = moved[-1], []
     for i in range(FRAMES):
         goal = total * i / FRAMES
@@ -335,15 +340,6 @@ class Beast:
         self.side = self.forward.cross(UP)
         self.top = ray(saddle + UP * 3, -UP) or saddle
         self.bone = "Torso2"
-        self.hooves = "FF.L" in body.vertex_groups
-        if not self.hooves:
-            # The camel's hooves sit well below its leg bones: its feet are found on the mesh, without the smoothing
-            # so its vertices keep their places.
-            for m in body.modifiers:
-                if m.type == "SUBSURF":
-                    m.show_viewport = False
-            names = {g.index: g.name for g in body.vertex_groups}
-            self.legs = [[v.index for v in body.data.vertices if any(names[e.group] == leg and e.weight > 0.5 for e in v.groups)] for leg in LEGS]
 
     def pose_at(self, u):
         sample(self.arm, self.action, u)
@@ -351,50 +347,13 @@ class Beast:
 
     def pose(self, i):
         self.pose_at(self.times[i] if i < FRAMES else None)
-        if getattr(self, "lift", None):
-            update()
-            (self.arm.parent or self.arm).location.z = self.base + self.lift[i]
 
     def feet(self):
-        if not self.hooves:
-            ev = self.body.evaluated_get(bpy.context.evaluated_depsgraph_get())
-            m, w = ev.to_mesh(), ev.matrix_world
-            out = [min((w @ m.vertices[i].co for i in leg), key=lambda p: p.z) for leg in self.legs]
-            ev.to_mesh_clear()
-            return out
-        # The horse's hooves hang from its free foot bones.
-        names = [f"{foot}.{side}" for foot in ("FF", "FFB") for side in "LR"] if self.hooves else [f"{end}LowerLeg.{side}" for end in ("Front", "Back") for side in "LR"]
-        return [bone(self.arm, n, end) for n in names for end in (("head", "tail") if self.hooves else ("tail",))]
+        # The hooves hang from free foot bones.
+        return [bone(self.arm, f"{foot}.{side}", end) for foot in ("FF", "FFB") for side in "LR" for end in ("head", "tail")]
 
     def walk(self):
-        # The camel's feet all stall at once as its weight shifts, so frames spaced by distance alone would skip that
-        # part of the stride; and its walk lifts every foot for a moment, so each frame is set down on its lowest foot.
-        self.times, self.metres = even(self.pose_at, self.feet, self.forward, floor=0.0 if self.hooves else 0.3)
-        if not self.hooves:
-            self.base, self.lift = (self.arm.parent or self.arm).location.z, []
-            lows = []
-            for i in range(FRAMES + 1):
-                self.pose_at(self.times[i] if i < FRAMES else None)
-                lows.append(self.lowest())
-            self.lift = [min(lows) - z for z in lows]
-
-    def lowest(self):
-        """How low the body reaches in the picture, smoothing and all, in metres of height. The camera looks down a
-        little, so a planted foot on the far side shows higher than one on the near side: it is the picture that must
-        touch the ground line."""
-        right = Vector((self.forward.x, self.forward.y, 0)).normalized()
-        up = right.cross((Quaternion(right, -TILT) @ UP.cross(right)).normalized())
-        subs = [m for m in self.body.modifiers if m.type == "SUBSURF"]
-        for m in subs:
-            m.show_viewport = True
-        update()
-        ev = self.body.evaluated_get(bpy.context.evaluated_depsgraph_get())
-        mesh, w = ev.to_mesh(), ev.matrix_world
-        z = min((w @ v.co).dot(up) for v in mesh.vertices) / up.z
-        ev.to_mesh_clear()
-        for m in subs:
-            m.show_viewport = False
-        return z
+        self.times, self.metres = even(self.pose_at, self.feet, self.forward)
 
     def flank(self, along, down):
         """The surface of both flanks, along metres forward of the saddle and down metres below its top."""
@@ -429,15 +388,175 @@ def hooves_on_legs(arm, body):
 
 
 CAMEL_SHAPE = {
-    "Neck1": ((-85, 0, 0), 1.2), "Neck2": ((40, 0, 0), 1.15), "Neck3": ((40, 0, 0), 1), "Head": ((10, 0, 0), 1.15),
+    "Neck1": ((-103, 0, 0), 1.2), "Neck2": ((47, 0, 0), 1.18), "Neck3": ((52, 0, 0), 1.05), "Head": ((10, 0, 0), 1.15),
     "Ear1.L": ((0, 0, 0), .5), "Ear1.R": ((0, 0, 0), .5),
-    **{leg.replace("Lower", "Upper"): ((0, 0, 0), 1.4) for leg in LEGS},
+    **{f"FrontUpperLeg.{side}": ((0, 0, 0), 1.4) for side in "LR"},
+    **{f"BackUpperLeg.{side}": ((0, 0, 0), 1.12) for side in "LR"}, **{f"BackLowerLeg.{side}": ((0, 0, 0), 1.25) for side in "LR"},
 }
+# The two humps, the rear one first: metres forward of the middle of the back, and radii across, along and up.
+HUMPS = [(-0.27, (0.22, 0.25, 0.60)), (0.40, (0.20, 0.23, 0.56))]
+# A camel's walk: the two legs of a side swing nearly together. The share of the stride each foot is planted, how far
+# the foreleg follows the hind leg of its side, and how far a foot reaches to each side of its middle and lifts, in metres.
+PLANTED, FOLLOW, REACH, LIFT = 0.62, 0.13, 0.54, 0.15
+GAIT = {"BackLowerLeg.L": 0, "FrontLowerLeg.L": FOLLOW, "BackLowerLeg.R": 0.5, "FrontLowerLeg.R": 0.5 + FOLLOW}
+
+STANCE = {"BackLowerLeg.L": 0.5, "FrontLowerLeg.L": -0.4, "BackLowerLeg.R": -0.25, "FrontLowerLeg.R": 0.15}
 
 
-def camel(hide="#c39058", pose=None):
+def footstep(p):
+    """Where a foot is at phase p of its stride: along its reach (-1 to 1) and its lift (0 to 1). The swing comes first,
+    and leaves and meets the ground at the ground's own speed."""
+    swing = 1 - PLANTED
+    if p >= swing:
+        return 1 - 2 * (p - swing) / PLANTED, 0
+    s, v = p / swing, -2 / PLANTED * swing
+    along = -(2 * s ** 3 - 3 * s * s + 1) + v * (s ** 3 - 2 * s * s + s) + (3 * s * s - 2 * s ** 3) + v * (s ** 3 - s * s)
+    return along, math.sin(math.pi * s ** 0.8) ** 1.3
+
+
+def swivel(arm, pb, rotation):
+    """Turn a posed bone about its head by a rotation given in world axes."""
+    w = arm.matrix_world.to_3x3()
+    r = (w.inverted() @ rotation.to_matrix() @ w).to_4x4()
+    head = Matrix.Translation(pb.head)
+    pb.matrix = head @ r @ head.inverted() @ pb.matrix
+    update()
+
+
+def reach(arm, upper, lower, end, target, bend):
+    """Pose a two-bone limb so that its end, given by a function, meets the target, its joint pushed towards bend."""
+    upper, lower = arm.pose.bones[upper], arm.pose.bones[lower]
+    at = lambda pb: arm.matrix_world @ pb.head
+    root = at(upper)
+    a, b = (at(lower) - root).length, (end() - at(lower)).length
+    line = target - root
+    d = max(abs(a - b) * 1.002, min(line.length, (a + b) * 0.998))
+    line.normalize()
+    along = (a * a - b * b + d * d) / (2 * d)
+    bend = (bend - line * bend.dot(line)).normalized()
+    joint = root + line * along + bend * math.sqrt(max(0, a * a - along * along))
+    swivel(arm, upper, (at(lower) - root).rotation_difference(joint - root))
+    swivel(arm, lower, (end() - at(lower)).rotation_difference(target - at(lower)))
+
+
+class Camel(Beast):
+    """The camel's legs are placed by its feet: planted on the ground line, or swinging over it."""
+
+    def __init__(self, arm, body, saddle):
+        super().__init__(arm, body, "AnimalArmature|Walk", CAMEL_SHAPE, saddle)
+        self.root = arm.parent or arm
+        self.base = self.root.location.z
+        self.spots = {}
+        # The hooves are found on the mesh, without the smoothing so its vertices keep their places.
+        for m in body.modifiers:
+            if m.type == "SUBSURF":
+                m.show_viewport = False
+        names = {g.index: g.name for g in body.vertex_groups}
+        legs = [[v.index for v in body.data.vertices if any(names[e.group] == leg and e.weight > 0.5 for e in v.groups)] for leg in LEGS]
+        # The hooves and the ground are measured with the model's hind legs, before they are shortened to a camel's.
+        sample(arm, self.action, None)
+        bend(arm, {**CAMEL_SHAPE, **{f"BackUpperLeg.{side}": ((0, 0, 0), 1.4) for side in "LR"},
+                   **{f"BackLowerLeg.{side}": ((0, 0, 0), 1) for side in "LR"}})
+        update()
+        ev = body.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        mesh, w, here = ev.to_mesh(), ev.matrix_world, self.root.matrix_world.inverted()
+        self.sole, self.home = {}, {}
+        for leg, ids in zip(LEGS, legs):
+            points = [w @ mesh.vertices[i].co for i in ids]
+            low = min(p.z for p in points)
+            flat = [p for p in points if p.z < low + 0.03]
+            sole = sum(flat, Vector()) / len(flat)
+            sole.z = low
+            pb = arm.pose.bones[leg]
+            self.sole[leg] = pb.matrix.inverted() @ (arm.matrix_world.inverted() @ sole)
+            hind = leg.startswith("Back")
+            hip = arm.matrix_world @ arm.pose.bones[leg.replace("Lower", "" if hind else "Upper")].head
+            self.home[leg] = here @ (sole + self.forward * ((hip - sole).dot(self.forward) + (-0.13 if hind else 0.02)))
+        ev.to_mesh_clear()
+        self.floor = min((self.root.matrix_world @ p).z for p in self.home.values())
+
+    def mark(self, name, at):
+        """Remember a point on the back, to be found again as the camel moves."""
+        update()
+        self.spots[name] = (self.arm.matrix_world @ self.arm.pose.bones[self.bone].matrix).inverted() @ at
+
+    def spot(self, name):
+        return self.arm.matrix_world @ self.arm.pose.bones[self.bone].matrix @ self.spots[name]
+
+    def plant(self, steps, drop):
+        """Lower the body by drop and put each foot at its step: along its reach, lifted, and swinging or not."""
+        self.root.location.z = self.base
+        update()
+        homes = {leg: self.root.matrix_world @ p for leg, p in self.home.items()}
+        self.root.location.z = self.base - drop
+        update()
+        for leg, (along, lift, p) in steps.items():
+            hind = leg.startswith("Back")
+            upper, lower = (self.arm.pose.bones[n] for n in (leg.replace("Lower", "Upper"), leg))
+            sole = lambda: self.arm.matrix_world @ (lower.matrix @ self.sole[leg])
+            head = lambda pb: self.arm.matrix_world @ pb.head
+            if hind:
+                swivel(self.arm, self.arm.pose.bones[leg.replace("Lower", "")], Quaternion(self.side, math.radians(13 * along + 4)))
+            foot = homes[leg] + self.forward * REACH * along
+            foot.z = self.floor + LIFT * (1 if hind else 1.15) * lift
+            stretch = (foot - head(upper)).length / ((head(lower) - head(upper)).length + (sole() - head(lower)).length) / 0.996
+            if hind:
+                stretch = max(1, stretch)
+            elif p < 1 - PLANTED:
+                # The foreleg is straight while it bears weight, and folds as it swings.
+                stretch = max(stretch, 1 + 0.045 * math.cos(math.pi * p / (1 - PLANTED)) ** 2)
+            upper.scale = (upper.scale[0], upper.scale[1] * stretch, upper.scale[2])
+            update()
+            reach(self.arm, upper.name, lower.name, sole, foot, -self.forward if hind else self.forward)
+
+    def stand(self, action=None, u=None, shape=None):
+        """Standing, the neck and head as they are in the action, the feet set apart so all four legs show."""
+        sample(self.arm, action or self.action, u)
+        bend(self.arm, shape or self.shape)
+        self.plant({leg: (along, 0, 1) for leg, along in STANCE.items()}, 0.03)
+
+    def pose_at(self, u):
+        if u is None:
+            return self.stand()
+        sample(self.arm, self.action, None)
+        # The neck nods and the body dips once for each side's step.
+        nod = math.cos(4 * math.pi * (u - 0.10))
+        shape = dict(self.shape)
+        for name, by in (("Neck1", 2.6), ("Neck2", -1.6), ("Neck3", -1.0)):
+            (x, y, z), length = shape[name]
+            shape[name] = ((x + by * nod, y, z), length)
+        bend(self.arm, shape)
+        self.plant({leg: (*footstep((u - at) % 1), (u - at) % 1) for leg, at in GAIT.items()},
+                   0.045 - 0.012 * math.cos(4 * math.pi * (u - 0.32)))
+
+    def pose(self, i):
+        self.pose_at(i / FRAMES if i < FRAMES else None)
+
+    def walk(self):
+        self.metres = 2 * REACH / PLANTED
+
+    def lowest(self):
+        """How low the body reaches in the picture, smoothing and all, in metres of height. The camera looks down a
+        little, so a planted foot on the far side shows higher than one on the near side: it is the picture that must
+        touch the ground line."""
+        right = Vector((self.forward.x, self.forward.y, 0)).normalized()
+        up = right.cross((Quaternion(right, -TILT) @ UP.cross(right)).normalized())
+        subs = [m for m in self.body.modifiers if m.type == "SUBSURF"]
+        for m in subs:
+            m.show_viewport = True
+        update()
+        ev = self.body.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        mesh, w = ev.to_mesh(), ev.matrix_world
+        z = min((w @ v.co).dot(up) for v in mesh.vertices) / up.z
+        ev.to_mesh_clear()
+        for m in subs:
+            m.show_viewport = False
+        return z
+
+
+def camel(hide="#c39058", pose=None, humps=HUMPS, folds=False):
     """A Bactrian camel. `pose`, given the beast, sets the shape it is drawn in, so its long hair hangs down from it;
-    by default it walks."""
+    by default it stands. One that folds its legs away has no long hair on them."""
     arm, meshes = load("alpaca", 0.5)
     body = meshes[0]
     hooves_on_legs(arm, body)
@@ -447,17 +566,19 @@ def camel(hide="#c39058", pose=None):
     update()
     front, back = bone(arm, "Torso2", "head"), bone(arm, "Torso", "head")
     centre = (front + back) / 2
-    # The two humps of the Bactrian camel join the body and move with the back.
-    spots = [(-0.27, (0.27, 0.27, 0.36)), (0.27, (0.27, 0.27, 0.33))]
+    # The humps join the body and move with the back.
     lumps = []
-    for along, size in spots:
+    for along, size in humps:
         bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, location=centre + (front - back).normalized() * along + UP * 0.3,
                                              scale=size)
         hump = bpy.context.object
+        for v in hump.data.vertices:
+            taper = 1 - 0.6 * max(0, v.co.z) ** 1.2
+            v.co.x, v.co.y = v.co.x * taper, v.co.y * taper
         hump.rotation_euler.z = math.atan2(front.y - back.y, front.x - back.x) - math.pi / 2
         update()
         hump.vertex_groups.new(name="Torso2").add(list(range(len(hump.data.vertices))), 1, "REPLACE")
-        hump.data.materials.append(next(s.material for s in body.material_slots if s.material.name.endswith(":Main")))
+        hump.data.materials.append(hide_of(body))
         lumps.append(hump)
     for o in bpy.context.selected_objects:
         o.select_set(False)
@@ -468,47 +589,81 @@ def camel(hide="#c39058", pose=None):
     bpy.ops.object.join()
     for f in body.data.polygons:
         f.use_smooth = True
-    beast = Beast(arm, body, "AnimalArmature|Walk", CAMEL_SHAPE, centre)
     arm.data.pose_position = "POSE"
-    shaggy(beast, "#" + "".join(f"{int(v * 0.51):02x}" for v in rgb(main)), pose or (lambda b: b.pose_at(None)))
+    clear(arm)
+    beast = Camel(arm, body, centre)
+    tones = [hexed(rgb(main) * k) for k in HAIR_TONES]
+    shaggy(beast, tones, pose or Camel.stand, humps, bare=("chaps",) if folds else ())
+    tail(beast, hide_of(body), tones[1])
     return beast
+
+
+def hide_of(body):
+    return next(s.material for s in body.material_slots if s.material.name.endswith(":Main"))
+
+
+def tail(beast, hide, tuft):
+    """A thin tail hanging behind, with a dark tuft."""
+    at = bone(beast.arm, "Tail1", "head") - beast.forward * 0.02 + UP * 0.02
+    points = [at - beast.forward * 0.10 * math.sin(i / 8 * 2.2) - UP * 0.065 * i for i in range(9)]
+    hair = material("camel-hair-tail", tuft)
+    for i, (a, b) in enumerate(zip(points, points[1:])):
+        attach(beast.arm, "Tail1", stick(a, b - UP * 0.01, 0.03 if i < 5 else 0.05 - 0.012 * (i - 5), hide if i < 5 else hair))
 
 
 CAMEL_BULK = {"Torso": 1.0, "Torso2": 1.0, "Torso3": 0.8, "Back": 0.6, "Body": 0.6, "Neck1": 0.9, "Neck2": 0.8, "Neck3": 0.5,
         "FrontShoulder.L": 0.6, "FrontShoulder.R": 0.6, "BackShoulder.L": 0.4, "BackShoulder.R": 0.4,
         "FrontUpperLeg.L": 0.35, "FrontUpperLeg.R": 0.35, "BackLeg.L": 0.3, "BackLeg.R": 0.3}
-# Where the long hair grows: groups, which way the skin must face, how long the locks are, and how they hang
-# (0 straight out from the skin, 1 straight down).
-CAMEL_HAIR = [
-    (("Neck1", "Neck2", "Neck3"), lambda n: n.z < -0.1, 1.6, 0.92),       # the long beard down the whole throat
-    (("Neck1", "Neck2", "Neck3"), lambda n: abs(n.z) <= 0.4, 0.5, 0.9),      # shaggy sides of the neck
-    (("Head", "Ear1.L", "Ear1.R"), lambda n: n.z > 0.15, 1.0, 0.5),       # the shaggy mop on top of the head
-    (("Neck2", "Neck3", "Head"), lambda n: n.z > 0.4, 0.6, 0.2),             # the crest and the forelock
-    (("Torso2",), lambda n: n.z > 0.6, 0.45, 0.1),                           # tufts on the hump tops
-    (("FrontUpperLeg.L", "FrontUpperLeg.R", "FrontShoulder.L", "FrontShoulder.R"), lambda n: abs(n.z) < 0.8, 1.0, 0.9),  # leg chaps
-]
+# The hair's shadow, body, light and shine, as shares of the hide's red, green and blue.
+HAIR_TONES = np.array([[.303, .257, .261], [.446, .382, .364], [.610, .556, .523], [.790, .764, .750]])
+# Locks of hair by where they grow. Metres: how long, how wide, how high over the skin the lowest lie and how much
+# higher the topmost.
+LOCKS = {"beard": (0.20, 0.110, 0.014, 0.022), "mane": (0.20, 0.110, 0.014, 0.022), "crown": (0.09, 0.110, 0.014, 0.022),
+         "hump": (0.17, 0.083, 0.030, 0.010), "chaps": (0.36, 0.132, 0.030, 0.050)}
+# Metres between the roots of the locks, and points along each.
+LOCK_GAP, LOCK_POINTS = 0.08, 12
 
 
-def shaggy(beast, dark, pose, bulk=0.05, hair=0.085):
-    """A Bactrian camel in its winter coat: the body and neck filled out, and long hair hanging from the throat, the
-    head, the neck and the upper forelegs, darker than the rest."""
-    body = beast.body
+def shaggy(beast, tones, pose, humps, bare=(), bulk=0.05):
+    """A Bactrian camel in its winter coat: the body and neck filled out, a beard down the throat, a mane, woolly tips to
+    the humps and long hair on the upper forelegs. A short dense coat hides the skin there, and over it lie broad locks
+    that drape on the body, each with a light and a shaded side, so the hair flows and does not speckle."""
+    body, arm = beast.body, beast.arm
     vs = body.data.vertices
     lo = Vector([min(v.co[i] for v in vs) for i in range(3)]); hi = Vector([max(v.co[i] for v in vs) for i in range(3)])
     size = (hi - lo).length
     names = {g.index: g.name for g in body.vertex_groups}
-    w = [{names[e.group]: e.weight for e in v.groups} for v in vs]
-    for v, g in zip(vs, w):
-        k = min(1.0, sum(g.get(n, 0) * s for n, s in CAMEL_BULK.items()))
-        v.co += v.normal * size * bulk * k
+    for v in vs:
+        v.co += v.normal * size * bulk * min(1.0, sum(e.weight * CAMEL_BULK.get(names[e.group], 0) for e in v.groups))
     body.data.update()
     update()
     # The back is higher now: the saddle, and so the rider, sit on it, not sunk into it.
     beast.top = ray(beast.top + UP * 3, -UP) or beast.top
-    # The hair: locks hang from the skin where it grows, bound to the same bones as their roots. Which way is down,
-    # and which way the skin faces, are judged in the shape the camel is drawn in, not its model's rest.
+    # Which way is down, and what lies under each lock, are judged in the shape the camel is drawn in.
     pose(beast)
+    subs = [m for m in body.modifiers if m.type == "SUBSURF"]
+    for m in subs:
+        m.show_viewport = True
     update()
+    ev = body.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    mesh, w = ev.to_mesh(), ev.matrix_world.copy()
+    points = [w @ v.co for v in mesh.vertices]
+    weights = [{names[e.group]: e.weight for e in v.groups if e.group in names} for v in mesh.vertices]
+    mesh.calc_loop_triangles()
+    tris = [tuple(t.vertices) for t in mesh.loop_triangles]
+    ev.to_mesh_clear()
+    for m in subs:
+        m.show_viewport = False
+    skin = BVHTree.FromPolygons(points, tris)
+    for sign, name in ((1, "R"), (-1, "L")):
+        out = beast.side * sign
+        hit = skin.ray_cast(beast.top - beast.forward * 0.05 - UP * 0.47 + out * 3, -out)[0]
+        beast.mark(f"stirrup.{name}", (hit or beast.top - UP * 0.47 + out * 0.3) + out * 0.09)
+    grip = beast.top + beast.forward * (humps[1][0] - 0.05)
+    beast.mark("grip", (skin.ray_cast(grip + UP * 2, -UP)[0] or grip) + UP * 0.03)
+
+    rnd = random.Random(7)
+    fine, broad = hair_roots(beast, points, weights, tris, bare, rnd)
     fur = body.copy()
     fur.data = bpy.data.meshes.new("camel-hair")
     for m in list(fur.modifiers):
@@ -519,48 +674,151 @@ def shaggy(beast, dark, pose, bulk=0.05, hair=0.085):
         if g.name not in fur.vertex_groups:
             fur.vertex_groups.new(name=g.name)
     index = {g.name: g.index for g in fur.vertex_groups}
-    arm = beast.arm
-    update()
-    to_arm = (arm.matrix_world.inverted() @ body.matrix_world).to_3x3()
-    world_down = (arm.matrix_world.inverted().to_3x3() @ Vector((0, 0, -1))).normalized()
-    turns = {}
-    for pb in arm.pose.bones:
-        m = (pb.matrix @ pb.bone.matrix_local.inverted()).to_3x3()
-        turns[pb.name] = (m, m.inverted())
+    turns = {pb.name: pb.matrix @ pb.bone.matrix_local.inverted() for pb in arm.pose.bones}
     bm = bmesh.new()
-    dl = bm.verts.layers.deform.verify()
-    rnd = random.Random(7)
-    for v, g in zip(vs, w):
-        main = max(g, key=g.get) if g else None
-        if main not in turns:
-            continue
-        m, back = turns[main]
-        normal = (m @ (to_arm @ v.normal)).normalized()
-        for groups, faces, long, hang in CAMEL_HAIR:
-            if sum(g.get(n, 0) for n in groups) <= 0.5 or not faces(normal):
-                continue
-            for _ in range(3):
-                if rnd.random() > 0.7:
-                    continue
-                way = (normal * (1 - hang) + world_down * hang).normalized()
-                way = (to_arm.inverted() @ (back @ way)).normalized()
-                reach = size * hair * long * (0.5 + 0.9 * rnd.random())
-                side = way.cross(Vector((1, 0, 0)) if abs(way.x) < 0.9 else Vector((0, 1, 0))).normalized()
-                other = way.cross(side)
-                r = size * hair * 0.22
-                root = v.co - v.normal * r * 0.5 + (side * rnd.uniform(-1, 1) + other * rnd.uniform(-1, 1)) * r
-                ring = [bm.verts.new(root + (side * math.cos(a) + other * math.sin(a)) * r) for a in (0, 2.1, 4.2)]
-                tip = bm.verts.new(root + way * reach)
-                for q in ring + [tip]:
-                    for name, wt in g.items():
-                        q[dl][index[name]] = wt
-                for i in range(3):
-                    bm.faces.new((ring[i], ring[(i + 1) % 3], tip))
-            break
+    deform, tone = bm.verts.layers.deform.verify(), bm.loops.layers.float_color.new("tone")
+    colours = [linear(c) for c in tones]
+    for k, (kind, root, normal, groups, scale, way) in enumerate(fine + broad):
+        rank = (k - len(fine)) / len(broad)
+        over = rank >= 0
+        length, width, low, rise = LOCKS[kind]
+        length *= scale * (rnd.uniform(0.85, 1.15) if over else 0.8)
+        width *= rnd.uniform(0.8, 1.2) if over else 0.6
+        lift = low + rise * rank if over else 0.022 if kind == "hump" else 0.012
+        path = drape(skin, root, normal, way, length, lift, beast.forward)
+        # A lock is bound to the bones of its root alone, so it keeps its shape as they move.
+        groups = {n: v for n, v in groups.items() if n in turns and v > 0.02}
+        total = sum(groups.values())
+        posed = Matrix(((0,) * 4,) * 4)
+        for n, v in groups.items():
+            posed += turns[n] * (v / total)
+        rest = body.matrix_world.inverted() @ arm.matrix_world @ posed.inverted() @ arm.matrix_world.inverted()
+        bright = noise.noise(root * 4) > 0.12
+        rows = []
+        for i, (p, out) in enumerate(path):
+            t = i / (LOCK_POINTS - 1)
+            along = (path[min(i + 1, LOCK_POINTS - 1)][0] - path[max(i - 1, 0)][0]).normalized()
+            across = along.cross(beast.side if out.dot(beast.side) >= -0.2 else -beast.side).normalized()
+            if across.dot(beast.forward) < 0:
+                across = -across
+            across *= width / 2 * (0.5 + 0.5 * min(1, t / 0.3)) * (1 if t < 0.5 else max(0, 1 - ((t - 0.5) / 0.5) ** 1.5))
+            row = []
+            for edge in (-1, -0.35, 0.4, 1):
+                v = bm.verts.new(rest @ (p + across * edge))
+                for n, g in groups.items():
+                    v[deform][index[n]] = g / total
+                row.append(v)
+            rows.append(row)
+        for i in range(LOCK_POINTS - 1):
+            t = i / (LOCK_POINTS - 1)
+            if not over:
+                shades = (1, 1, 1)
+            elif kind == "hump":
+                shades = (2 if bright else 1, 1, 0) if t < 0.8 else (1, 1, 1)
+            else:
+                shades = (3 if 0.1 < t < 0.62 else 2, 2 if t < 0.75 else 1, 0 if t > 0.12 else 1)
+                if not bright:
+                    shades = (shades[0] - 1, max(1, shades[1] - 1), shades[2])
+            for j in range(3):
+                face = bm.faces.new((rows[i][j], rows[i][j + 1], rows[i + 1][j + 1], rows[i + 1][j]))
+                for loop in face.loops:
+                    loop[tone] = colours[shades[j]]
     bm.to_mesh(fur.data)
     bm.free()
-    fur.data.materials.append(material("camel-hair", dark))
+    m = material("camel-hair", tones[1])
+    node = m.node_tree.nodes.new("ShaderNodeVertexColor")
+    node.layer_name = "tone"
+    m.node_tree.links.new(node.outputs["Color"], m.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
+    fur.data.materials.append(m)
     return fur
+
+
+def hair_roots(beast, points, weights, tris, bare, rnd):
+    """Where hair grows on the posed skin, as (kind, root, normal, bone weights, length, direction): the short coat under
+    the locks, and the locks spaced evenly apart, the lowest first so each lies over those below it like thatch."""
+    forward, side = beast.forward, beast.forward.cross(UP)
+    joints = [bone(beast.arm, n, "head") for n in ("Neck1", "Neck2", "Neck3", "Head")]
+    ears = [bone(beast.arm, n, "head") for n in ("Ear1.L", "Ear1.R")]
+    chest, head = joints[0], joints[3]
+    head_up = head.z > chest.z
+    has = lambda g, *names: sum(g.get(n, 0) for n in names)
+    split = beast.top.dot(forward) + 0.05
+    on_back = [p for p, g in zip(points, weights) if has(g, "Torso2") > 0.5]
+    peaks = [max((p.z for p in on_back if (p.dot(forward) > split) == front), default=9) for front in (False, True)]
+
+    def neck_at(p):
+        """The way the nape faces near p, and the way hair falls along the neck."""
+        run = Vector()
+        for a, b in zip(joints, joints[1:]):
+            run += (b - a).normalized() * (math.exp(-(((a + b) / 2 - p).length / 0.14) ** 2) + 1e-6)
+        run.normalize()
+        nape = side.cross(run).normalized()
+        return nape if nape.dot(UP - forward) > 0 else -nape, run if run.z < -0.5 else -run
+
+    def grows(p, n, g):
+        neck, skull, ahead = has(g, "Neck1", "Neck2", "Neck3"), has(g, "Head"), (p - head).dot(forward)
+        along = max(0, min(1, (p - chest).dot(head - chest) / (head - chest).length_squared))
+        ear = min((p - e).length for e in ears)
+        nape, fall = neck_at(p)
+        back, stray = n.dot(nape), 0.10 * noise.noise(p * 6)
+        # With the head down to drink, no hair hangs over the mouth.
+        if neck > 0.5 and back < stray - 0.42 and (along < 0.7 or head_up):
+            return "beard", 0.7 + 0.5 * math.sin(math.pi * along), fall * 0.6 - UP * 0.7
+        if neck > 0.4 and back > 0.5 + stray and along > 0.3 or \
+                head_up and neck + skull > 0.6 and along > 0.8 and back > 0.25 + stray and ahead < 0.05 + stray * 0.4 and ear > 0.03:
+            return "mane", 0.75 + 0.35 * along, fall * 0.9 - UP * 0.3
+        if has(g, "Torso2") > 0.5 and p.z > peaks[p.dot(forward) > split] - 0.17 + 0.05 * noise.noise(p * 8):
+            return "hump", 1 - 0.6 * max(0, n.z), -UP + n * 0.15
+        if skull > 0.3 and head_up and n.z > 0.25 and ahead < 0.10 + stray and ear > 0.035:
+            return "crown", 1, -forward * 0.9 - UP * 0.25
+        if has(g, "FrontUpperLeg.L", "FrontUpperLeg.R") > 0.45 and abs(n.z) < 0.85:
+            return "chaps", 1, -UP - forward * 0.14
+        return None
+
+    roots = []
+    for tri in tris:
+        a, b, c = (points[i] for i in tri)
+        cross = (b - a).cross(c - a)
+        if cross.length < 2e-9:
+            continue
+        n, g = cross.normalized(), {}
+        for i in tri:
+            for name, v in weights[i].items():
+                g[name] = g.get(name, 0) + v / 3
+        count = cross.length / 2 * 2600
+        for _ in range(int(count) + (rnd.random() < count % 1)):
+            r, s = math.sqrt(rnd.random()), rnd.random()
+            p = a * (1 - r) + b * (r * (1 - s)) + c * (r * s)
+            found = grows(p, n, g)
+            if found and found[0] not in bare:
+                kind, scale, way = found
+                roots.append((kind, p, n, g, scale, way.normalized()))
+    rnd.shuffle(roots)
+    broad, cells = [], {}
+    for lock in roots:
+        p = lock[1]
+        cell = tuple(int(x // LOCK_GAP) for x in p)
+        near = (o for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1) for o in cells.get((cell[0] + i, cell[1] + j, cell[2] + k), ()))
+        if all((p - o).length >= LOCK_GAP for o in near):
+            cells.setdefault(cell, []).append(p)
+            broad.append(lock)
+    return [r for r in roots if r[0] == "hump" or rnd.random() < 0.45], sorted(broad, key=lambda r: r[1].z)
+
+
+def drape(skin, root, normal, way, length, lift, forward):
+    """A lock's path from its root, as points and the way each faces: it falls along `way`, lies on the skin where it
+    meets it, and swings a little, as its neighbours do."""
+    swing, phase = noise.noise(root * 3.2) * 0.15, noise.noise(root * 2.56 + Vector((9, 3, 1))) * 4
+    at, run, path = root + normal * 0.012, (normal * 0.25 + way).normalized(), []
+    for i in range(LOCK_POINTS):
+        t = i / (LOCK_POINTS - 1)
+        near, out, _, far = skin.find_nearest(at)
+        if (at - near).dot(out) < lift and far < 0.12:
+            at = near + out * lift
+        path.append((at.copy(), out.copy()))
+        run = (run * 0.45 + way * 0.55 + forward * (swing + 0.10 * math.sin(t * 4.2 + phase) * t)).normalized()
+        at = at + run * length / (LOCK_POINTS - 1)
+    return path
 
 
 def horse(hide="#8a4f2a"):
@@ -579,6 +837,10 @@ def horse(hide="#8a4f2a"):
 
 def rgb(hexa):
     return np.array([int(hexa[i:i + 2], 16) for i in (1, 3, 5)])
+
+
+def hexed(c):
+    return "#" + "".join(f"{int(min(255, max(0, v))):02x}" for v in c)
 
 
 def rug(seed, field, border, motif, ground):
@@ -603,8 +865,9 @@ def rug(seed, field, border, motif, ground):
     return np.clip(px, 0, 255)
 
 
-def strip(name, beast, length, drop, mat, lift=0.025, rows=14, cols=36):
-    """A cloth over the back hanging drop metres down both flanks, fitted to the body as it moves."""
+def strip(name, beast, length, drop, mat, lift=0.025, rows=14, cols=36, stiff=False):
+    """A cloth over the back hanging drop metres down both flanks, fitted to the body as it moves. A stiff one hangs
+    straight down the flanks instead of following each hollow along them."""
     mesh = bpy.data.meshes.new(name)
     verts, faces, uvs = [], [], []
     for j in range(rows + 1):
@@ -617,6 +880,14 @@ def strip(name, beast, length, drop, mat, lift=0.025, rows=14, cols=36):
             hit = ray(p - inward * 2, inward)
             verts.append(tuple(hit - inward * lift if hit else p))
             uvs.append((u, v))
+    for i in range(cols + 1) if stiff else ():
+        column = range(i, len(verts), cols + 1)
+        points = [Vector(verts[k]) for k in column]
+        flank, sign = min(1, max(0, (abs(2 * i / cols - 1) - 0.25) / 0.2)), 1 if 2 * i > cols else -1
+        out = [sign * (p - beast.top).dot(beast.side) for p in points]
+        level = sorted(p.z for p in points)[len(points) // 2]
+        for k, p, o in zip(column, points, out):
+            verts[k] = tuple(p + beast.side * sign * (max(out) - o) * flank + UP * (level - p.z) * flank)
     for j in range(rows):
         for i in range(cols):
             k = j * (cols + 1) + i
@@ -665,6 +936,25 @@ def facing(beast, axis="across"):
 def saddle_cloth(beast, length, drop, seed=1, colours=("#9b2a28", "#d8a443", "#f0cf7a", "#2b2f57")):
     tex = image(f"rug{seed}", rug(seed, *colours))
     return strip("cloth", beast, length, drop, material(f"rug{seed}", texture=tex))
+
+
+def hump_cloth(beast, drop=0.95, length=0.46, **look):
+    """A saddle cloth between a camel's humps, clear of the wool on them."""
+    colours = look.get("colours", ("#9b2a28", "#d8a443", "#f0cf7a", "#2b2f57"))
+    seed = look.get("seed", 1)
+    tex = image(f"rug{seed}", rug(seed, *colours))
+    return strip("cloth", beast, length, drop, material(f"rug{seed}", texture=tex), lift=0.06, stiff=True)
+
+
+def slung(beast, along, down, radius, length, colour):
+    """A rolled bale strapped along each flank, along metres forward of the saddle and down metres below it."""
+    cloth, strap = material("roll", colour), material("strap", "#3b2418")
+    lying = Matrix((UP, beast.side, beast.forward)).transposed().to_quaternion()
+    for sign, p in zip((1, -1), beast.flank(along, down)):
+        at = p + beast.side * sign * radius * 0.75
+        solid("roll", "roll", at, (radius, radius, length / 2), lying, cloth, beast)
+        for off in (-0.27, 0.27):
+            solid("strap", "roll", at + beast.forward * off * length, (radius * 1.07, radius * 1.07, 0.02), lying, strap, beast)
 
 
 def bundles(beast, spots, colours):
@@ -726,8 +1016,7 @@ LOOKS = [
 def coat(base):
     """A coat's light, mid and dark tones from its mid tone."""
     c = rgb(base)
-    tone = lambda k: "#" + "".join(f"{int(min(255, max(0, v * k))):02x}" for v in c)
-    return tone(1.12), base, tone(0.84)
+    return hexed(c * 1.12), base, hexed(c * 0.84)
 
 
 for i, look in enumerate(LOOKS):
@@ -843,6 +1132,43 @@ def mount(beast, look, up=0.0, along=0.0, turban="#f1ebdd"):
     return man
 
 
+def straddle(man, beast, feet):
+    """Sit astride a camel: knees forward, each foot against the flank. `feet` holds each foot's place from its shin."""
+    for side in "LR":
+        shin, foot = man.pose.bones[f"LowerLeg.{side}"], man.pose.bones[f"Foot.{side}"]
+        ankle = lambda: man.matrix_world @ (shin.matrix @ feet[side]).translation
+        out = beast.side * (1 if side == "R" else -1)
+        reach(man, f"UpperLeg.{side}", f"LowerLeg.{side}", ankle, beast.spot(f"stirrup.{side}"), beast.forward + out * 0.35)
+        foot.matrix = shin.matrix @ feet[side]
+        update()
+
+
+def hold_hump(man, beast, side="R"):
+    """Rest a hand on the front hump."""
+    out = beast.side * (1 if side == "R" else -1)
+    reach(man, f"UpperArm.{side}", f"LowerArm.{side}", lambda: bone(man, f"Wrist.{side}", "head"),
+          beast.spot("grip") + out * 0.03, out * 0.6 - beast.forward * 0.5 - UP * 0.4)
+
+
+def astride(beast, look, turban="#f1ebdd"):
+    """A rider between a camel's humps, a hand on the front one."""
+    man, _ = person(look, turban=turban)
+    face(man, beast.forward)
+    update()
+    bones = man.pose.bones
+    feet = {side: bones[f"LowerLeg.{side}"].matrix.inverted() @ bones[f"Foot.{side}"].matrix for side in "LR"}
+    for name, rot in SEATED.items():
+        bones[name].rotation_quaternion = turn(rot)
+    update()
+    root = man.parent or man
+    root.location += beast.top + beast.forward * 0.02 + UP * 0.05 - bone(man, "Hips", "head")
+    attach(beast.arm, beast.bone, root)
+    update()
+    straddle(man, beast, feet)
+    hold_hump(man, beast)
+    return man
+
+
 # Walkers.
 
 def frame_and_shoot(s, out, name, beast, extra_points, width=190, height=210, drop=0.0):
@@ -858,19 +1184,18 @@ def camel_walker(rider=True, pack=False, look=None):
     def build(out, name):
         s = reset()
         b = camel(look["camel"]) if look else camel()
-        saddle_cloth(b, 1.1, 0.95, seed=3 if pack else 1, **({"colours": look["cloth"]} if look else {}))
+        hump_cloth(b, seed=3 if pack else 1, **({"colours": look["cloth"]} if look else {}))
         extra = lambda: {"pole": b.top + UP * 0.2, "top": b.top + UP * 0.35}
         if pack:
-            bundles(b, [(-0.05, 0.12, 0.15, 0.8), (-0.05, -0.12, 0.15, 0.8), (0.02, 0.0, 0.12, 0.6)],
-                    ["#2c4a86", "#2c4a86", "#8c3a2c"])
-            bags(b, -0.25, 0.32, "#6b4429")
-            bags(b, 0.3, 0.3, "#4f5f3a", (0.11, 0.18, 0.15))
+            slung(b, 0.05, 0.44, 0.19, 0.92, "#2c4a86")
+            slung(b, 0.05, 0.14, 0.13, 0.62, "#b0782c")
+            bundles(b, [(0.05, 0.0, 0.15, 0.40)], ["#8c3a2c"])
+            bags(b, -0.52, 0.30, "#6b4429", (0.10, 0.13, 0.15))
             extra = lambda: {"pole": b.top + UP * 0.35, "top": b.top + UP * 0.55}
         if rider:
-            bundles(b, [(-0.42, 0.0, 0.12, 0.55)], [look["bales"][0] if look else "#2c4a86"])
-            bags(b, -0.42, 0.34, look["bales"][1] if look else "#6b4429")
-            man = mount(b, f"rider-v{LOOKS.index(look)}" if look else "rider", up=0.12, along=0.05,
-                        turban=look["turban"] if look else "#f1ebdd")
+            slung(b, -0.47, 0.16, 0.095, 0.48, look["bales"][0] if look else "#2c4a86")
+            bags(b, -0.47, 0.40, look["bales"][1] if look else "#6b4429", (0.10, 0.18, 0.13))
+            man = astride(b, f"rider-v{LOOKS.index(look)}" if look else "rider", look["turban"] if look else "#f1ebdd")
             extra = lambda: {"pole": bone(man, "Wrist.R", "head"), "top": bone(man, "Head") + UP * 0.12}
         frame_and_shoot(s, out, name, b, extra)
     return build
@@ -1027,31 +1352,66 @@ def couch(beast):
     bend(beast.arm, COUCHED)
 
 
+# The model's own legs are folded away inside the body; folded() lays a camel's in their place.
 COUCHED = {
-    "Neck1": ((15, 0, 0), 0.95), "Neck2": ((0, 0, 0), 0.95), "Neck3": ((0, 0, 0), 1), "Head": ((-10, 0, 0), 1.35),
+    "Neck1": ((-72, 0, 0), 1.2), "Neck2": ((50, 0, 0), 1.18), "Neck3": ((48, 0, 0), 1.05), "Head": ((-12, 0, 0), 1.15),
     "Ear1.L": ((0, 0, 0), .5), "Ear1.R": ((0, 0, 0), .5),
-    **{f"{end}UpperLeg.{side}": ((-90, 0, 0), 0.6) for end in ("Front", "Back") for side in "LR"},
-    **{f"{end}LowerLeg.{side}": ((175, 0, 0), 0.55 if end == "Front" else 0.4) for end in ("Front", "Back") for side in "LR"},
+    **{f"{end}UpperLeg.{side}": ((-90, 0, 0), 0.25) for end in ("Front", "Back") for side in "LR"},
+    **{f"{end}LowerLeg.{side}": ((175, 0, 0), 0.05) for end in ("Front", "Back") for side in "LR"},
 }
+COUCHED_HUMPS = [(-0.20, (0.22, 0.25, 0.54)), (0.40, (0.20, 0.23, 0.52))]
+
+
+def limb(points, hide, pad=None):
+    """A smooth limb through (point, radius) pairs, its end a pad if given."""
+    for i, ((a, ra), (b, rb)) in enumerate(zip(points, points[1:])):
+        for k in range(25):
+            t = k / 24
+            bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, location=a.lerp(b, t), scale=[ra + (rb - ra) * t] * 3)
+            o = bpy.context.object
+            o.data.materials.append(pad if pad and i == len(points) - 2 and t > 0.72 else hide)
+            for p in o.data.polygons:
+                p.use_smooth = True
+
+
+def folded(beast, hide):
+    """The legs of a couched camel: knees forward and shanks tucked back under the chest, the hind feet forward under
+    the haunches, and the rump sloping down behind the rear hump."""
+    body = hide_of(beast.body)
+    leg, pad = material("leg", hexed(rgb(hide) * 0.92)), material("pad", "#6a4c34")
+    chest = bone(beast.arm, "Torso2", "head")
+    belly = ray(chest - UP * 3, UP) or chest - UP * 0.5
+    ground = Vector((beast.top.x, beast.top.y, belly.z + 0.07))
+    at = lambda along, up, out: ground + beast.forward * along + UP * up + beast.side * out
+    limb([(at(-0.30, 0.80, 0), 0.17), (at(-0.50, 0.58, 0), 0.21), (at(-0.62, 0.36, 0), 0.21)], body)
+    for side in (1, -1):
+        limb([(at(0.42, 0.30, 0.20 * side), 0.12), (at(0.74, 0.05, 0.24 * side), 0.085)], leg)
+        limb([(at(0.74, 0.05, 0.24 * side), 0.08), (at(0.46, 0.02, 0.28 * side), 0.055), (at(0.24, 0.02, 0.28 * side), 0.065)], leg, pad)
+        limb([(at(-0.42, 0.34, 0.20 * side), 0.21), (at(-0.12, 0.14, 0.27 * side), 0.12), (at(-0.58, 0.05, 0.27 * side), 0.07),
+              (at(-0.06, 0.02, 0.31 * side), 0.065)], leg, pad)
 
 
 def turned(beast):
     """Turn an animal so it faces east."""
     root = beast.arm.parent or beast.arm
     root.rotation_mode = "XYZ"
+    was = root.matrix_world.copy()
     root.rotation_euler.z += math.atan2(EAST.y, EAST.x) - math.atan2(beast.forward.y, beast.forward.x)
     update()
+    beast.forward, beast.side = EAST.copy(), EAST.cross(UP)
+    beast.top = root.matrix_world @ was.inverted() @ beast.top
 
 
 def resting_camel(lead):
     def build(out, name):
         s = reset()
-        b = camel(pose=couch)
+        b = camel(pose=couch, humps=COUCHED_HUMPS, folds=True)
+        turned(b)
         couch(b)
         update()
         if lead:
-            saddle_cloth(b, 1.1, 0.7, seed=1)
-        turned(b)
+            hump_cloth(b, 0.80, 0.42)
+        folded(b, "#c39058")
         still(s, out, name)
     return build
 
@@ -1460,9 +1820,9 @@ WALKERS = {
     **{f"{kind}-rider-v{i}": (camel_walker if kind == "camel" else horse_walker)(look=LOOKS[i]) for kind in ("camel", "horse") for i in range(1, len(LOOKS))},
 }
 
-# A camel's stride is half as long again as a horse's: drawn in more frames, one a redraw, its party keeps the horse's
-# pace over the ground and its feet stay planted.
-CAMEL_FRAMES = 18
+# A camel's stride is longer than a horse's: drawn in more frames, one a redraw, its party keeps the horse's pace over
+# the ground and its feet stay planted.
+CAMEL_FRAMES = 14
 
 if __name__ == "__main__":
     argv = sys.argv[sys.argv.index("--") + 1:]

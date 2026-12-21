@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from scipy.ndimage import binary_dilation
+from scipy.ndimage import binary_dilation, gaussian_filter, median_filter
 
 import ride_scenery
 
@@ -30,6 +30,8 @@ STEPS = [0.05, 0.28, 0.6, 0.88]
 SHADE = np.array([0.36, 0.56, 0.78, 1.0, 1.16])
 TINT = np.array([[0.8, 0.76, 1.12], [0.87, 0.84, 1.07], [0.96, 0.94, 1.01], [1, 1, 1], [1.05, 1.0, 0.88]])
 LINE = np.array([0.3, 0.24, 0.32])
+# Sunlight over which a camel's hair is in the sun.
+HAIR_LIT = 0.26
 # Camp pieces. Animals and people are saved facing right (-r) and left; the hearth becomes two frames of fire.
 CAMP = ["camp-camel", "camp-camel-lead", "camp-horse", "camp-horse-lead", "camp-sitter", "camp-sitter-lute", "camp-sitter-tea",
         "camp-sitter-monk", "camp-tent", "camp-yurt", "camp-bags", "camp-rug", "camp-pot", "camp-hearth", "camp-lantern",
@@ -73,7 +75,15 @@ def shade(d, i):
     """One frame as pixel art: stepped light, far parts a step darker, lines where parts overlap, a coloured outline."""
     albedo, sun, z = picture(d, i, "albedo"), picture(d, i, "sunlit"), picture(d, i, "depth")
     inside = albedo[..., 3] > 0.5
-    level = np.digitize(linear(sun[..., 0]), STEPS)
+    light = linear(sun[..., 0])
+    level = np.digitize(light, STEPS)
+    hair = np.zeros_like(inside)
+    if (d / f"{i:02}-hair.png").exists():
+        # A camel is lit in broad planes: speckles of shadow are smoothed off its hide, and its hair takes the light that
+        # falls around it, as its locks carry their own light and shade.
+        hair = inside & (picture(d, i, "hair")[..., 0] > 0.5)
+        around = gaussian_filter(light * hair, 5) / np.maximum(gaussian_filter(hair * 1.0, 5), 1e-6)
+        level = np.where(hair, 2 + (around > HAIR_LIT), median_filter(level, 5))
     far = inside & (z > np.median(z[inside]) + 0.03)
     level = np.where(far, np.maximum(level - 1, 0), level)
     # The sun catches the top edge of everything it lights.
@@ -83,8 +93,8 @@ def shade(d, i):
     glow = inside & (np.abs(albedo[..., :3] - GLOW).max(axis=-1) < 0.02)
     lit[glow] = albedo[glow, :3]
     behind = np.zeros_like(inside)
-    for zz, near in zip(neighbours(z), neighbours(inside)):
-        behind |= inside & near & (z - zz > 0.05)
+    for zz, near, strand in zip(neighbours(z), neighbours(inside), neighbours(hair)):
+        behind |= inside & near & (z - zz > 0.05) & ~(hair & strand)
     lit[behind] *= 0.62
     ring = binary_dilation(inside) & ~inside
     total, count = np.zeros(lit.shape), np.zeros(inside.shape)
@@ -105,6 +115,8 @@ def walker(d, name):
     seen = np.any([p[..., 3] > 0 for p in pictures], axis=0)
     rows, cols = np.nonzero(seen)
     y0, y1, x0, x1 = rows.min(), rows.max() + 1, cols.min(), cols.max() + 1
+    for old in [*OUT.glob(f"walk-{name}-[0-9]*.png"), *OUT.glob(f"walk-{name}-still*.png")]:
+        old.unlink()
     for f, p in zip([*range(frames), "still"], pictures):
         im = Image.fromarray(p[y0:y1, x0:x1])
         im.save(OUT / f"walk-{name}-{f}.png")
