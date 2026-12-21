@@ -129,13 +129,29 @@ function skyline(scene, town, lit) {
   const base = horizon + 3 + (1 - grow)*18*s;
   const snow = !lit && snowy(scene, land, town.stop) ? "-snow" : "", suffix = lit ? "-lit" : snow;
   const name = `ride/town-${town.look}-skyline`, key = marks.get(town.stop.id);
-  const alpha = lit ? scene.night : 1;
+  const alpha = lit ? scene.night : 1, far = clamp(1 - 2*(square(scene, town)?.seen ?? 0));
   tile(`${name}-back${suffix}`, x - w/2, base - h, w, h, alpha);
-  if (key && (!lit || LIT_SITES.has(key))) {
+  if (key && (!lit || LIT_SITES.has(key)) && far > 0) {
     const sw = 128*s*1.2, sh = 64*s*1.2;
-    tile(`ride/site-${key}${lit ? "-lit" : snow}`, x - sw/2, base - 9*s - sh, sw, sh, alpha);
+    tile(`ride/site-${key}${lit ? "-lit" : snow}`, x - sw/2, base - 9*s - sh, sw, sh, alpha*far);
   }
   tile(`${name}${suffix}`, x - w/2, base - h, w, h, alpha);
+}
+
+// Inside the walls the houses would hide the landmark, so it stands at the heart of the town in front of them,
+// as wide as the walls allow. seen is how much of it is in view; the skyline's far copy fades as it comes in.
+function square(scene, town) {
+  const key = marks.get(town.stop.id);
+  if (!key) return null;
+  const { at, delta } = ground(scene, town), w = Math.min(256, 2*(town.wall*scene.unitsPerKm - 50)), x = at(0);
+  if (w < 128 || !dry(scene, x - w/2, x + w/2)) return null;
+  return { key, x, w, h: w/2, seen: clamp((Math.min(x + w/2, scene.span) - Math.max(x - w/2, 0)) / w), land: scene.landAt(delta(0)) };
+}
+function landmark(scene, town, lit) {
+  const sq = square(scene, town);
+  if (!sq?.seen || lit && !LIT_SITES.has(sq.key)) return;
+  const suffix = lit ? "-lit" : snowy(scene, sq.land, town.stop) ? "-snow" : "";
+  scene.tile(`ride/site-${sq.key}-near${suffix}`, sq.x - sq.w/2, 137 - sq.h, sq.w, sq.h, lit ? scene.night : 1);
 }
 
 // Farms, orchards, irrigation and garden walls thicken toward the town, outside its walls.
@@ -349,6 +365,7 @@ export function verge(scene) {
   each(scene, (town) => {
     river(scene, town, "verge");
     streets(scene, town, "street");
+    landmark(scene, town, false);
     gates(scene, town, "back");
     traffic(scene, town);
     townsfolk(scene, town);
@@ -373,6 +390,7 @@ export function night(scene) {
   if (scene.night > .05) each(scene, (town) => {
     skyline(scene, town, true);
     streets(scene, town, "lit");
+    landmark(scene, town, true);
     gates(scene, town, "back-lit");
     gates(scene, town, "front-lit");
   });

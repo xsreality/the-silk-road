@@ -5,7 +5,8 @@ import { walk } from "./scene.mjs";
 import { rideAlong, landscape, lands, drying } from "../../ride.js";
 import * as TOWNS from "../../ride-cities.js";
 import { routeFor } from "../../journey.js";
-import { EDGES, PLACES } from "../../scene.js";
+import { EDGES, PLACES, LANDMARKS } from "../../scene.js";
+import { LIT_SITES } from "../../ride-sites.js";
 import { arrival, festivalNear, lookOf, stageAt, CITIES, REACH } from "../../ride-cities.js";
 
 const mod = new URL("../../", import.meta.url);
@@ -58,9 +59,25 @@ test("what is drawn follows the stage: farms, then traffic and the skyline, the 
   assert.ok(has(inside, /town-samarkand-street-[ab]\.png/) && has(inside, /town-samarkand-near-[ab]/));
   assert.ok(has(inside, /^ride\/folk-(sogdian|persian-woman|tarim-man)-/), "Samarkand's own townsfolk walk its street");
   assert.ok(!has(inside, /^ride\/folk-(han|byz|arab)-/));
-  assert.ok(!has(inside, /ride\/site-samarkand\.png/) || has(inside, /town-samarkand-skyline/), "the landmark stands in the skyline");
   const gone = ride(km(["samarkand", "bukhara"], "samarkand", 70));
   assert.ok(!has(gone, /town-samarkand-(gate|street)/));
+});
+
+test("inside the walls the town's landmark stands whole in front of its houses, and the skyline's copy gives way", () => {
+  const path = ["bukhara", "samarkand"], order = (tree, re) => images(tree).findLastIndex((el) => re.test(el.src));
+  const far = ride(km(path, "samarkand", -44));
+  assert.ok(has(far, /ride\/site-samarkand\.png/) && !has(far, /site-samarkand-near/), "far off it stands in the skyline");
+  for (const sky of [NOON, NIGHT]) {
+    const inside = ride(km(path, "samarkand", 0), { sky }), near = images(inside).find((el) => /site-samarkand-near\.png/.test(el.src));
+    assert.ok(near && near.style.left >= 0 && near.style.left + near.style.w <= 1584, "the whole of it in view");
+    assert.ok(order(inside, /site-samarkand-near\.png/) > order(inside, /town-samarkand-street-[ab]\.png/), "in front of the houses");
+    assert.ok(!images(inside).some((el) => /site-samarkand(-lit)?\.png/.test(el.src) && el.style.opacity > 0), "no second copy");
+    if (sky === NIGHT) assert.ok(has(inside, /site-samarkand-near-lit\.png/));
+  }
+  const walled = LANDMARKS.filter((l) => ["city", "town", "port"].includes(PLACES.find((p) => p.id === l.place)?.kind));
+  assert.ok(walled.length > 30);
+  for (const { key } of walled) for (const v of ["", "-snow", ...LIT_SITES.has(key) ? ["-lit"] : []])
+    assert.ok(existsSync(new URL(`art/ride/site-${key}-near${v}.png`, mod)), `${key}${v}`);
 });
 
 test("each of the six cities has its own pictures; other towns use their region's", () => {

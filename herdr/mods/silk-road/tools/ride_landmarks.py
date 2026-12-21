@@ -15,6 +15,8 @@ from scipy.ndimage import gaussian_filter, minimum_filter
 import landmarks
 import landmarks_new
 from hd import SNOW
+from places import PLACES
+from scene_build import SITE_OF
 
 OUT = Path(__file__).resolve().parents[1] / "art" / "ride"
 MODELS = {**landmarks.MODELS, **landmarks_new.MODELS}
@@ -192,15 +194,18 @@ def build(keys=None):
         else:
             (OUT/f"site-{key}-lit.png").unlink(missing_ok=True)
         bbox = Image.fromarray(base).getbbox()
+        # A landmark inside a town's walls also stands in its streets, at twice the size.
+        walled = PLACES[SITE_OF.get(key, key)][3] in ("city", "town", "port")
         for suffix, data in [("",base), ("-snow",winter), ("-lit",lamps)]:
             if suffix == "-lit" and not lamps.any():
                 continue
-            obj = Image.fromarray(data).crop(bbox)
-            ratio = min(188/obj.width, 94/obj.height)
-            obj = obj.resize((round(obj.width*ratio),round(obj.height*ratio)), Image.Resampling.LANCZOS)
-            canvas = Image.new("RGBA", (192,96))
-            canvas.paste(obj, ((192-obj.width)//2,96-obj.height))
-            canvas.save(OUT/f"site-{key}{suffix}.png")
+            for scale, near in [(1, ""), (2, "-near")][:1 + walled]:
+                obj = Image.fromarray(data).crop(bbox)
+                ratio = min(188*scale/obj.width, 94*scale/obj.height)
+                obj = obj.resize((round(obj.width*ratio),round(obj.height*ratio)), Image.Resampling.LANCZOS)
+                canvas = Image.new("RGBA", (192*scale,96*scale))
+                canvas.paste(obj, ((192*scale-obj.width)//2,96*scale-obj.height))
+                canvas.save(OUT/f"site-{key}{near}{suffix}.png", optimize=True)
 
     if not keys:
         # Some windows face away from the roadside camera.
