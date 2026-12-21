@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { plan, routeOf } from "../../routes.js";
+import { plan, routeOf, ROUTES_KEPT } from "../../routes.js";
 import { HOMES, KM_PER_HOUR, PLACES, EDGES, LANDMARKS } from "../../scene.js";
 
 // The routing sample from plans/the-long-journey.md: 100 addresses per home, out and back. Kept to compare
@@ -26,6 +26,16 @@ test("route sample matches the review's fixture", () => {
   assert.equal(median(round).toFixed(4), "51.7517");
   assert.equal(places.size, 131);
   assert.equal(edges.size, 152);
+});
+
+test("only the routes last used are kept", () => {
+  const paths = Array.from({ length: ROUTES_KEPT + 1 }, (_, i) => PLACES.slice(i, i + 2).map((p) => p.id));
+  const [used, idle] = paths.slice(0, 2).map(routeOf);
+  for (const path of paths.slice(2)) {
+    routeOf(path);
+    assert.equal(routeOf(paths[0]), used);
+  }
+  assert.notEqual(routeOf(paths[1]), idle);
 });
 
 test("the world has the size the review measured", () => {

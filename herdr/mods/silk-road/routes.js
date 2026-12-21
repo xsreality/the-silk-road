@@ -105,11 +105,18 @@ export function plan(address, home, lap) {
 
 // A path laid out as one line: its points (x, y, height, km from the start, hidden behind a ridge), its length, the
 // places on it and how far along each lies, where it crosses rivers, the roads it is made of and the colour of the land
-// beside it in each season.
+// beside it in each season. A route takes about 0.2 MB of the 256 MB all of Herdr's mods share, so only the ones last
+// used are kept; a draw needs about one per agent.
+export const ROUTES_KEPT = 40;
 const routes = new Map();
 export function routeOf(path) {
   const key = path.join(">");
-  if (routes.has(key)) return routes.get(key);
+  const kept = routes.get(key);
+  if (kept) {
+    routes.delete(key);
+    routes.set(key, kept);
+    return kept;
+  }
   const pts = [], stops = [], cross = [], segs = [], tints = [];
   let km = 0;
   stops.push({ id: path[0], km: 0 });
@@ -129,8 +136,8 @@ export function routeOf(path) {
   r.cross = cross.map((c) => ({ ...c, d: c.km / r.km }));
   const high = r.stops.filter((s) => s.kind === "pass").sort((a, b) => b.alt - a.alt)[0];
   r.pass = high && high.alt > 2000 ? high : null;
-  if (routes.size > 400) routes.clear();
   routes.set(key, r);
+  if (routes.size > ROUTES_KEPT) routes.delete(routes.keys().next().value);
   return r;
 }
 

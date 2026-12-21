@@ -351,11 +351,10 @@ function planOf(slot) {
     k = s.km;
   }
   parts.push({ t0: t, t1: t + (length - k) / speed, k0: k, k1: length });
-  // The route, laid out only when someone is on it: laying out a long one takes time a first frame cannot spare.
-  let route = null;
+  // The route is laid out only when someone is on it: laying out a long one takes time a first frame cannot spare.
   const plan = { slot, who: BY[key], leg: n, legs: legs.length, path: leg.path, places: leg.path.map((id, i) => ({ id, km: leg.km[i] })),
     km: length, start, end: parts.at(-1).t1, parts, from: nameOf(leg.via[0], true), to: nameOf(leg.via.at(-1)),
-    get route() { return route ??= routeOf(leg.path); } };
+    get route() { return routeOf(leg.path); } };
   if (plans.size > 64) plans.clear();
   plans.set(slot, plan);
   return plan;
