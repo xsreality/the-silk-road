@@ -65,7 +65,7 @@ function tint(scene, run, top, bottom) {
   for (const [colour, a] of [[WASH[run.frozen ? "ice" : run.lake], .12], ["#c0606e", glow*.22], ["#0a1838", night*.45]]) if (a > .02)
     within(scene, run, [top, bottom], (box) => (box ? box.children : scene.layers).push(div().absolute().left(0)
       .top(Math.round((top - (box?.y0 ?? 0))*scale)).w(Math.ceil((box ? box.r - box.l : span)*scale))
-      .h(Math.ceil((bottom - top)*scale)).bg(colour).opacity(a)));
+      .h(Math.ceil((bottom - top)*scale)).bg(scene.dim(colour)).opacity(a)));
 }
 
 function ripples(scene, run, top, bottom) {

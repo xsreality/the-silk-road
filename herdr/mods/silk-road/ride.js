@@ -23,6 +23,14 @@ const SCENERY = [SKY, TOWNS, COAST, LAKE, LIFE];
 const marks = new Map(LANDMARKS.map((m) => [m.place, m]));
 const seasons = ["spring", "summer", "autumn", "winter"];
 const clamp = (x) => Math.min(1, Math.max(0, x));
+const NIGHT = "#0a1039";
+// Pictures that let what is behind them show through.
+const SHEER = /^(ride\/(wx-|sky-fx-|dust|party-(breath|ripple|tracks))|smoke|petals)/;
+// A colour (#rrggbb, or #rrggbbaa) a share of the way into the night.
+const dusky = (hex, share) => share <= .01 ? hex : "#" + [1, 3, 5].map((i) => {
+  const c = parseInt(hex.slice(i, i + 2), 16), n = parseInt(NIGHT.slice(i, i + 2), 16);
+  return Math.round(c + (n - c)*share).toString(16).padStart(2, "0");
+}).join("") + hex.slice(7);
 const nearest = (items, distance) => items.reduce((best, item) =>
   !best || distance(item) < distance(best) ? item : best, null);
 // Their land label follows who lived there, for the talk heard on the road. The ground is grass or mountain valley.
@@ -302,14 +310,28 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       clipped(Math.max(lo, start ? start.x + wave(start.id, y) : 0), Math.min(hi, end ? end.x + wave(end.id, y) : span), y,
         Math.min(bottom, y + BAND), draw);
   };
-  const tile = (src, x, y, w, h, opacity = 1, box = null) => {
+  // The night lies over the sky and the ridges as one veil. Everything nearer carries its own share of the dark, its
+  // silhouette in the night's colour, so a light drawn at its own depth is hidden by whatever stands before it.
+  let shade = 0;
+  const dim = (color) => dusky(color, shade);
+  const picture = (src, x, y, w, h, opacity, box, dark) => {
     if (opacity <= 0 || x >= span || x+w <= 0 || box && (x >= box.r || x+w <= box.l)) return;
     // Both edges are rounded, so tiles laid edge to edge meet without a doubled line between them.
     const L = Math.round(x*scale), T = Math.round(y*scale);
-    const el = (src.endsWith(".svg") ? svg(`${ART}/${src}`) : image(`${ART}/${src}.png`)).absolute().left(L - (box ? Math.round(box.l*scale) : 0))
-      .top(T - (box ? Math.round(box.y0*scale) : 0)).w(Math.max(1, Math.round((x + w)*scale) - L)).h(Math.max(1, Math.round((y + h)*scale) - T)).opacity(opacity);
-    (box ? box.children : layers).push(el);
+    const put = (el, alpha) => (box ? box.children : layers).push(el.absolute().left(L - (box ? Math.round(box.l*scale) : 0))
+      .top(T - (box ? Math.round(box.y0*scale) : 0)).w(Math.max(1, Math.round((x + w)*scale) - L)).h(Math.max(1, Math.round((y + h)*scale) - T)).opacity(alpha));
+    const vector = src.endsWith(".svg");
+    const plain = (alpha) => put(vector ? svg(`${ART}/${src}`) : image(`${ART}/${src}.png`), alpha);
+    const shadow = (alpha) => put(vector ? svg(`${ART}/${src}`).text_color(NIGHT) : image(`${ART}/ride/shade/${src.replace("ride/", "")}.png`), alpha);
+    const sheer = SHEER.test(src), left = opacity*(1 - dark);
+    if (dark <= .01) return plain(opacity);
+    // A silhouette over a faint picture would hide too little of it, so there it goes underneath.
+    if (opacity === 1 && !sheer) return plain(1), shadow(dark);
+    shadow(sheer ? opacity*dark : opacity*dark / (1 - left));
+    plain(left);
   };
+  const tile = (src, x, y, w, h, opacity = 1, box = null) => picture(src, x, y, w, h, opacity, box, shade);
+  const light = (src, x, y, w, h, opacity = 1, box = null) => picture(src, x, y, w, h, opacity, box, 0);
   // A plane of the ground in stretches of land; its edges move with the trees, at the distance the stretch begins.
   // rows is the band of the picture the plane draws in: the dune crests rise to row 53 and the dunes road to 116.
   const edgeAt = (km) => ({ x: lead + km*unitsPerKm, id: Math.round((distance + km)*100) });
@@ -327,15 +349,16 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   const landAt = (km) => (mix.find((m) => km < m.to) ?? mix.at(-1)).land;
   const groundAt = (km) => { const p = pieces.find((p) => km < p.to) ?? pieces.at(-1); return p.step ?? p.land.terrain; };
   const veil = (color, opacity) => {
-    if (opacity > .01) layers.push(div().absolute().left(0).top(0).w(width).h(height).bg(color).opacity(opacity));
+    if (opacity > .01) layers.push(div().absolute().left(0).top(0).w(width).h(height).bg(dim(color)).opacity(opacity));
   };
   const glow = Math.max(sky.dawn, sky.dusk), night = sky.night * (1 - glow*.76);
   const route = routeFor(trip), km = clamp(trip.d ?? 0) * route.km;
   // What the scenery modules see and draw with. Each module paints at named depths, back to front: sky; far, over
   // the ridges; field, over the valley; verge, on the road behind the party; front, before it; near, over the
-  // foreground; air, weather under the night veil; night, lights over it. prepare runs first and may hide parts.
+  // foreground; air, the weather; night, over everything. prepare runs first and may hide parts. From far on, tile
+  // darkens what it draws with the night and light does not; dim does the same for a colour.
   const scene = { width, height, span, scale, unit, lead, unitsPerKm, distance, km, route, trip, here, mix, pieces, season,
-    sky, glow, night, now, clock, still, working, blocked, camped, sea, party, agent, kind, layers, tile, clipped, veil,
+    sky, glow, night, now, clock, still, working, blocked, camped, sea, party, agent, kind, layers, tile, light, dim, clipped, veil,
     groundX, groundAt, landAt, edgeAt, stretch, scroll, hide: new Set(), ridges: [] };
   scene.weather = SKY.weatherAt(scene);
   for (const m of SCENERY) m.prepare?.(scene);
@@ -361,6 +384,8 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       clipped(ridge.l, ridge.r, 0, 112, (box) => tile(`ride/ridge-${e.a}-${e.b}`, left, 112 - 112*grow, ridge.w, ridge.h, 1, box));
     });
   }
+  veil(NIGHT, night*.57);
+  shade = night*.57;
   paint("far");
   // The valley hides the foot of the site. Its lowest horizon is at row
   // 83 in dunes, 102 in Persia and 106 elsewhere (180-unit canvas).
@@ -373,7 +398,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     const base = horizonOf(shown);
     const x = groundX(site.delta) - w/2;
     tile(ground.biome === "snow" ? file+"-snow" : file, x, base-h, w, h);
-    if (LIT_SITES.has(landmark.key)) tile(file+"-lit", x, base-h, w, h, sky.night);
+    if (LIT_SITES.has(landmark.key)) light(file+"-lit", x, base-h, w, h, night);
   }
   plane("valley", scroll, [52, 180]);
   if (crossing && !WATERSIDE.has(groundAt(crossing.delta))) tile("ride/river", groundX(crossing.delta)-130, 98, 260, 34);
@@ -403,7 +428,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     const h = size*unit, w = h * SPRITES[id].w/SPRITES[id].h;
     const ground = 148 + index%2*3;
     if (!sea) layers.push(div().absolute().left((x-w*.6)*scale).top((ground-3)*scale)
-      .w(w*scale).h(4*scale).rounded(100).bg("#42263575"));
+      .w(w*scale).h(4*scale).rounded(100).bg(dim("#42263575")));
     tile(`${id}-${frame}-r`, x-w/2, ground-h-pose, w, h);
   };
   // A walking animal or person from its frame of the stride, standing on the ground line; its rope and banner points.
@@ -411,7 +436,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     const k = WALK[look], u = unit*size, w = k.w*u, h = k.h*u;
     const left = x - (east ? k.ox : k.w - k.ox)*u, top = ground - k.oy*u;
     if (size === 1) layers.push(div().absolute().left((x - w*.3)*scale).top((ground - 2)*scale)
-      .w(w*.6*scale).h(4*scale).rounded(100).bg("#42263555"));
+      .w(w*.6*scale).h(4*scale).rounded(100).bg(dim("#42263555")));
     tile(`ride/walk-${look}-${f < 0 ? "still" : f}${east ? "" : "-l"}`, left, top, w, h);
     const at = (name) => [left + (east ? k[name][0] : k.w - k[name][0])*u, top + k[name][1]*u];
     return { head: at("head"), tail: at("tail"), pole: at("pole"), top: at("top") };
@@ -442,8 +467,8 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   const plate = (text, x, y) => {
     const w = Math.min(150, 18 + text.length*5.6);
     y = Math.max(y, 18/scale);
-    layers.push(div().absolute().left(Math.round(x*scale - w/2)).top(Math.round(y*scale) - 16).w(w).h(15).rounded(3).border(1).border_color(GOLD)
-      .bg("#4a3d1cf0").flex().items_center().justify_center().font_family(SERIF).font_weight(700).text_size(10).text_color("#ffd76a")
+    layers.push(div().absolute().left(Math.round(x*scale - w/2)).top(Math.round(y*scale) - 16).w(w).h(15).rounded(3).border(1).border_color(dim(GOLD))
+      .bg(dim("#4a3d1cf0")).flex().items_center().justify_center().font_family(SERIF).font_weight(700).text_size(10).text_color(dim("#ffd76a"))
       .child(div().truncate().child(`★ ${text}`)));
   };
   // A lead rope hangs from the follower's head to the back of the animal it follows, whichever way they face.
@@ -456,7 +481,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       return [(ax + (bx - ax)*t - left)*scale, (ay + (by - ay)*t + sag*4*t*(1 - t) - top)*scale];
     });
     for (const [width, color] of braided ? [[2.6, "#391e22"], [1.2, "#e7ac59"]] : [[1.6, "#583425"]])
-      layers.push(globalThis.window.paint_path(PathBuilder.stroke(width*u*scale/2).add_polygon(pts, false).build(), color)
+      layers.push(globalThis.window.paint_path(PathBuilder.stroke(width*u*scale/2).add_polygon(pts, false).build(), dim(color))
         .absolute().left(left*scale).top(top*scale).w(w*scale).h(h*scale));
   };
   const wind = scene.weather.wind, lamps = [];
@@ -474,7 +499,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     const t = (clock + i*.9) % 3;
     if (t < 1.2) tile(`ride/party-breath-${t < .6 ? 0 : 1}`, x + (1 + t*3)*k, y - (3 + t*2)*k, (t < .6 ? 8 : 11)*k, (t < .6 ? 5 : 6.5)*k, .8 - t*.4);
   };
-  // After dark the leader carries a torch; its light is drawn over the night.
+  // After dark the leader carries a torch; its light is drawn over the dark.
   const torch = (x, y, k = unit) => {
     if (night < .35) return;
     tile(`ride/party-torch-${still ? 0 : Math.floor(clock*2) % 2}`, x - 3.6*k, y - 17.6*k, 7.2*k, 17.6*k);
@@ -610,9 +635,9 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   const label = (m, x, y, text = m.name) => {
     const w = Math.min(130, 14 + text.length*5.6);
     layers.push(div().absolute().left(Math.round((x*scale) - w/2)).top(Math.round(y*scale) - 16).w(w).h(15).rounded(3).border(1)
-      .border_color(m.address === agent.address ? GOLD : m.role === "error" || m.role === "waiting" ? "#e8603f" : BRONZE)
-      .bg(m.address === agent.address ? PARCH : "#15192ed8").flex().items_center().justify_center()
-      .font_family(SERIF).font_weight(700).text_size(10).text_color(m.address === agent.address ? INK : PARCH).child(div().truncate().child(text)));
+      .border_color(dim(m.address === agent.address ? GOLD : m.role === "error" || m.role === "waiting" ? "#e8603f" : BRONZE))
+      .bg(dim(m.address === agent.address ? PARCH : "#15192ed8")).flex().items_center().justify_center()
+      .font_family(SERIF).font_weight(700).text_size(10).text_color(dim(m.address === agent.address ? INK : PARCH)).child(div().truncate().child(text)));
   };
   // One who needs you, on foot with a pennant raised: amber while it waits for your word, black where its work failed.
   const signal = (m, x, ground, f, size = 1) => {
@@ -865,13 +890,12 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     if (at >= 3) piece("camp-pot", fireX - 13.5*u, g + 2);
     if (at >= 1 && sky.night < .5 && biome !== "snow") for (let i = 0; i < 3; i++) {
       const drift = (clock*3 + i*9) % 27;
-      layers.push(svg(`${ART}/smoke.svg`).absolute().left((fireX - 4*u + drift*(wind < -.15 ? -.6 : .6 + wind*.6)*u)*scale).top((g - (34 + drift*1.6)*u)*scale)
-        .w((7 + drift*.3)*u*scale).h((7 + drift*.3)*u*scale).opacity(.55 - drift/60));
+      tile("smoke.svg", fireX - 4*u + drift*(wind < -.15 ? -.6 : .6 + wind*.6)*u, g - (34 + drift*1.6)*u,
+        (7 + drift*.3)*u, (7 + drift*.3)*u, .55 - drift/60);
     }
     if (at >= 2 && sky.night < .5) for (let i = 0; i < 3; i++) {
       const x = span*(.15 + ((roll >>> (i*4)) % 60)/100), y = 26 + ((roll >>> (i*5)) % 30);
-      layers.push(svg(`${ART}/${biome === "dunes" ? "vulture" : "bird"}-${(Math.floor(clock*2) + i) % 2 ? "a" : "b"}.svg`)
-        .absolute().left(x*scale).top(y*scale).w(9*u*scale).h(6*u*scale));
+      tile(`${biome === "dunes" ? "vulture" : "bird"}-${(Math.floor(clock*2) + i) % 2 ? "a" : "b"}.svg`, x, y, 9*u, 6*u);
     }
   };
   // A traveller of history at the party's camp: across the fire once it is lit, their mount standing behind; at a halt,
@@ -892,7 +916,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     const me = `famous:${companion.key}`;
     if (said.has(me)) talk.push({ id: `ride-say-${me}`, text: said.get(me), x: top[0], y: top[1] - 20, gold: true });
   };
-  // Firelight, the lantern and fireflies are drawn over the night veil.
+  // Firelight, the lantern and fireflies are drawn over the dark.
   const lights = () => {
     if (at < 1) return;
     const u = cu, g = 148, warm = Math.max(night, glow*.5);
@@ -957,7 +981,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     ...(camped ? { x: seat.x, y: seat.y - 3 } : { x: lead, y: leadTop - 3 }) });
   paint("air");
   veil("#e87931", glow*.12);
-  veil("#0a1039", night*.57);
+  shade = 0;
   if (camped) lights();
   for (const { x, y, r } of lamps) layers.push(svg(`${ART}/glow.svg`).absolute().left((x - r)*scale).top((y - r)*scale)
     .w(2*r*scale).h(2*r*scale).opacity(Math.min(1, night*1.2)));
@@ -966,7 +990,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     .w(23*unit*scale).h(23*unit*scale));
   const detail = sea ? "At sea" : crossing ? crossing.river : landmark ? landmark.what : `${Math.round(altitude)} m`;
   const status = party ? tally(party, sea) : blocked ? "Needs you" : working ? "On the road" : sea ? "At anchor" : "At camp";
-  // Bubbles stay out of the night veil and below the title plate.
+  // Bubbles stay out of the dark and below the title plate.
   // A bubble that would cover another rises above it, and is left out when that would reach the title plate.
   const placed = [];
   const bubbles = talk.flatMap(({ id, text, x, y, gold }) => {

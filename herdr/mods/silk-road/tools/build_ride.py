@@ -198,6 +198,7 @@ if __name__ == "__main__":
     import ride_lake
     import ride_landmarks
     import ride_scenery
+    import ride_shade
     import ride_walk
     ride_landmarks.build()
     details()
@@ -215,3 +216,4 @@ if __name__ == "__main__":
     ride_scenery.clean()
     ride_coast.build()
     ride_lake.build()
+    ride_shade.build()

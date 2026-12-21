@@ -120,7 +120,7 @@ function tint(scene, run) {
   for (const [colour, a] of [["#c0606e", glow*.22], ["#0a1838", night*.5]]) if (a > .02)
     within(scene, run, [HORIZON, SHORE + 4], (box) => (box ? box.children : scene.layers).push(div().absolute().left(0)
       .top(Math.round((HORIZON - (box?.y0 ?? 0))*scale)).w(Math.ceil((box ? box.r - box.l : span)*scale))
-      .h(Math.ceil((SHORE + 4 - HORIZON)*scale)).bg(colour).opacity(a)));
+      .h(Math.ceil((SHORE + 4 - HORIZON)*scale)).bg(scene.dim(colour)).opacity(a)));
 }
 
 export function field(scene) {

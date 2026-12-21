@@ -119,7 +119,7 @@ function look(scene) {
   return v;
 }
 
-// The moon is drawn under the night veil. High in the sky, clear of the ridges, it shines through it again.
+// The moon is drawn under the night's veil. High in the sky, clear of the ridges, it shines through it again.
 const moons = new WeakMap();
 
 // A picture repeated across the view from x, wrapping every `every` units.
@@ -155,7 +155,8 @@ export function sky(scene) {
 }
 
 export function far(scene) {
-  const { night, glow } = scene, v = look(scene);
+  const { night, glow } = scene, v = look(scene), moon = moons.get(scene);
+  if (moon?.shine > .02) scene.light(`ride/sky-fx-moon-${moon.phase}`, moon.x - 16, moon.y - 16, 32, 32, moon.shine*.6);
   band(scene, "ride/sky-fx-haze", 0, 0, 768, 112, (1 - night)*(1 - glow*.5)*(.12 + .3*v.cover + .4*v.mist));
   band(scene, "ride/sky-fx-dust", 0, 0, 768, 132, v.sand);
 }
@@ -167,6 +168,7 @@ export function field(scene) {
     const top = scene.groundAt(0) === "dunes" ? 80 : 101;
     band(scene, `ride/wx-shimmer-${Math.floor(clock*.8) % 2}`, 0, top, 768, 8, v.heat*.8);
   }
+  campfires(scene, v);
 }
 
 // Thick mist lies over the road too. Cloud shadows slide over the valley and the road with the wind, and across
@@ -200,15 +202,18 @@ export function air(scene) {
   veil("#e4e6ec", v.mist*.25 + (weather.kind === "snow" ? v.wet*.12 : 0));
 }
 
-// At night: herders' fires far off in open country, and the flash of a storm's lightning.
+// The flash of a storm's lightning.
 export function night(scene) {
-  const { clock, weather, here, km, trip, lead, unit, groundX, groundAt, veil, sea } = scene, v = look(scene);
+  const { clock, weather, veil } = scene, v = look(scene);
   if (weather.kind === "storm" && v.frequent) {
     const n = Math.floor(clock / 4), t = clock - n*4, r = mix(`bolt:${n}`);
     if (r % 100 < 22*weather.amount && t < .2) veil("#c8d6ff", .14*(1 - t/.2));
   }
-  const moon = moons.get(scene);
-  if (moon?.shine > .02) scene.tile(`ride/sky-fx-moon-${moon.phase}`, moon.x - 16, moon.y - 16, 32, 32, moon.shine*.6);
+}
+
+// At night, herders' fires far off in open country.
+function campfires(scene, v) {
+  const { clock, here, km, trip, lead, unit, groundX, groundAt, sea } = scene;
   const dim = clamp((scene.night - .3) / .4) * (1 - clamp(v.wet*2.5));
   if (sea || dim < .02) return;
   const EVERY = 7, way = (trip.path ?? []).join(">"), site = here.site;
@@ -220,6 +225,6 @@ export function night(scene) {
     // A fire seen just behind the party would pass for a lantern on its wagon, so it fades there.
     const x = groundX(delta), y = (ground === "dunes" ? 84 : ground.startsWith("persia-") ? 101 : 105) + (r >>> 8) % 7;
     const clear = smooth((Math.abs(x - (lead - 60*unit)) - 190*unit) / 40);
-    scene.tile(`ride/wx-campfire-${Math.floor(clock*1.2 + (r >>> 12) % 2) % 2}`, x - 8, y - 9, 16, 16, dim*clear);
+    scene.light(`ride/wx-campfire-${Math.floor(clock*1.2 + (r >>> 12) % 2) % 2}`, x - 8, y - 9, 16, 16, dim*clear);
   }
 }

@@ -86,7 +86,7 @@ const smooth = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2*x
 
 // Everything to draw this frame is worked out here, and each depth draws its share.
 export function prepare(scene) {
-  const out = scene.life = { sky: [], far: [], field: [], verge: [], front: [], air: [], night: [] };
+  const out = scene.life = { sky: [], far: [], field: [], verge: [], lights: [], front: [], air: [] };
   if (scene.hide.has("life")) return;
   const { span, unit, lead, unitsPerKm, km, route, groundX, groundAt, landAt, season, sky, clock, sea, working, here } = scene;
   const g0 = groundX(0), party = (lead - g0) / unitsPerKm, way = route.key, day = sky.night < .5;
@@ -99,12 +99,12 @@ export function prepare(scene) {
     out[depth].push([file, x - (west ? L.w - L.ox : L.ox)*unit*size, foot - h, w, h, opacity, foot]);
     return { x, top: foot - h, w, h };
   };
-  // A torch or lantern burning over the night veil, its flame at x, y.
+  // A torch or lantern burning in the dark, its flame at x, y.
   const glow = (name, x, y, night) => {
     const L = LIFE[name], s = 1.4*unit, w = L.w*s;
-    out.night.push(["glow.svg", x - 40*unit, y - 40*unit, 80*unit, 80*unit, night]);
-    out.night.push(["glow.svg", x - 10*unit, y - 10*unit, 20*unit, 20*unit, 1]);
-    out.night.push([`ride/${name}-${Math.floor(scene.clock*2 + Math.abs(x)) % 2}`, x - w/2, y - (name === "life-torch" ? 3 : 1)*s, w, L.h*s, 1]);
+    out.lights.push(["glow.svg", x - 40*unit, y - 40*unit, 80*unit, 80*unit, night]);
+    out.lights.push(["glow.svg", x - 10*unit, y - 10*unit, 20*unit, 20*unit, 1]);
+    out.lights.push([`ride/${name}-${Math.floor(scene.clock*2 + Math.abs(x)) % 2}`, x - w/2, y - (name === "life-torch" ? 3 : 1)*s, w, L.h*s, 1]);
   };
   // Farther is smaller: the far edge of the plain at 106, the verge at 127.
   const depth = (foot) => .72 + (foot - 106) / 40;
@@ -287,16 +287,18 @@ function rare(scene, out, put, glow) {
   }
 }
 
-const draw = (scene, list) => {
+const draw = (scene, list, put = scene.tile) => {
   for (const [src, ...a] of list) {
     if (src === "veil") scene.veil(a[0], a[1]);
-    else scene.tile(src, a[0], a[1], a[2], a[3], a[4] ?? 1);
+    else put(src, a[0], a[1], a[2], a[3], a[4] ?? 1);
   }
 };
 export const sky = (scene) => draw(scene, scene.life.sky);
 export const far = (scene) => draw(scene, scene.life.far);
 export const field = (scene) => draw(scene, scene.life.field.sort((a, b) => a[6] - b[6]));
-export const verge = (scene) => draw(scene, scene.life.verge.sort((a, b) => a[6] - b[6]));
+export const verge = (scene) => {
+  draw(scene, scene.life.verge.sort((a, b) => a[6] - b[6]));
+  draw(scene, scene.life.lights, scene.light);
+};
 export const front = (scene) => draw(scene, scene.life.front);
 export const air = (scene) => draw(scene, scene.life.air);
-export const night = (scene) => draw(scene, scene.life.night);

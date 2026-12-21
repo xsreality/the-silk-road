@@ -122,21 +122,24 @@ export function prepare(scene) {
 const PARALLAX = .45;
 const rise = (town) => clamp(1 - (Math.abs(town.g) - town.wall) / 36);
 
-function skyline(scene, town, lit) {
-  const { tile } = scene, grow = rise(town), x = scene.lead - town.g*scene.unitsPerKm*PARALLAX;
+function skyline(scene, town) {
+  const { tile, light, night } = scene, grow = rise(town), x = scene.lead - town.g*scene.unitsPerKm*PARALLAX;
   const s = (town.stop.kind === "city" ? 1 : .8) * (.6 + .4*grow), w = 340*s, h = 110*s;
   if (x + w/2 < 0 || x - w/2 > scene.span) return;
   const d = -town.g, shown = scene.groundAt(d), land = scene.landAt(d);
   const base = horizonOf(shown) + 3 + (1 - grow)*18*s;
-  const snow = !lit && snowy(scene, land, town.stop) ? "-snow" : "", suffix = lit ? "-lit" : snow;
-  const name = `ride/town-${town.look}-skyline`, key = marks.get(town.stop.id);
-  const alpha = lit ? scene.night : 1, far = clamp(1 - 2*(square(scene, town)?.seen ?? 0));
-  tile(`${name}-back${suffix}`, x - w/2, base - h, w, h, alpha);
-  if (key && !OFFSHORE.has(town.stop.id) && (!lit || LIT_SITES.has(key)) && far > 0) {
+  const snow = snowy(scene, land, town.stop) ? "-snow" : "";
+  const name = `ride/town-${town.look}-skyline`, key = marks.get(town.stop.id), far = clamp(1 - 2*(square(scene, town)?.seen ?? 0));
+  const part = (src, lit, left, top, w, h, alpha = 1) => {
+    tile(`${src}${snow}`, left, top, w, h, alpha);
+    if (lit && night > .05) light(`${src}-lit`, left, top, w, h, night*alpha);
+  };
+  part(`${name}-back`, true, x - w/2, base - h, w, h);
+  if (key && !OFFSHORE.has(town.stop.id) && far > 0) {
     const sw = 128*s*1.2, sh = 64*s*1.2;
-    tile(`ride/site-${key}${lit ? "-lit" : snow}`, x - sw/2, base - 9*s - sh, sw, sh, alpha*far);
+    part(`ride/site-${key}`, LIT_SITES.has(key), x - sw/2, base - 9*s - sh, sw, sh, far);
   }
-  tile(`${name}${suffix}`, x - w/2, base - h, w, h, alpha);
+  part(name, true, x - w/2, base - h, w, h);
 }
 
 // Inside the walls the houses would hide the landmark, so it stands at the heart of the town in front of them,
@@ -152,7 +155,7 @@ function landmark(scene, town, lit) {
   const sq = square(scene, town);
   if (!sq?.seen || lit && !LIT_SITES.has(sq.key)) return;
   const suffix = lit ? "-lit" : snowy(scene, sq.land, town.stop) ? "-snow" : "";
-  scene.tile(`ride/site-${sq.key}-near${suffix}`, sq.x - sq.w/2, 137 - sq.h, sq.w, sq.h, lit ? scene.night : 1);
+  (lit ? scene.light : scene.tile)(`ride/site-${sq.key}-near${suffix}`, sq.x - sq.w/2, 137 - sq.h, sq.w, sq.h, lit ? scene.night : 1);
 }
 
 // A town whose landmark stands out at sea shows it on its island off the skyline, over the water, its fire lit at night
@@ -161,7 +164,7 @@ const OFFSHORE = new Set(["alexandria"]);
 function lighthouse(scene, town, lit) {
   const key = marks.get(town.stop.id);
   if (!OFFSHORE.has(town.stop.id) || !key || lit && scene.night < .05) return;
-  const { tile, unitsPerKm, lead, night, clock } = scene, grow = rise(town), s = (town.stop.kind === "city" ? 1 : .8) * (.6 + .4*grow);
+  const { tile, light, unitsPerKm, lead, night, clock } = scene, grow = rise(town), s = (town.stop.kind === "city" ? 1 : .8) * (.6 + .4*grow);
   const x = lead - town.g*unitsPerKm*PARALLAX - 150*s, far = clamp(1 - 2*(square(scene, town)?.seen ?? 0));
   if (!far || [x - 75*s, x + 75*s].some((at) => scene.groundAt((at - lead) / unitsPerKm) !== "coast")) return;
   const line = HORIZON + 6 + grow*6, w = 154*s, h = 77*s, left = x - w/2, top = line - 3*s - h;
@@ -171,12 +174,12 @@ function lighthouse(scene, town, lit) {
     return;
   }
   const a = night*far, fx = left + w*100/192, fy = top + h*14/96, sweep = Math.sin(clock*.4);
-  tile(`ride/site-${key}-lit`, left, top, w, h, a);
-  tile("ride/coast-glitter-dusk-0", x - 30*s, line, 60*s, 14, a*.8);
-  tile("ride/coast-beam-r", fx, fy - 36*s, 300*s, 72*s, a*(.6 + .4*sweep));
-  tile("ride/coast-beam-l", fx - 300*s, fy - 36*s, 300*s, 72*s, a*(.6 - .4*sweep));
-  for (const r of [70, 32, 12]) tile("glow.svg", fx - r*s, fy - r*s, 2*r*s, 2*r*s, a);
-  tile(`ride/coast-fire-${Math.floor(clock*3) % 2}`, fx - 3.5*s*1.4, fy - 5*s*1.4, 7*s*1.4, 7*s*1.4, a);
+  light(`ride/site-${key}-lit`, left, top, w, h, a);
+  light("ride/coast-glitter-dusk-0", x - 30*s, line, 60*s, 14, a*.8);
+  light("ride/coast-beam-r", fx, fy - 36*s, 300*s, 72*s, a*(.6 + .4*sweep));
+  light("ride/coast-beam-l", fx - 300*s, fy - 36*s, 300*s, 72*s, a*(.6 - .4*sweep));
+  for (const r of [70, 32, 12]) light("glow.svg", fx - r*s, fy - r*s, 2*r*s, 2*r*s, a);
+  light(`ride/coast-fire-${Math.floor(clock*3) % 2}`, fx - 3.5*s*1.4, fy - 5*s*1.4, 7*s*1.4, 7*s*1.4, a);
 }
 
 // Farms, orchards, irrigation and garden walls thicken toward the town, outside its walls.
@@ -267,7 +270,7 @@ function townsfolk(scene, town) {
 // The street between the gates, in tiles of TILE units in two variants.
 const TILE = 240;
 function streets(scene, town, layer) {
-  const { clipped, tile, span } = scene, { at, delta } = ground(scene, town);
+  const { clipped, span } = scene, tile = layer === "lit" ? scene.light : scene.tile, { at, delta } = ground(scene, town);
   const land = scene.landAt(delta(0)), walls = ashore(scene, at(0), at(-town.wall), at(town.wall));
   if (!walls || walls[1] < 0 || walls[0] > span) return;
   const [l, r] = walls, suffix = layer === "lit" ? "-lit" : snowy(scene, land, town.stop) ? "-snow" : "";
@@ -279,7 +282,7 @@ function streets(scene, town, layer) {
 }
 
 function gates(scene, town, part) {
-  const { tile } = scene, { at, delta } = ground(scene, town), land = scene.landAt(delta(0));
+  const tile = part.endsWith("lit") ? scene.light : scene.tile, { at, delta } = ground(scene, town), land = scene.landAt(delta(0));
   const suffix = part.endsWith("lit") ? "-lit" : snowy(scene, land, town.stop) ? "-snow" : "";
   const name = `ride/town-${town.look}-gate${part.startsWith("front") ? "-front" : ""}${suffix}`;
   for (const c of [-town.wall, town.wall]) if (dry(scene, at(c) - 60, at(c) + 60))
@@ -320,14 +323,20 @@ function river(scene, town, part) {
 function festival(scene, depth) {
   const f = scene.fete;
   if (!f) return;
-  const { tile, clock, still, night, unit, span } = scene, { at, delta } = ground(scene, f);
+  const { tile, light, clock, still, night, unit, span } = scene, { at, delta } = ground(scene, f), dark = night > .05;
   const has = (k) => f.kit.has(k) || f.kit.has(`${k}@night`) && night > .35;
   if (at(-6) > span + 160 || at(6) < -160 || !dry(scene, at(-6), at(6))) return;
   const decor = DECOR.find((d) => has(d));
   if (depth === "verge") {
     if (has("stalls")) tile("ride/town-fete-stalls", at(2.5) - 60, 87, 120, 50);
-    if (has("lamps")) tile("ride/town-fete-lamps", at(-1) - 50, 124, 100, 14);
-    if (has("fire")) tile(`ride/town-fete-fire-${still ? 0 : Math.floor(clock*2) % 2}`, at(-3.2) - 12, 108, 24, 30);
+    if (has("lamps")) {
+      tile("ride/town-fete-lamps", at(-1) - 50, 124, 100, 14);
+      if (dark) light("ride/town-fete-lamps-lit", at(-1) - 50, 124, 100, 14, night);
+    }
+    if (has("fire")) {
+      tile(`ride/town-fete-fire-${still ? 0 : Math.floor(clock*2) % 2}`, at(-3.2) - 12, 108, 24, 30);
+      if (dark) light("glow.svg", at(-3.2) - 45, 75, 90, 90, night*.8);
+    }
     if (has("caravan")) for (const [c, name] of [[-4.5, "camp-camel"], [-3, "camp-camel-lead"]]) {
       const [w, h] = CAMP[name];
       tile(`ride/${name}`, at(c) - w*.35, 137 - h*.7, w*.7, h*.7);
@@ -345,7 +354,10 @@ function festival(scene, depth) {
       who.forEach((look, i) => walker(scene, look, at(lead - i*1.1), 138 + (i % 2)*2, look === "horse-rider" ? .62 : .66, true, f2(look), alpha));
     }
   }
-  if (depth === "front" && decor) tile(`ride/town-fete-${decor}`, at(0) - 80, 6, 160, 44);
+  if (depth === "front" && decor) {
+    tile(`ride/town-fete-${decor}`, at(0) - 80, 6, 160, 44);
+    if (dark && decor.startsWith("lanterns")) light(`ride/town-fete-${decor}-lit`, at(0) - 80, 6, 160, 44, night);
+  }
   if (depth === "air") {
     if (has("kites")) [[-2, 34, 0], [2.6, 46, 1]].forEach(([c, y, i]) => {
       const sway = still ? 0 : Math.sin(clock*.8 + i*2)*3;
@@ -357,40 +369,40 @@ function festival(scene, depth) {
     }
     if (has("fireworks") && night > .35) ["gold", "red", "green"].forEach((col, i) => {
       const t = still ? .6 : (clock / (2.3 + i*.47) + i*.3) % 1, size = 26 + t*14;
-      tile(`firework-${col}.svg`, at(-3 + i*3) - size/2, 26 + i*9 - size/2, size, size, clamp(1.4 - t*1.4));
+      light(`firework-${col}.svg`, at(-3 + i*3) - size/2, 26 + i*9 - size/2, size, size, clamp(1.4 - t*1.4));
     });
     const river = scene.here.crossing;
     if (river && Math.abs(river.delta - delta(0)) < 40) {
       const x = scene.groundX(river.delta), bob = still ? 0 : Math.sin(clock*2)*.6;
       if (has("dragonboats")) tile("dragonboat-r.svg", x - 30, 108 + bob, 34, 11);
       if (has("boats")) tile("boat-r.svg", x - 12, 100 + bob, 24, 20);
-      if (has("floats")) for (let i = 0; i < 3; i++) tile("floatlamp.svg", x - 40 + i*30, 112 + i*4, 7, 6);
+      if (has("floats")) for (let i = 0; i < 3; i++) light("floatlamp.svg", x - 40 + i*30, 112 + i*4, 7, 6);
     }
-  }
-  if (depth === "night" && night > .05) {
-    const glow = (x, y, size, a) => tile("glow.svg", x - size/2, y - size/2, size, size, a);
-    if (decor?.startsWith("lanterns")) tile(`ride/town-fete-${decor}-lit`, at(0) - 80, 6, 160, 44, night);
-    if (has("lamps")) tile("ride/town-fete-lamps-lit", at(-1) - 50, 124, 100, 14, night);
-    if (has("fire")) glow(at(-3.2), 120, 90, night*.8);
   }
 }
 
 const each = (scene, draw) => { for (const town of scene.towns) draw(town); };
 
 export function far(scene) {
-  each(scene, (town) => skyline(scene, town, false));
+  each(scene, (town) => skyline(scene, town));
 }
 
 export function field(scene) {
   each(scene, (town) => { country(scene, town); lighthouse(scene, town, false); });
 }
 
+// Each part's lights are drawn right after it, so what stands before them hides them.
 export function verge(scene) {
+  const dark = scene.night > .05;
   each(scene, (town) => {
+    if (dark) lighthouse(scene, town, true);
     river(scene, town, "verge");
     streets(scene, town, "street");
+    if (dark) streets(scene, town, "lit");
     landmark(scene, town, false);
+    if (dark) landmark(scene, town, true);
     gates(scene, town, "back");
+    if (dark) gates(scene, town, "back-lit");
     traffic(scene, town);
     townsfolk(scene, town);
   });
@@ -398,22 +410,14 @@ export function verge(scene) {
 }
 
 export function front(scene) {
-  each(scene, (town) => { river(scene, town, "front"); gates(scene, town, "front"); });
+  each(scene, (town) => {
+    river(scene, town, "front");
+    gates(scene, town, "front");
+    if (scene.night > .05) gates(scene, town, "front-lit");
+  });
   festival(scene, "front");
 }
 
 export function air(scene) {
   festival(scene, "air");
-}
-
-export function night(scene) {
-  if (scene.night > .05) each(scene, (town) => {
-    skyline(scene, town, true);
-    lighthouse(scene, town, true);
-    streets(scene, town, "lit");
-    landmark(scene, town, true);
-    gates(scene, town, "back-lit");
-    gates(scene, town, "front-lit");
-  });
-  festival(scene, "night");
 }

@@ -17,10 +17,10 @@ const km = (path, id, g) => {
   const route = routeFor({ path }), stop = route.stops.find((s) => s.id === id);
   return { path, d: Math.max(0, Math.min(1, (stop.d * route.km + g) / route.km)) };
 };
-const ride = (trip, { sky = NOON, now = SUMMER, still = false, season = "summer", working = true, width = 1584 } = {}) =>
+const ride = (trip, { sky = NOON, now = SUMMER, still = false, season = "summer", working = true, width = 1584, party = null } = {}) =>
   rideAlong({ trip, agent: { address: "a", status: working ? "working" : "idle" }, name: "a", kind: "camel", season, sky,
-    width, height: 390, elapsed: 2600, now, still });
-const images = (tree) => [...walk(tree)].filter((el) => el.src);
+    width, height: 390, elapsed: 2600, now, still, party });
+const images = (tree) => [...walk(tree)].filter((el) => el.src && el.kind !== "path");
 const sources = (tree) => images(tree).map((el) => el.src.replace("mods/silk-road/art/", ""));
 const has = (tree, re) => sources(tree).some((s) => re.test(s));
 const count = (tree) => [...walk(tree)].length;
@@ -145,7 +145,7 @@ const drawn = (trip, { sky = NOON, now = SUMMER, season = "winter", still = fals
   };
   const scene = { span, scale: 390/180, unit: 1, lead: span*.46, unitsPerKm, distance: km, km, route, trip, mix, pieces, season, sky,
     here: landscape(trip, season), glow: 0, night: sky.night, now, clock: still ? 0 : now/1000, still, sea: false, working: true,
-    weather: { kind: "clear", amount: 0, wind: 0 }, hide: new Set(), tile, veil: () => {},
+    weather: { kind: "clear", amount: 0, wind: 0 }, hide: new Set(), tile, light: tile, dim: (c) => c, veil: () => {},
     groundX: (d) => span*.68 + d*unitsPerKm,
     groundAt: (d) => { const p = pieces.find((p) => d < p.to) ?? pieces.at(-1); return p.step ?? p.land.terrain; },
     landAt: (d) => (mix.find((m) => d < m.to) ?? mix.at(-1)).land,
@@ -181,4 +181,24 @@ test("riding through a town leaves the trip as it was", () => {
   const trip = km(["luoyang", "changan"], "changan", -5), copy = structuredClone(trip);
   ride(trip, { now: Date.UTC(2026, 1, 16, 20), sky: NIGHT });
   assert.deepEqual(trip, copy);
+});
+
+test("after dark the lights of a town are hidden by whatever stands before them", () => {
+  const crew = ["a", "b", "c"].map((address, i) => ({ address, name: address, kind: "camel", role: i ? "resting" : "scout", status: "working" }));
+  const party = { name: "atlas", stage: "moving", working: 1, members: crew };
+  const order = sources(ride(km(["damxung", "lhasa"], "lhasa", -1), { sky: NIGHT, party }));
+  const last = (re) => order.findLastIndex((s) => re.test(s)), first = (re) => order.findIndex((s) => re.test(s));
+  assert.ok(first(/site-lhasa-near-lit/) > last(/town-tibet-street-.-lit/), "the palace stands before the street");
+  assert.ok(first(/^ride\/folk-/) > last(/site-lhasa-near-lit/), "the townsfolk before the palace");
+  assert.ok(first(/^ride\/walk-(wagon|camel)/) > last(/(street-.|near|gate)-lit/), "the party before every window");
+  for (const s of order.filter((s) => /^ride\/walk-/.test(s))) assert.ok(order.includes(s.replace("ride/", "ride/shade/")), s);
+  assert.ok(!sources(ride(km(["damxung", "lhasa"], "lhasa", -1), { party })).some((s) => s.includes("/shade/")), "nothing is darkened by day");
+});
+
+test("every picture that can stand before a light has its silhouette", () => {
+  const files = new Set();
+  for (const e of EDGES) for (const [d, season] of [[.02, "winter"], [.5, "summer"], [.98, "autumn"]])
+    for (const s of sources(ride({ path: [e.a, e.b], d }, { sky: NIGHT, season }))) files.add(s);
+  assert.ok([...files].some((s) => s.includes("/shade/")));
+  for (const s of files) assert.ok(existsSync(new URL(`art/${s}`, mod)), s);
 });
