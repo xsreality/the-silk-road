@@ -239,18 +239,17 @@ function townsfolk(scene, town) {
   }
 }
 
-// The street between the gates, in tiles of TILE units in two variants, and its goods along the near side.
+// The street between the gates, in tiles of TILE units in two variants.
 const TILE = 240;
 function streets(scene, town, layer) {
   const { clipped, tile, span } = scene, { at, delta } = ground(scene, town);
   const land = scene.landAt(delta(0)), walls = ashore(scene, at(0), at(-town.wall), at(town.wall));
   if (!walls || walls[1] < 0 || walls[0] > span) return;
   const [l, r] = walls, suffix = layer === "lit" ? "-lit" : snowy(scene, land, town.stop) ? "-snow" : "";
-  const alpha = layer === "lit" ? scene.night : 1, [y0, y1, top, h, name] = layer === "near"
-    ? [158, 180, 158, 22, "near"] : [30, 137, 36, 100, "street"];
-  clipped(l, r, y0, y1, (box) => {
+  const alpha = layer === "lit" ? scene.night : 1;
+  clipped(l, r, 30, 137, (box) => {
     for (let x = l, i = 0; x < r; x += TILE, i++) if (x + TILE > 0 && x < span)
-      tile(`ride/town-${town.look}-${name}-${hash(`${town.stop.id}:${i}`) % 2 ? "b" : "a"}${layer === "near" ? "" : suffix}`, x, top, TILE, h, alpha, box);
+      tile(`ride/town-${town.look}-street-${hash(`${town.stop.id}:${i}`) % 2 ? "b" : "a"}${suffix}`, x, 36, TILE, 100, alpha, box);
   });
 }
 
@@ -376,10 +375,6 @@ export function verge(scene) {
 export function front(scene) {
   each(scene, (town) => { river(scene, town, "front"); gates(scene, town, "front"); });
   festival(scene, "front");
-}
-
-export function near(scene) {
-  each(scene, (town) => streets(scene, town, "near"));
 }
 
 export function air(scene) {

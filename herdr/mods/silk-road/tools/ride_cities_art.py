@@ -902,15 +902,15 @@ def gate_tower(p, cx, top, w, tiers=2, roofs="slate", lanterns=False):
             lantern(p, lx, base + 2, r=8)
 
 
-STREET_W, STREET_H, NEAR_H = 240, 100, 22
+STREET_W, STREET_H = 240, 100
 
 
 def street(name, kit, seed=5, shops=None, extra=None):
     for variant in "ab":
-        street_tile(f"{name}-street-{variant}", f"{name}-near-{variant}", name, kit, seed + (variant == "b") * 50, shops, extra)
+        street_tile(f"{name}-street-{variant}", name, kit, seed + (variant == "b") * 50, shops, extra)
 
 
-def street_tile(name, near_name, look, kit, seed, shops=None, extra=None):
+def street_tile(name, look, kit, seed, shops=None, extra=None):
     """A stretch of the street along the far side of the road: houses over shops, stalls and awnings, shoppers.
     It tiles: nothing crosses its left or right edge."""
     k = KITS[kit]
@@ -954,18 +954,6 @@ def street_tile(name, near_name, look, kit, seed, shops=None, extra=None):
     if extra:
         extra(p, B)
     p.save(f"town-{name}")
-    near = Pic(STREET_W, NEAR_H, seed + 7)
-    rng = near.rng
-    x = 8
-    while x < near.W - 40:
-        w = int(rng.integers(40, 70))
-        kind = k["goods"][rng.integers(len(k["goods"]))]
-        if kind == "carpet":
-            kind = "pots"
-        box(near, x, near.H, w, 14, PAL["wood"], lv=3)
-        goods(near, x + 2, x + w - 2, near.H - 14, kind)
-        x += w + int(rng.integers(10, 30))
-    near.save(f"town-{near_name}", snow=False, lit=False)
 
 
 SEASONS = ["spring", "summer", "autumn", "winter"]

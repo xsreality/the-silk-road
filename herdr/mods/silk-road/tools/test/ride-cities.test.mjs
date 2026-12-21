@@ -56,7 +56,7 @@ test("what is drawn follows the stage: farms, then traffic and the skyline, the 
   const gate = ride(km(path, "samarkand", -24));
   assert.ok(has(gate, /town-samarkand-gate\.png/) && has(gate, /town-samarkand-gate-front\.png/));
   const inside = ride(km(path, "samarkand", 0));
-  assert.ok(has(inside, /town-samarkand-street-[ab]\.png/) && has(inside, /town-samarkand-near-[ab]/));
+  assert.ok(has(inside, /town-samarkand-street-[ab]\.png/));
   assert.ok(has(inside, /^ride\/folk-(sogdian|persian-woman|tarim-man)-/), "Samarkand's own townsfolk walk its street");
   assert.ok(!has(inside, /^ride\/folk-(han|byz|arab)-/));
   const gone = ride(km(["samarkand", "bukhara"], "samarkand", 70));
@@ -167,8 +167,7 @@ test("a town costs a bounded number of elements, and nothing away from towns", (
 test("every town picture exists, by day, by night and under snow", () => {
   const looks = [...CITIES, "china", "tarim", "tibet", "persia", "india", "syria", "anatolia"];
   const files = looks.flatMap((l) => [
-    ...["skyline-back", "skyline", "gate", "gate-front", "street-a", "street-b"].flatMap((p) => [p, `${p}-lit`, `${p}-snow`]),
-    "near-a", "near-b"].map((p) => `art/ride/town-${l}-${p}.png`));
+    ...["skyline-back", "skyline", "gate", "gate-front", "street-a", "street-b"].flatMap((p) => [p, `${p}-lit`, `${p}-snow`])].map((p) => `art/ride/town-${l}-${p}.png`));
   for (const season of ["spring", "summer", "autumn", "winter"]) for (const k of ["orchard", "canal", "garden"]) files.push(`art/ride/town-${k}-${season}.png`);
   for (const f of files) assert.ok(existsSync(new URL(f, mod)), f);
   for (const [path, id, g, opts] of [[["luoyang", "changan"], "changan", -3, { sky: NIGHT, season: "winter" }],
