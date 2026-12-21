@@ -290,8 +290,10 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   };
   const tile = (src, x, y, w, h, opacity = 1, box = null) => {
     if (opacity <= 0 || x >= span || x+w <= 0 || box && (x >= box.r || x+w <= box.l)) return;
-    const el = (src.endsWith(".svg") ? svg(`${ART}/${src}`) : image(`${ART}/${src}.png`)).absolute().left(Math.round(x*scale) - (box ? Math.round(box.l*scale) : 0))
-      .top(Math.round(y*scale) - (box ? Math.round(box.y0*scale) : 0)).w(Math.ceil(w*scale)).h(Math.ceil(h*scale)).opacity(opacity);
+    // Both edges are rounded, so tiles laid edge to edge meet without a doubled line between them.
+    const L = Math.round(x*scale), T = Math.round(y*scale);
+    const el = (src.endsWith(".svg") ? svg(`${ART}/${src}`) : image(`${ART}/${src}.png`)).absolute().left(L - (box ? Math.round(box.l*scale) : 0))
+      .top(T - (box ? Math.round(box.y0*scale) : 0)).w(Math.max(1, Math.round((x + w)*scale) - L)).h(Math.max(1, Math.round((y + h)*scale) - T)).opacity(opacity);
     (box ? box.children : layers).push(el);
   };
   // A plane of the ground in stretches of land; its edges move with the trees, at the distance the stretch begins.
@@ -444,10 +446,11 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   };
   const wind = scene.weather.wind, lamps = [];
   const cold = season === "winter" || biome === "snow" || biome === "alpine" || night > .5 && altitude > 1500;
-  // The banner, in the space's colour, streams away from the wind and beats faster as it blows harder; in still air
-  // it trails behind as the party rides. (px, py) is the hand or the foot of the pole; k scales it.
+  // The banner, in the space's colour, streams away from the wind and beats faster in a strong one; in still air it
+  // trails behind. The rate goes in steps, as a rate that follows the wind jumps the beat. (px, py) is the hand or
+  // the foot of the pole; k scales it.
   const flag = (px, py, k) => {
-    const right = wind > .4, beat = still ? 0 : Math.floor(clock * (.7 + Math.abs(wind) * 1.6)) % 2;
+    const right = wind > .4, beat = still ? 0 : Math.floor(clock * (Math.abs(wind) > .5 ? 1.8 : .9)) % 2;
     tile(`ride/pennant-${banner != null ? `b${banner}-` : ""}${beat}${right ? "-r" : ""}`, right ? px - 2.4*k : px - 45.6*k, py - 53.2*k, 48*k, 54*k);
   };
   // In the cold, breath shows at the mouth now and then.
