@@ -40,7 +40,7 @@ test("every edge works in both directions, including sea lanes and the actual se
       }
     }
   }
-  assert.equal(biomes.size, 7);
+  assert.equal(biomes.size, 8);
   for (const file of files) assert.ok(existsSync(new URL(file.replace("mods/silk-road/", ""), mod)), file);
 });
 
@@ -166,7 +166,7 @@ test("no stretch of ground is too short to read as a land of its own, except wat
       if (runs.length && look(runs.at(-1).land) === look(m.land)) runs.at(-1).to = m.to;
       else runs.push({ ...m });
     }
-    for (const r of runs.slice(1, -1)) if (r.land.biome !== "sea") assert.ok(r.to - r.from >= 40, `${e.a}>${e.b} ${season}: ${r.land.terrain} ${(r.to - r.from).toFixed(1)} km`);
+    for (const r of runs.slice(1, -1)) if (!["sea", "coast", "lake"].includes(r.land.biome)) assert.ok(r.to - r.from >= 40, `${e.a}>${e.b} ${season}: ${r.land.terrain} ${(r.to - r.from).toFixed(1)} km`);
   }
 });
 

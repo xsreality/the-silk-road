@@ -132,7 +132,7 @@ export function listen(events, now) {
 }
 
 const GROUND = { dunes: "sand", sand: "sand", dust: "sand", coast: "sand", barren: "stone", alpine: "stone", snow: "snow" };
-const groundOf = (w) => GROUND[w.biome] ?? (w.alt > 2200 ? "stone" : "grass");
+const groundOf = (w) => (w.terrain === "lake-ice" ? "snow" : GROUND[w.biome]) ?? (w.alt > 2200 ? "stone" : "grass");
 const FEET = { camel: "camel", horse: "horse", monk: "foot" }, CALLS = { camel: "groan", horse: "whinny" };
 
 // What can be heard at `where`, each with a weight: the nearer and more particular, the heavier.
@@ -147,6 +147,7 @@ export function soundsAt(w) {
     return out;
   }
   if (w.biome === "coast") add("waves", 4);
+  if (w.biome === "lake" && w.terrain !== "lake-ice") add("waves", 2);
   if (w.river != null && !w.frozen) add(w.river < 10 ? "river-near" : w.river < 25 ? "river" : "river-far", w.river < 25 ? 8 : 4);
   if (w.night) {
     if (w.camped) add("campfire", 5);

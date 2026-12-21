@@ -10,6 +10,7 @@ import { along, stopAt, CLASSIC_ROUTE } from "./routes.js";
 import { NPCS, hash } from "./encounters.js";
 import { routeFor } from "./journey.js";
 import { SHIFT } from "./party.js";
+import * as LAKE from "./ride-lake.js";
 import { SERIF, BRONZE, GOLD, PARCH, INK, button } from "./palette.js";
 import * as SKY from "./ride-sky.js";
 import * as TOWNS from "./ride-cities.js";
@@ -18,7 +19,7 @@ import * as COAST from "./ride-coast.js";
 
 const ART = "mods/silk-road/art";
 // The modules that dress the scene, in the order they paint at each depth. See `paint` in rideAlong.
-const SCENERY = [SKY, TOWNS, COAST, LIFE];
+const SCENERY = [SKY, TOWNS, COAST, LAKE, LIFE];
 const marks = new Map(LANDMARKS.map((m) => [m.place, m]));
 const seasons = ["spring", "summer", "autumn", "winter"];
 const clamp = (x) => Math.min(1, Math.max(0, x));
@@ -39,11 +40,12 @@ const coastOf = (edge) => edge && !edge.sea ? COAST_ROADS[`${edge.a}>${edge.b}`]
 const within = (ranges, f) => ranges?.some(([a, b]) => f >= a && f <= b);
 export const coastal = (edge) => !!coastOf(edge);
 const allCoast = (edge) => coastal(edge) && !coastOf(edge).sea;
+const lakeOf = (edge) => edge && !edge.sea ? LAKE.LAKE_ROADS[`${edge.a}>${edge.b}`] : undefined;
 // Ground where water fills the far plain, so nothing stands on it.
-export const WATERSIDE = new Set(["sea", "coast", "lagoon"]);
+export const WATERSIDE = new Set(["sea", "coast", "lagoon", "lake", "lake-ice"]);
 // The row where the far ground meets the sky, or the sea meets it, on the 180-unit picture.
 export const horizonOf = (ground) => ground === "dunes" ? 84 : ground.startsWith("persia-") ? 103
-  : ground === "coast" || ground === "lagoon" ? COAST.HORIZON : 107;
+  : ground === "coast" || ground === "lagoon" ? COAST.HORIZON : ground.startsWith("lake") ? LAKE.TOP : 107;
 const housing = (l) => GRASSLAND.has(l.next.id) || GRASSLAND.has(l.prev.id) ? "yurts" : HOUSES[l.next.land] ?? "adobe";
 
 export function landscape(trip, season) {
@@ -62,7 +64,10 @@ export function landscape(trip, season) {
   const [red, green, blue] = rgb ?? [160, 130, 80];
   const snow = altitude > 4250 || (season === "winter" && altitude > 1900) || (blue > 155 && green > 165 && red > 165);
   const coast = coastOf(edge) && (!coastOf(edge).sea || within(coastOf(edge).sea, fraction));
-  const biome = edge?.sea ? "sea" : coast ? "coast" : snow ? "snow" : altitude > 2650 ? "alpine"
+  const lake = lakeOf(edge) && within(lakeOf(edge).at, fraction) ? lakeOf(edge).lake : null;
+  // Qinghai Lake freezes over in winter; Issyk-Kul, the warm lake, never does.
+  const frozen = lake === "qinghai" && season === "winter";
+  const biome = edge?.sea ? "sea" : coast ? "coast" : lake ? "lake" : snow ? "snow" : altitude > 2650 ? "alpine"
     : green > red * 1.03 || place.land === "india" ? "fields"
     : ["gobi", "tarim"].includes(place.land) && !GRASSLAND.has(place.id)
       || red > 185 && red > green*1.17 && place.land !== "anatolia" ? "dunes" : "steppe";
@@ -72,8 +77,9 @@ export function landscape(trip, season) {
     && [edge.a, edge.b].includes("baghdad"));
   const persianGrass = persian && (biome === "steppe" || biome === "fields");
   const lagoon = coast && within(coastOf(edge).lagoon, fraction);
-  const terrain = lagoon ? "lagoon" : persianGrass ? `persia-${season}` : biome;
-  const valley = persianGrass ? `${terrain}-${altitude >= 650 ? "zagros" : "plain"}` : terrain;
+  const terrain = lagoon ? "lagoon" : lake ? (frozen ? "lake-ice" : "lake") : persianGrass ? `persia-${season}` : biome;
+  const valley = persianGrass ? `${terrain}-${altitude >= 650 ? "zagros" : "plain"}`
+    : lake ? `lake-${lake}${frozen ? "-ice" : lake === "qinghai" && season === "summer" ? "-summer" : ""}` : terrain;
   return { edge, rev: !!seg?.rev, fraction, prev, next, biome, terrain, valley, altitude, distance: (trip.start ?? 0) + km, remaining: Math.max(0, offset(next)),
     crossing: river && Math.abs(offset(river)) < 40 ? { ...river, delta: offset(river) } : null,
     site: stop && Math.abs(offset(stop)) < 55 ? { ...stop, delta: offset(stop), mark: marks.get(stop.id) } : null };
@@ -134,7 +140,7 @@ export function lands(trip, season) {
       else groups.push({ land: r.land, from: r.from, to: r.to, open: !!r.open, runs: [r] });
     }
     // Every short stretch in reach must be measured whole, and must find the long one before it.
-    const long = (g) => g.to - g.from >= SHORT || g.land.biome === "sea" || g.land.biome === "coast";
+    const long = (g) => g.to - g.from >= SHORT || ["sea", "coast", "lake"].includes(g.land.biome);
     const f = groups.findIndex((g) => g.to > lo), l = groups.findLastIndex((g) => g.from < hi);
     let j = f;
     while (j > 0 && !long(groups[j])) j--;
@@ -284,15 +290,17 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     if (box.children.length && w > 0) layers.push(div().absolute().left(L).top(T).w(w).h(Math.round(y1*scale) - T)
       .overflow_hidden().children(box.children));
   };
-  const stretch = (start, end, [top, bottom], draw) => {
+  const stretch = (start, end, [top, bottom], draw, [lo, hi] = [-Infinity, Infinity]) => {
     // wave can displace an edge by at most 16 + 6 + 128*.6 + 15 + 8
     // units in these rows. Avoid dozens of full-width clips when the
     // transition is wholly off screen, especially on the way into town.
     const margin = 122;
     if (start && start.x >= span + margin || end && end.x <= -margin) return;
-    if ((!start || start.x <= -margin) && (!end || end.x >= span + margin)) return draw(null);
+    if ((!start || start.x <= -margin) && (!end || end.x >= span + margin))
+      return lo > -Infinity || hi < Infinity ? clipped(lo, hi, top, bottom, draw) : draw(null);
     for (let y = top; y < bottom; y += BAND)
-      clipped(start ? start.x + wave(start.id, y) : 0, end ? end.x + wave(end.id, y) : span, y, Math.min(bottom, y + BAND), draw);
+      clipped(Math.max(lo, start ? start.x + wave(start.id, y) : 0), Math.min(hi, end ? end.x + wave(end.id, y) : span), y,
+        Math.min(bottom, y + BAND), draw);
   };
   const tile = (src, x, y, w, h, opacity = 1, box = null) => {
     if (opacity <= 0 || x >= span || x+w <= 0 || box && (x >= box.r || x+w <= box.l)) return;
@@ -328,7 +336,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   // foreground; air, weather under the night veil; night, lights over it. prepare runs first and may hide parts.
   const scene = { width, height, span, scale, unit, lead, unitsPerKm, distance, km, route, trip, here, mix, pieces, season,
     sky, glow, night, now, clock, still, working, blocked, camped, sea, party, agent, kind, layers, tile, clipped, veil,
-    groundX, groundAt, landAt, edgeAt, stretch, scroll, hide: new Set() };
+    groundX, groundAt, landAt, edgeAt, stretch, scroll, hide: new Set(), ridges: [] };
   scene.weather = SKY.weatherAt(scene);
   for (const m of SCENERY) m.prepare?.(scene);
   const paint = (depth) => { for (const m of SCENERY) m[depth]?.(scene); };
@@ -348,8 +356,9 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       const e = EDGES[g.edge], travel = Math.min(1500, Math.max(120, Math.round(e.km))), progress = (km - g.k0) / (g.k1 - g.k0);
       const left = (span - 768*grow)/2 - progress*travel*grow, from = left + (384 - TAPER)*grow, to = left + (384 + travel + TAPER)*grow;
       if (e.sea || allCoast(e) || to < 0 || from > span) return;
-      clipped(j ? from : -Infinity, j < route.segs.length - 1 ? to : Infinity, 0, 112, (box) =>
-        tile(`ride/ridge-${e.a}-${e.b}`, left, 112 - 112*grow, (768+travel)*grow, 112*grow, 1, box));
+      const ridge = { edge: e, left, w: (768+travel)*grow, h: 112*grow, l: j ? from : -Infinity, r: j < route.segs.length - 1 ? to : Infinity };
+      scene.ridges.push(ridge);
+      clipped(ridge.l, ridge.r, 0, 112, (box) => tile(`ride/ridge-${e.a}-${e.b}`, left, 112 - 112*grow, ridge.w, ridge.h, 1, box));
     });
   }
   paint("far");
@@ -380,7 +389,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       tile(`ride/hamlet-${housing(land)}-${(roll >>> 12) % 3}`, groundX(delta) - 50*size, foot - 44*size, 100*size, 44*size);
     }
   }
-  if (site && !landmark && !sea && !scene.hide.has("village") && ["city", "town", "port"].includes(site.kind)) {
+  if (site && !landmark && !sea && !scene.hide.has("village") && ["city", "town", "port"].includes(site.kind) && !WATERSIDE.has(groundAt(site.delta))) {
     tile(site.land === "china" ? "ride/village-tile" : "ride/village-adobe", groundX(site.delta)-90, 62, 180, 60);
   }
   // The road moves by the lead's stride, so its planted feet stay put.
@@ -472,7 +481,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     lamps.push({ x, y: y - 14*k, r: 60*k });
   };
   // In sand and snow the road keeps the party's tracks up to its leader, fading behind it; they move with the road.
-  const soft = () => ["sand", "dunes", "coast"].includes(groundAt(0)) ? "sand" : landAt(0).biome === "snow" ? "snow" : null;
+  const soft = () => ["sand", "dunes", "coast"].includes(groundAt(0)) ? "sand" : landAt(0).biome === "snow" || groundAt(0) === "lake-ice" ? "snow" : null;
   const tracks = (front) => {
     const ground = !sea && soft();
     if (!ground || front <= 0) return;

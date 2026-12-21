@@ -773,7 +773,7 @@ export default class SilkRoad extends View {
     const around = (trip, kind, moving, wagon, still) => {
       const l = landscape(trip, season), sea = l.biome === "sea";
       const town = l.site && ["city", "town", "port"].includes(l.site.kind) ? Math.abs(l.site.delta) : null;
-      return { biome: l.biome, alt: l.altitude, land: (l.site ?? l.prev ?? l.next)?.land, season, kind, sea, moving, wagon,
+      return { biome: l.biome, terrain: l.terrain, alt: l.altitude, land: (l.site ?? l.prev ?? l.next)?.land, season, kind, sea, moving, wagon,
         camped: still && !sea, night: sk.night > 0.5, dusk: sk.dusk > 0.25, town, arrive: town != null && town < 8,
         river: l.crossing ? Math.abs(l.crossing.delta) : null, frozen: !!l.crossing?.ice && season === "winter", cinema: this.cinema };
     };
