@@ -11,7 +11,7 @@ import { FAMOUS, visitsAt, visitAt, rumourAt } from "./famous.js";
 import { conversation, FAREWELL } from "./companions.js";
 import { initBar, renderBar } from "./bar.js";
 import { step, close as closeWorld } from "./world.js";
-import { attention, letters, departure, bookSheet, expeditionOf, departed, whereabouts, foundCount, unreadCount, FINDABLE } from "./pages.js";
+import { letterRow, letterPending, waitingOf, departure, bookSheet, expeditionOf, departed, whereabouts, foundCount, unreadCount, FINDABLE } from "./pages.js";
 import { fete, gatherings, spotOf, placeName, title, feastNews } from "./fete.js";
 import { PLACE, CLASSIC_ROUTE, along as alongRoute, stopAt as stopOn, homeOf, routeOf } from "./routes.js";
 import { rideAlong, landscape, FRAME, CAMP_FRAME } from "./ride.js";
@@ -19,8 +19,8 @@ import { partyOf, WORD as ROLE_WORD } from "./party.js";
 import { haltOf } from "./expedition.js";
 import { BENCH } from "./bench.js";
 import { seasonOn, today } from "./calendar.js";
-import { speech, hash, KEEPSAKES, NPCS, HERDS, npcAt } from "./encounters.js";
-import { SERIF, BACK, PANEL, HEAD, GOLD, BRONZE, EDGE, TEXT, DIM, PARCH, INK, FEAST, dot, panel, button } from "./palette.js";
+import { speech, hash, NPCS, HERDS, npcAt } from "./encounters.js";
+import { SERIF, BACK, PANEL, HEAD, GOLD, BRONZE, EDGE, TEXT, DIM, PARCH, INK, QUILL, FEAST, dot, panel, button, inkButton } from "./palette.js";
 import { state as motion, poseBlend, quiet, hush, modeOf, paceOf, MOVES, TOUCH, BURST, PACE } from "./motion.js";
 import { tuneIn, air, sound, toggleSound, toggleAmbience, option } from "./sounds.js";
 
@@ -39,6 +39,8 @@ const STATE = {
   idle: { label: "Resting", color: "#9aa3c0" },
 };
 const STATE_ORDER = { blocked: 0, working: 1, done: 2, idle: 3 };
+const WAIT = "#f08a70";
+const newsColor = (e) => e.status === "famous" ? GOLD : e.status === "feast" ? FEAST : e.status === "trade" ? TRADE : STATE[e.status]?.color ?? DIM;
 const ZOOMS = [1, 1.6, 2.6, 4, 6];
 // The road runs near 40° north, so that is the latitude its daylight follows.
 const LAT = 40;
@@ -2015,11 +2017,11 @@ export default class SilkRoad extends View {
         .on_click(() => this.dismiss()).child("Close  esc"));
   }
 
-  caravans(sorted, helpers, now, title, kin) {
+  // The agents of each space, every space numbered as ctrl-1 to ctrl-9 pick them, even with no travellers.
+  spaceGroups(sorted, kin) {
     const family = new Map(sorted.map((a) => [a.address, kin(a.address)]));
     // A helper that is an agent itself rides under its leader, not in a row of its own.
     const nested = new Set([...family.values()].flatMap((ks) => ks.map((x) => x.k.address)));
-    // Every space gets a block, numbered as ctrl-1 to ctrl-9 pick them, even with no travellers.
     const groups = new Map(spaces().map((sp) => [sp.id, { sp, name: sp.name, members: [] }]));
     for (const a of sorted) {
       if (nested.has(a.address)) continue;
@@ -2027,8 +2029,7 @@ export default class SilkRoad extends View {
       groups.get(a.space).members.push(a);
     }
     const blocks = [...groups.values()].map(({ sp, name: space, members }, gi) => {
-      const here = !!sp?.active, n = sp?.index ?? gi + 1;
-      const count = (st) => members.filter((a) => a.status === st).length;
+      const id = sp?.id ?? members[0]?.space ?? space;
       // Rows keep their places as caravans move: waiting first, oldest wait first, then by tab. Camped ones fold away.
       const order = (x, y) => (x.status === "blocked") === (y.status === "blocked")
         ? (x.status === "blocked" ? (x.since ?? 0) - (y.since ?? 0) : 0) || x.tab_index - y.tab_index || (x.address < y.address ? -1 : 1)
@@ -2038,92 +2039,155 @@ export default class SilkRoad extends View {
       const listed = (list) => list.filter((a) => members.includes(a));
       const active = party ? listed([...party.attention, ...party.scouts]) : members.filter((a) => !camped(a)).sort(order);
       const camp = party ? listed(party.resting) : members.filter(camped).sort(order);
-      const campKey = `camp:${sp?.id ?? space}`, expedition = this.book?.ledger?.settings.style === "expedition" ? expeditionOf(this.book, sp?.id ?? members[0]?.space) : null;
-      const rowsOf = (a) => this.caravanRows(a, now, helpers, family);
-      const counts = party
-        ? [["blocked", party.attention.length, party.attention.length === 1 ? "needs you" : "need you"], ["working", party.working, party.sea ? "sailing" : "riding"],
-          ["idle", party.resting.length, "resting"]]
-        : [["blocked", count("blocked"), "need you"], ["working", count("working"), "on the road"], ["done", count("done"), "made camp"], ["idle", count("idle"), "resting"]];
-      const chips = counts.filter(([, n]) => n > 0)
-        .map(([st, n, word]) => h_flex().items_center().gap(5).px(6).py(1).rounded(3).bg("#00000040").border(1).border_color("#ffffff14")
-          .child(dot(STATE[st].color, 7)).child(div().text_size(10.5).text_color(TEXT).child(`${n} ${word}`)));
-      return v_flex().gap(4).p(8).rounded(3).border(here ? 2 : 1).border_color(here ? GOLD : BRONZE).bg(here ? "#1d2236" : "#161a28")
-        .child(h_flex().id(`space-${sp?.id ?? space}`).items_center().gap(8).mx(-4).px(4).py(1).rounded(3)
+      const expedition = this.book?.ledger?.settings.style === "expedition" ? expeditionOf(this.book, sp?.id ?? members[0]?.space) : null;
+      return { sp, space, members, id, here: !!sp?.active, n: sp?.index ?? gi + 1, party, active, camp, expedition,
+        campKey: `camp:${sp?.id ?? space}`, home: PLACE[expedition?.home ?? homeOf(sp?.id ?? members[0]?.space)]?.name ?? "" };
+    });
+    return { family, blocks };
+  }
+
+  // The sidebar: one panel, its spaces and agents filling the height. The selected agent opens in its own row.
+  caravanserai(sorted, helpers, now, kin) {
+    const { family, blocks } = this.spaceGroups(sorted, kin);
+    this.departing ??= new Set();
+    const waiting = waitingOf(this, sorted, now);
+    const mail = Object.values(this.book?.ledger?.letters ?? {}).sort((a, b) => b.at - a.at);
+    const posted = new Set();
+    this.shelves ??= new Set();
+    // Letters still to read or answer stay in sight; the rest wait on a shelf behind one line.
+    const pending = (x) => letterPending(this, x);
+    const lettersOf = (key, list) => {
+      const read = list.filter((x) => !pending(x)), open = this.shelves.has(key);
+      return [...list.filter(pending).map((x) => letterRow(this, x)),
+        ...(read.length ? [h_flex().id(`shelf-${key}`).items_center().gap(8).pl(12).pr(8).py(1).cursor_pointer().rounded(3)
+          .hover((h) => h.bg("#2a3048")).on_click((_e, cx) => { if (!this.shelves.delete(key)) this.shelves.add(key); cx.notify(); })
+          .child(div().w(8).text_size(10).text_color(BRONZE).child(open ? "▾" : "▸"))
+          .child(div().font_family(SERIF).italic().text_size(11).text_color(DIM).child(`${read.length} letter${read.length > 1 ? "s" : ""} read`))] : []),
+        ...(open ? read.map((x) => letterRow(this, x)) : [])];
+    };
+    const rowsOf = (a) => this.travellerRow(a, now, family);
+    const spaceBlock = ({ sp, space, members, id, here, n, party, active, camp, campKey, expedition, home }) => {
+      const where = expedition ? `${whereabouts(this.book, expedition)}${party && departed(expedition) ? ` · ${party.sea ? (party.working ? "under sail" : "at anchor")
+        : party.working ? "on the move" : CAMP_WORD[party.stage]}` : ""}` : null;
+      const folded = this.folded.has(campKey), ready = !!expedition && !departed(expedition);
+      const departing = ready && this.departing.has(expedition.id);
+      return v_flex().gap(1).px(4).py(5).rounded(3).border(1).border_color(here ? "#e2bf6a55" : "#00000000").when(here, (el) => el.bg("#232941"))
+        .child(h_flex().id(`space-${id}`).items_center().gap(7).px(4).py(2).rounded(3)
           .when(!!sp && !here, (el) => el.cursor_pointer().hover((h) => h.bg("#2a3048"))
             .tooltip(n <= 9 ? `Go to this space · ctrl-${n}` : "Go to this space")
             .on_click(() => run("space.select", { id: sp.id })))
-          .child(div().w(12).h(9).flex_none().border(1).border_color(members.length ? "#00000080" : BRONZE)
+          .child(div().w(11).h(8).flex_none().border(1).border_color(members.length ? "#00000080" : BRONZE)
             .when(members.length > 0, (el) => el.bg(this.banner(members[0]))))
-          .child(div().flex_1().min_w(0).truncate().font_family(SERIF).font_weight(700).text_size(14).text_color(GOLD)
-            .child(`${ROMAN[n - 1] ?? n} · ${masked(space)}`))
-          .when(here, (el) => el.child(div().flex_none().font_family(SERIF).italic().text_size(11).text_color(DIM).child("here")))
-          .child(div().w(22).h(22).rounded(99).border(1).border_color(BRONZE).flex().items_center().justify_center()
-            .font_family(SERIF).font_weight(700).text_size(11).text_color(GOLD).child(String(members.length))))
-        .child(h_flex().flex_wrap().gap(4).children(chips)
-          .child(div().flex_none().px(6).py(1).rounded(3).border(1).border_color("#e2bf6a55").font_family(SERIF).italic().text_size(10.5)
-            .text_color(GOLD).tooltip("This space's caravans set out from here and come home here")
-            .child(`home · ${PLACE[expedition?.home ?? homeOf(sp?.id ?? members[0]?.space)]?.name ?? ""}`)))
-        .when(!!expedition, (el) => el.child(div().font_family(SERIF).italic().text_size(11).text_color(DIM)
-          .child(`${whereabouts(this.book, expedition)}${party && departed(expedition) ? ` · ${party.sea ? (party.working ? "under sail" : "at anchor")
-            : party.working ? "on the move" : CAMP_WORD[party.stage]}` : ""}`))
-          .when(!departed(expedition), (x) => x.child(departure(this, expedition))))
-        .children(active.flatMap(rowsOf))
-        .when(camp.length > 0, (el) => el.child(h_flex().id(`camp-${sp?.id ?? space}`).items_center().gap(6).px(4).cursor_pointer().rounded(3)
+          .child(div().w(16).flex_none().font_family(SERIF).font_weight(700).text_size(11).text_color(BRONZE).child(ROMAN[n - 1] ?? String(n)))
+          .child(div().min_w(0).truncate().font_family(SERIF).font_weight(700).text_size(14).text_color(GOLD).child(masked(space)))
+          .child(div().flex_1())
+          .child(div().id(`home-${id}`).flex_none().font_family(SERIF).italic().text_size(11).text_color(DIM)
+            .tooltip("This space's caravans set out from here and come home here").child(home)))
+        .when(!!where && !ready, (el) => el.child(div().id(`where-${id}`).pl(34).pr(4).pb(2).truncate().font_family(SERIF).italic().text_size(11)
+          .text_color(DIM).tooltip(where).child(where)))
+        // Left alone, a new expedition rides the journey chosen for it, so its choices wait behind one line.
+        .when(ready, (el) => el.child(h_flex().id(`depart-${id}`).items_center().gap(6).ml(26).mr(4).px(4).rounded(3).cursor_pointer()
+          .hover((h) => h.bg("#2a3048")).tooltip(where)
+          .on_click((_e, cx) => { if (!this.departing.delete(expedition.id)) this.departing.add(expedition.id); cx.notify(); })
+          .child(div().w(8).text_size(10).text_color(BRONZE).child(departing ? "▾" : "▸"))
+          .child(div().min_w(0).truncate().font_family(SERIF).italic().text_size(11).text_color(GOLD).child("Ready to set out · choose its journey"))))
+        .when(ready && departing, (el) => el.child(departure(this, expedition)))
+        .children(active.map(rowsOf))
+        .when(camp.length > 0, (el) => el.child(h_flex().id(`camp-${id}`).items_center().gap(8).pl(12).pr(8).py(1).cursor_pointer().rounded(3)
           .hover((h) => h.bg("#2a3048")).on_click((_e, cx) => this.fold(campKey).toggle(cx))
-          .child(div().w(10).text_size(10).text_color(BRONZE).child(this.folded.has(campKey) ? "▸" : "▾"))
+          .child(div().w(8).text_size(10).text_color(BRONZE).child(folded ? "▸" : "▾"))
           .child(div().font_family(SERIF).italic().text_size(11).text_color(DIM)
             .child(party ? `${camp.length} resting ${party.sea ? "aboard" : "in the wagon"}` : `${camp.length} at camp${active.length ? "" : ", none on the road"}`))))
-        .when(!this.folded.has(campKey), (el) => el.children(camp.flatMap(rowsOf)));
-    });
-    return panel(title, `${sorted.length} traveller${sorted.length === 1 ? "" : "s"}`,
-      div().id("caravans").flex_1().min_h(0).overflow_y_scrollbar()
-        .child(v_flex().gap(8).p(8)
-          .when(sorted.length === 0, (el) => el.child(div().font_family(SERIF).italic().text_size(12.5).text_color(DIM)
+        // A folded camp still shows the agent that is selected.
+        .children(camp.filter((a) => !folded || a.address === this.selected).map(rowsOf))
+        .children(lettersOf(id, mail.filter((x) => x.space === id && posted.add(x.id))));
+    };
+    const list = blocks.map(spaceBlock), strays = lettersOf("strays", mail.filter((x) => !posted.has(x.id)));
+    const head = h_flex().flex_none().items_center().gap(8).px(12).py(8).border_b(1).border_color("#8a6a3270")
+      .child(div().font_family(SERIF).font_weight(700).text_size(14).text_color(GOLD).child("CARAVANSERAI"))
+      .child(div().flex_1())
+      .child(waiting.length
+        ? h_flex().id("cvs-waiting").items_center().gap(6).px(5).py(1).rounded(3).cursor_pointer().hover((h) => h.bg("#3a1d16"))
+          .tooltip(`Go to ${this.label(waiting[0])}, waiting longest`)
+          .on_click(() => run("agent.focus", { terminal: waiting[0].address }))
+          .child(dot(STATE.blocked.color, 7))
+          .child(div().font_family(SERIF).font_weight(700).text_size(11.5).text_color(WAIT).child(`${waiting.length} need${waiting.length === 1 ? "s" : ""} you`))
+        : div().font_family(SERIF).italic().text_size(11.5).text_color(DIM).child(`${sorted.length} traveller${sorted.length === 1 ? "" : "s"}`));
+    return v_flex().flex_1().min_h(0).rounded(4).border(2).border_color(BRONZE).bg(PANEL).overflow_hidden()
+      .child(head)
+      .child(div().id("caravans").flex_1().min_h(0).overflow_y_scrollbar()
+        .child(v_flex().gap(4).p(6)
+          .when(sorted.length === 0, (el) => el.child(div().px(6).py(4).font_family(SERIF).italic().text_size(12.5).text_color(DIM)
             .child("No travellers yet. Agents join the road when they report their status.")))
-          .children(blocks)), this.fold(title)).when(!this.folded.has(title), (el) => el.flex_1().min_h(0));
+          .children(list)
+          .when(strays.length > 0, (el) => el.child(v_flex().gap(4).px(4).children(strays)))))
+      .child(this.news(sorted, now));
   }
 
-  // One agent's row in its space's block, and its helpers' rows beneath it.
-  caravanRows(a, now, helpers, family) {
-    const on = this.selected === a.address, lit = this.hover === a.address, role = this.parties?.get(a.space)?.roles.get(a.address);
-    const kids = helpers.get(a.address) ?? 0;
-    const spr = SPRITES[typeOf(a)], d = this.trips[a.address]?.d ?? 0;
-    const row = h_flex().id(`row-${a.address}`).items_center().gap(8).px(8).py(4).rounded(3).cursor_pointer()
-      .bg(on ? PARCH : lit ? "#2a3048" : "#00000000")
+  // The latest news of the road in one line; a click shows a few more.
+  news(sorted, now) {
+    const lines = this.chronicleLines(sorted, now, this.newsOpen ? 5 : 1);
+    return v_flex().id("news").flex_none().gap(5).px(12).py(8).border_t(1).border_color("#8a6a3270").cursor_pointer()
+      .hover((h) => h.bg("#20263a")).tooltip(this.newsOpen ? "Show only the latest news" : "Show more news of the road")
+      .on_click((_e, cx) => { this.newsOpen = !this.newsOpen; cx.notify(); })
+      .when(lines.length === 0, (el) => el.child(div().font_family(SERIF).italic().text_size(11.5).text_color(DIM).child("The road is quiet.")))
+      .children(lines.map((e, i) => h_flex().gap(7).items_start().opacity(1 - i * 0.13)
+        .child(div().mt(5).child(dot(newsColor(e), 6)))
+        .child(div().flex_1().min_w(0).font_family(SERIF).text_size(11.5).line_height(1.3).text_color(TEXT).child(masked(e.text)))
+        .child(div().flex_none().mt(1).font_family(SERIF).italic().text_size(10.5).text_color(DIM).child(clock(e.at)))));
+  }
+
+  // One agent in the sidebar: status, name, helpers and a word. The selected one opens into a card with its story.
+  travellerRow(a, now, family) {
+    const on = this.selected === a.address, lit = this.hover === a.address;
+    const party = this.parties?.get(a.space), role = party?.roles.get(a.address), kin = family.get(a.address) ?? [];
+    const red = on ? "#8a2318" : WAIT, quiet = on ? QUILL : DIM;
+    const [word, color, bold] = role === "error" ? [ROLE_WORD.error, red, true]
+      : a.status === "blocked" ? [`${Math.max(1, Math.round((now - (a.since ?? now)) / 60000))}m`, red, true]
+      : role === "scout" ? [party.sea ? "crewing the ship" : ROLE_WORD.scout, on ? INK : GOLD]
+      : role === "resting" ? [party.sea ? "a passenger" : a.status === "done" ? "done · in the wagon" : ROLE_WORD.resting, quiet]
+      : a.status === "working" ? ["riding", on ? INK : GOLD]
+      : [a.status === "done" ? "done" : "resting", quiet];
+    // The sidebar sits beside the terminals, so one click goes there; the dialog would close, so it asks for two.
+    const direct = this.role === "caravanserai";
+    const row = h_flex().id(`row-${a.address}`).items_center().gap(8).pl(on ? 11 : 12).pr(8).py(4).rounded(3).cursor_pointer()
+      .when(!on, (el) => el.bg(lit ? "#2a3048" : "#00000000"))
       .on_hover((v, cx) => this.setHover(a.address, v, cx))
       .on_click((e, cx) => {
-        if (e.click_count < 2) return this.select(a.address, cx);
+        if (direct && e.click_count > 1) return;
+        if (!direct && e.click_count < 2) return this.select(a.address, cx);
         if (this.follow !== a.address) this.ride(a.address, cx);
         this.open(a);
       })
-      .tooltip(`Click: light it up on the map · Double-click: follow it and open its terminal${kids > 0 ? ` · ${kids} helper${kids > 1 ? "s" : ""} travelling with it` : ""}`)
-      .child(dot(STATE[a.status].color, 9))
-      .child(v_flex().flex_1().min_w(0).gap(2)
-        .child(div().truncate().font_family(SERIF).font_weight(700).text_size(13).text_color(on ? INK : TEXT).child(nameOf(a)))
-        .child(div().h(2).w_full().rounded(99).bg(on ? "#2b1a1030" : "#ffffff14")
-          .child(div().h(2).rounded(99).bg(STATE[a.status].color).w(`${Math.round(d * 100)}%`))))
-      .when(a.status === "blocked", (el) => el.child(div().font_weight(700).text_size(10.5).text_color(on ? "#8a2318" : "#f08a70")
-        .child(`${Math.max(1, Math.round((now - (a.since ?? now)) / 60000))}m`)))
-      .when(!role && camped(a), (el) => el.child(div().font_family(SERIF).italic().text_size(10.5).text_color(on ? INK : DIM)
-        .child(a.status === "done" ? "done" : "resting")))
-      .when(!!role && role !== "waiting", (el) => el.child(div().font_family(SERIF).italic().text_size(10.5)
-        .text_color(role === "error" ? (on ? "#8a2318" : "#f08a70") : on ? INK : role === "scout" ? GOLD : DIM)
-        .child(this.parties.get(a.space).sea && (role === "scout" || role === "resting") ? (role === "scout" ? "crewing the ship" : "a passenger")
-          : role === "resting" && a.status === "done" ? "done · in the wagon" : ROLE_WORD[role])))
-      .when(kids > 0, (el) => el.child(div().text_size(10.5).text_color(on ? INK : DIM).child(`×${kids + 1}`)))
-      .child(div().w(24).h(22).flex_none().rounded(2).border(1).border_color(BRONZE).bg("#2a2015").flex().items_center().justify_center()
-        .child(image(art(`${typeOf(a)}-still`)).w((spr.w * 18) / spr.h).h(18)));
-    const pack = PACK[typeOf(a)][0], ps = SPRITES[pack];
-    const train = family.get(a.address).map(({ k, depth, status, agent }) => h_flex().id(`kin-${k.address}`).items_center().gap(6)
-      .pl(12 + depth * 12).pr(8).py(2).rounded(3).cursor_pointer().hover((el) => el.bg("#2a3048"))
-      .tooltip(`${PACK[typeOf(a)][1]} · ${STATE[status].label.toLowerCase()} · click to ${agent ? "go to it" : "peek"}`)
-      .on_click(() => run(agent ? "pane.focus" : "terminal.peek", { terminal: k.address }))
-      .child(div().font_family(SERIF).text_size(11).text_color(BRONZE).child("└"))
-      .child(image(art(`${pack}-still`)).w((ps.w * 14) / ps.h).h(14))
-      .child(div().flex_1().min_w(0).truncate().font_family(SERIF).text_size(12).text_color(DIM)
-        .child(masked(k.name || k.template || k.program?.name || k.address)))
-      .child(dot(STATE[status].color, 7)));
-    return [row, ...train];
+      .tooltip(`${direct ? "Click: follow it on the map and open its terminal"
+        : "Click: light it up on the map · Double-click: follow it and open its terminal"}${kin.length ? ` · ${kin.length} helper${kin.length > 1 ? "s" : ""} travelling with it` : ""}`)
+      .child(dot(STATE[a.status].color, 8))
+      .child(div().min_w(0).truncate().font_family(SERIF).font_weight(700).text_size(13).text_color(on ? INK : TEXT).child(nameOf(a)))
+      .when(kin.length > 0, (el) => el.child(div().flex_none().font_family(SERIF).text_size(11).text_color(quiet).child(`+${kin.length}`)))
+      .child(div().flex_1())
+      .child(div().flex_none().font_family(SERIF).text_size(11).text_color(color)
+        .when(!!bold, (el) => el.font_weight(700)).when(!bold, (el) => el.italic()).child(word));
+    if (!on) return row;
+    const kind = typeOf(a), spr = SPRITES[kind], tale = story(a, this.trips[a.address], now, party);
+    return v_flex().my(2).rounded(3).border(1).border_color(GOLD).bg(PARCH)
+      .child(row)
+      .child(h_flex().gap(10).items_start().pl(12).pr(10).pb(8)
+        .child(div().w(44).h(46).flex_none().rounded(3).border(1).border_color(BRONZE).bg("#2a2015").flex().items_center().justify_center()
+          .child(image(art(`${kind}-still`)).w((spr.w * 34) / spr.h).h(34)))
+        .child(v_flex().flex_1().min_w(0).gap(2)
+          .child(div().font_family(SERIF).text_size(12.5).line_height(1.35).text_color(tale.alarm ? "#8a2318" : INK).child(tale.line))
+          .child(div().font_family(SERIF).italic().text_size(11.5).text_color(QUILL).child(tale.sub))))
+      .when(kin.length > 0, (el) => el.child(h_flex().flex_wrap().gap(8).pl(10).pr(10).pb(8)
+        .children(kin.map(({ k, status, agent }) => h_flex().id(`kin-${k.address}`).items_center().gap(5).px(2).rounded(3).cursor_pointer()
+          .hover((h) => h.bg("#d9c38e"))
+          .tooltip(`${PACK[kind][1]} · ${STATE[status].label.toLowerCase()} · click to ${agent ? "go to it" : "peek"}`)
+          .on_click(() => run(agent ? "pane.focus" : "terminal.peek", { terminal: k.address }))
+          .child(dot(STATE[status].color, 6))
+          .child(div().font_family(SERIF).text_size(11.5).text_color(QUILL).child(masked(k.name || k.template || k.program?.name || k.address)))))))
+      .child(h_flex().gap(6).pl(12).pr(10).pt(7).pb(9).border_t(1).border_color("#8a6a3255")
+        .when(!direct, (el) => el.child(inkButton("silk-go", "Go", () => this.open(a), true)))
+        .child(inkButton("silk-ride", this.follow === a.address ? "Following" : "Follow", (_e, cx) => this.ride(a.address, cx), this.follow === a.address))
+        .child(inkButton("silk-journal", "Journal", (_e, cx) => this.setJournal(a.address, cx), this.journal === a.address)));
   }
 
   fold(title) {
@@ -2134,76 +2198,10 @@ export default class SilkRoad extends View {
     } };
   }
 
-  chronicle(list, now, max = 5) {
-    const lines = this.events.length ? this.events.slice(0, max)
-      : list.slice(0, max - 1).map((a) => ({ at: a.since ?? now, place: stopAt(this.trips[a.address]).near, status: a.status,
+  chronicleLines(list, now, max) {
+    return this.events.length ? this.events.slice(0, max)
+      : list.slice(0, Math.max(1, max - 1)).map((a) => ({ at: a.since ?? now, place: stopAt(this.trips[a.address]).near, status: a.status,
         text: `${nameOf(a)} · ${STATE[a.status].label.toLowerCase()}` }));
-    return panel("Chronicle", "news of the road", v_flex().gap(5).px(10).py(8)
-      .when(lines.length === 0, (el) => el.child(div().font_family(SERIF).italic().text_size(12.5).text_color(DIM).child("The road is quiet.")))
-      .children(lines.map((e, i) => h_flex().gap(7).items_start().opacity(1 - i * 0.13)
-        .child(div().mt(4).child(dot(e.status === "famous" ? GOLD : e.status === "feast" ? FEAST : e.status === "trade" ? TRADE : STATE[e.status]?.color ?? DIM, 6)))
-        .child(v_flex().flex_1().min_w(0)
-          .child(div().font_family(SERIF).text_size(12).line_height(1.3).text_color(TEXT).child(masked(e.text)))
-          .child(div().font_family(SERIF).italic().text_size(10.5).text_color(DIM).child(`${clock(e.at)} · ${e.place}`))))), this.fold("Chronicle"));
-  }
-
-  selectedCard(a, sorted, now, helpers) {
-    if (!a) return panel("Selected traveller", "", div().p(12).font_family(SERIF).italic().text_size(12.5).text_color(DIM)
-      .child("Click a traveller on the map or in the list."), this.fold("Selected traveller"));
-    const kind = typeOf(a), spr = SPRITES[kind], st = STATE[a.status];
-    const trip = this.trips[a.address], tale = story(a, trip, now, this.parties?.get(a.space));
-    const kids = helpers.get(a.address) ?? 0;
-    const onRoad = a.status === "working" || a.status === "blocked";
-    const r = routeFor(trip), ahead = stopAt(trip).next, bound = r.stops.at(-1).name;
-    const next = () => {
-      const i = sorted.findIndex((x) => x.address === a.address);
-      return sorted[(i + 1) % sorted.length];
-    };
-    const fact = (label, value, w) => v_flex().min_w(0).when(!!w, (el) => el.w(w).flex_none()).when(!w, (el) => el.flex_1())
-      .child(div().font_family(SERIF).italic().text_size(10.5).text_color(DIM).child(label))
-      .child(div().truncate().font_family(SERIF).font_weight(700).text_size(12.5).text_color(TEXT).child(value));
-    const folded = this.folded.has("Selected traveller");
-    return panel("Selected traveller", folded ? nameOf(a) : this.follow === a.address ? "followed" : "", v_flex().gap(8).p(10)
-      .child(h_flex().gap(12).items_start()
-        .child(div().w(72).h(80).flex_none().rounded(3).border(2).border_color(BRONZE).bg("#2a2015").flex().items_center().justify_center()
-          .child(image(art(`${kind}-still`)).w((spr.w * 60) / spr.h).h(60)))
-        .child(v_flex().flex_1().min_w(0).gap(3)
-          .child(div().truncate().font_family(SERIF).font_weight(700).text_size(17).text_color(GOLD).child(nameOf(a)))
-          .child(div().font_family(SERIF).text_size(12.5).text_color(TEXT).child(KIND[kind]))
-          .child(div().font_family(SERIF).italic().text_size(11.5).text_color(DIM)
-            .child(`${a.program?.name ?? "Agent"}${kids ? ` · leads ${kids} ${PACK[kind][1]}${kids > 1 ? "s" : ""}` : ""}`))
-          .child(h_flex().items_center().gap(6).child(dot(st.color, 9))
-            .child(div().font_family(SERIF).font_weight(700).text_size(12.5).text_color(st.color).child(st.label)))))
-      .child(v_flex().gap(2).px(8).py(6).rounded(3).bg("#00000040")
-        .child(div().font_family(SERIF).text_size(12.5).text_color(tale.alarm ? "#f08a70" : TEXT).child(tale.line))
-        .child(div().font_family(SERIF).italic().text_size(11.5).text_color(DIM).child(tale.sub)))
-      .child(v_flex().gap(3)
-        .child(div().relative().h(6).w_full().rounded(99).bg("#00000055").border(1).border_color("#ffffff14")
-          .child(div().h_full().rounded(99).bg(st.color).w(`${Math.max(2, Math.round(trip.d * 100))}%`)))
-        .child(h_flex().gap(8)
-          .child(fact(trip.back ? "Homeward to" : "Bound for", bound, 84))
-          .child(fact("Height", metres(trip), 58))
-          .child(fact(onRoad ? "Next stop" : "Lies at", onRoad ? `${ahead.name}, ${kms(Math.abs(ahead.d - trip.d) * r.km)}` : stopAt(trip).near))))
-      .when(!!trip.cargo?.length || !!Object.keys(trip.keepsakes ?? {}).length, (el) => el.child(this.goods(trip)))
-      .child(h_flex().gap(6)
-        .child(button("silk-go", "Go", () => this.open(a)))
-        .child(button("silk-ride", this.follow === a.address ? "Following" : "Follow", (_e, cx) => this.ride(a.address, cx), this.follow === a.address))
-        .child(button("silk-journal", "Journal", (_e, cx) => this.setJournal(a.address, cx), this.journal === a.address))
-        .child(button("silk-road", "Next  ›", (_e, cx) => this.select(next().address, cx)))), this.fold("Selected traveller"));
-  }
-
-  // What a caravan carries from its trades, and the keepsakes travellers of history have given it.
-  goods(trip) {
-    const kept = Object.entries(trip.keepsakes ?? {}), wide = kept.length > 5;
-    return (wide ? v_flex().gap(4) : h_flex().gap(8).items_center())
-      .child(v_flex().flex_1().min_w(0)
-        .child(div().font_family(SERIF).italic().text_size(10.5).text_color(DIM).child("Carrying"))
-        .child(div().truncate().font_family(SERIF).font_weight(700).text_size(12).text_color(TEXT).child(trip.cargo?.join(", ") || "its own goods")))
-      .when(kept.length > 0, (el) => el.child(v_flex().flex_none().when(!wide, (x) => x.items_end())
-        .child(div().font_family(SERIF).italic().text_size(10.5).text_color(DIM).child(`Keepsakes ${kept.length} of ${Object.keys(KEEPSAKES).length}`))
-        .child(h_flex().flex_wrap().gap(2).children(kept.map(([key, k]) => div().id(`keep-${key}`)
-          .tooltip(`${KEEPSAKES[key].gift}, from ${FAMOUS.find((f) => f.key === key)?.name}, near ${k.place}`)
-          .child(image(`${ART}/keepsake-${key}.svg`).w(15).h(15)))))));
   }
 
   // Bubbles over whoever is speaking: a caravan's over its name plate, the traveller of history's over theirs.
@@ -2414,15 +2412,8 @@ export default class SilkRoad extends View {
     const chosen = sorted.find((a) => a.address === this.selected) ?? sorted[0];
     if (chosen) this.selected = chosen.address;
     air(this.whereAbout(chosen, now), now);
-    const panels = this.role === "caravanserai" || !band;
-    const needs = panels ? attention(this, list, now) : null, mail = panels ? letters(this, now) : null;
     if (this.role === "caravanserai") {
-      return v_flex().id("silk-root").size_full().bg(BACK).p(10).gap(10)
-        .when(!!needs, (el) => el.child(needs))
-        .child(this.caravans(sorted, helpers, now, "Caravanserai", kin))
-        .when(!!mail, (el) => el.child(mail))
-        .child(this.chronicle(sorted, now, 3))
-        .child(this.selectedCard(chosen, sorted, now, helpers));
+      return v_flex().id("silk-root").size_full().bg(BACK).p(10).child(this.caravanserai(sorted, helpers, now, kin));
     }
     if (this.follow !== this.seenFollow) {
       if (this.follow && this.zoom < this.closeUp()) this.zoom = this.closeUp();
@@ -2497,12 +2488,7 @@ export default class SilkRoad extends View {
       .on_size_change(measure)
       .child(this.topBar(list, now, sk, share))
       .child(h_flex().flex_1().min_h(0).gap(gap).items_start()
-        .child(v_flex().w(LEFT_W).flex_none().h_full().gap(gap)
-          .when(!!needs, (el) => el.child(needs))
-          .child(this.caravans(sorted, helpers, now, "Caravans", kin))
-          .when(!!mail, (el) => el.child(mail))
-          .child(this.chronicle(sorted, now))
-          .child(this.selectedCard(chosen, sorted, now, helpers)))
+        .child(v_flex().w(LEFT_W).flex_none().h_full().child(this.caravanserai(sorted, helpers, now, kin)))
         .child(v_flex().flex_1().h_full().justify_center().items_center().gap(gap)
           .child(div().p(3).rounded(4).border(2).border_color(BRONZE).bg(EDGE).child(map))
           .children(show("strip", () => [this.strip(sorted, mapW + 12, (mapW + 8) * ratio, chosen, now)]))));

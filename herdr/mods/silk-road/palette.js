@@ -30,3 +30,10 @@ export function button(id, label, onClick, on = false) {
     .font_family(SERIF).font_weight(700).text_size(12.5).text_color(GOLD)
     .hover((el) => el.bg("#323a56")).on_click(onClick).child(label);
 }
+
+// A button on parchment: ink on paper, or paper on ink when it is the main action or switched on.
+export function inkButton(id, label, onClick, on = false) {
+  return div().id(id).px(9).py(2).rounded(3).border(1).border_color(INK).bg(on ? INK : "#00000000").cursor_pointer()
+    .font_family(SERIF).font_weight(700).text_size(12).text_color(on ? PARCH : INK)
+    .hover((el) => el.bg(on ? "#3d2818" : "#d9c38e")).on_click(onClick).child(label);
+}

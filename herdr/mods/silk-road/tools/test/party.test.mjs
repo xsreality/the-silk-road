@@ -51,9 +51,10 @@ test("a large party is one capped formation on the map; its members stand at its
   assert.equal(units.filter((u) => u === "wagon").length, 1);
   assert.equal(pos.units.find((u) => u.sprite === "wagon").flag, "error", "a failure is told apart from a wait");
   assert.ok(placed.filter(([a]) => a !== "t1").every(([, q]) => q.hidden && q.x === pos.x && q.y === pos.y));
-  const sidebar = texts(view.caravans([...view.parties.get("spA").members], new Map(), clock.t, "Caravans", () => []));
-  for (const word of ["9 riding", "2 resting", "2 need you", "2 resting in the wagon"]) assert.ok(sidebar.includes(word), word);
-  assert.ok(sidebar.includes("has failed") && sidebar.includes("riding ahead"), "each row says its member's part");
+  const sidebar = texts(view.caravanserai([...view.parties.get("spA").members], new Map(), clock.t, () => []));
+  for (const word of ["2 need you", "2 resting in the wagon"]) assert.ok(sidebar.includes(word), word);
+  assert.equal(sidebar.filter((t) => t === "riding ahead").length, 9, "each rider says so");
+  assert.ok(sidebar.includes("has failed"), "a failure is told apart from a wait");
 });
 
 test("at the very start of the road the pennant rides with the lead when there is no room behind for the wagon", async () => {
@@ -164,8 +165,8 @@ test("at sea a party is one ship: sails set while anyone works, furled at anchor
   assert.deepEqual(anchored.units.map((u) => [u.sprite, !!u.moving]), [["felucca-furled", false]]);
   assert.equal(anchored.camp, false);
   assert.ok(!view.at.fires.some((f) => Math.hypot(f.x - anchored.x, f.y - anchored.y) < 60), "no camp fire on the water");
-  const sidebar = texts(view.caravans([...view.parties.get("spA").members], new Map(), clock.t, "Caravans", () => []));
-  assert.ok(sidebar.includes("1 sailing") && sidebar.includes("crewing the ship"));
+  const sidebar = texts(view.caravanserai([...view.parties.get("spA").members], new Map(), clock.t, () => []));
+  assert.ok(sidebar.includes("crewing the ship") && !sidebar.some((t) => t.includes("wagon")));
 });
 
 test("near a shore, on the map, nobody trails on the water: going aboard or coming ashore", async () => {

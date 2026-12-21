@@ -1,9 +1,9 @@
-// The pages of the expeditions: who needs your word, the letters of the road, an expedition setting out, and the
+// The pages of the expeditions: who is waiting, the letters of the road, an expedition setting out, and the
 // Book of Roads with its passport. `view` is the copy of the map drawing them (main.js).
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, spaces } from "herdr";
-import { SERIF, GOLD, BRONZE, TEXT, DIM, PARCH, INK, HEAD, SEAL, QUILL, dot, panel, button } from "./palette.js";
+import { spaces } from "herdr";
+import { SERIF, GOLD, BRONZE, TEXT, DIM, PARCH, INK, HEAD, SEAL, QUILL, dot } from "./palette.js";
 import { PLACE, routeOf } from "./routes.js";
 import { PLACES, KM_PER_HOUR } from "./scene.js";
 import { ITINERARIES, LETTERS, FACTS, SOURCES, CARGO, DEPARTURE } from "./itineraries.js";
@@ -13,11 +13,10 @@ import { newOn } from "./explore.js";
 import { REGIONS } from "./regions.js";
 import { FAMOUS, hintOf } from "./famous.js";
 import { WORDS } from "./companions.js";
-import { duration, kms, stopAt, troubleOf } from "./journey.js";
+import { duration, kms, stopAt } from "./journey.js";
 import { choose } from "./world.js";
 import { option } from "./sounds.js";
 
-const RED = "#e8603f", WAIT = "#f08a70";
 const FINDABLE = PLACES.filter((p) => p.kind !== "edge").length;
 const PACE_NAMES = { express: "Express", caravan: "Caravan", traveller: "Traveller", expedition: "Expedition", pilgrimage: "Pilgrimage" };
 const name = (id) => PLACE[id]?.name ?? id;
@@ -37,70 +36,53 @@ export function whereabouts(book, e) {
   return `Near ${here.near}, bound for ${bound}${chapter} · ${pace} pace`;
 }
 
-// Agents waiting for you, and agents whose work failed, oldest first: who, how long, where, and a button that goes
-// to it. It stays whether or not anyone is working.
-export function attention(view, list, now) {
+// Agents waiting for you, and agents whose work failed, oldest first.
+export function waitingOf(view, list, now) {
   const failed = (a) => a.status !== "working" && !!view.errors?.has(a.address);
-  const waiting = list.filter((a) => a.status === "blocked" || failed(a)).sort((a, b) => (a.since ?? now) - (b.since ?? now));
-  if (!waiting.length) return null;
-  const rows = waiting.map((a) => {
-    const trip = view.trips[a.address], stage = troubleOf(a, now), error = failed(a);
-    return h_flex().id(`wait-${a.address}`).items_center().gap(8).px(8).py(5).rounded(3).bg(error ? "#241418" : stage >= 3 ? "#5a1c12" : "#3a1d16")
-      .border(1).border_color(error ? "#8a2a3a" : RED)
-      .child(div().w(9).h(9).flex_none().rounded(error ? 1 : 99).bg(error ? "#2a2028" : RED).border(error ? 2 : 0).border_color("#e8473c"))
-      .child(v_flex().flex_1().min_w(0)
-        .child(div().truncate().font_family(SERIF).font_weight(700).text_size(13).text_color(TEXT).child(view.label(a)))
-        .child(div().truncate().font_family(SERIF).italic().text_size(11).text_color(WAIT)
-          .child(`${error ? "failed" : "waiting"} ${duration(now - (a.since ?? now))} · near ${trip ? stopAt(trip).near : "home"} · ${a.space_name ?? ""}`)))
-      .child(button(`wait-go-${a.address}`, "Go", () => run("agent.focus", { terminal: a.address })));
-  });
-  return panel("Needs your word", `${waiting.length} waiting`, v_flex().gap(5).p(8).children(rows));
+  return list.filter((a) => a.status === "blocked" || failed(a)).sort((a, b) => (a.since ?? now) - (b.since ?? now));
 }
 
 // The seal on a letter: wax, not the red of an agent waiting.
 const seal = (unread) => div().w(16).h(16).flex_none().rounded(99).bg(unread ? SEAL : "#5a4a3a").border(1).border_color("#00000060")
   .flex().items_center().justify_center().child(div().text_size(8).text_color("#f0d8a8").child("✉"));
 
-// The letters of the road, newest first. Reading or answering one never touches an agent.
-export function letters(view, now) {
-  const all = Object.values(view.book?.ledger?.letters ?? {}).sort((a, b) => b.at - a.at);
-  if (!all.length) return null;
-  const unread = all.filter((x) => !x.read).length;
-  const body = v_flex().gap(6).p(8).children(all.map((x) => {
-    const text = LETTERS[x.letter], open = view.reading === x.id;
-    const fork = text.fork && ITINERARIES.jade.forks[text.fork];
-    const row = h_flex().id(`letter-${x.id}`).items_center().gap(8).px(8).py(5).rounded(3).cursor_pointer().bg(open ? PARCH : "#2a2418")
-      .border(1).border_color(open ? GOLD : BRONZE).hover((el) => el.bg(open ? PARCH : "#3a3220"))
-      .on_click((_e, cx) => { view.reading = open ? null : x.id; if (!x.read) choose.letter(view, x.id, { read: true }); cx.notify(); })
-      .child(seal(!x.read))
-      .child(v_flex().flex_1().min_w(0)
-        .child(div().truncate().font_family(SERIF).font_weight(x.read ? 400 : 700).text_size(12.5).text_color(open ? INK : TEXT).child(text.title))
-        .child(small(`${name(x.place)} · ${x.read ? "read" : "unread"}`, open ? QUILL : DIM)));
-    if (!open) return row;
-    return v_flex().gap(0).child(row).child(v_flex().gap(6).px(10).py(8).rounded(3).bg(PARCH).border(1).border_color(BRONZE)
-      .child(div().font_family(SERIF).italic().text_size(12.5).line_height(1.4).text_color(INK).child(text.text))
-      .when(view.readMore === x.id, (el) => el.child(div().font_family(SERIF).text_size(12).line_height(1.4).text_color(INK).child(text.more)))
-      .when(!!fork, (el) => el.child(v_flex().gap(4)
-        .child(small(x.decided ? `At ${name(fork.at)} the caravan took the road ${fork.options[x.decided.choice].label.toLowerCase()}.`
-          : `At ${name(fork.at)}, which road? Unless you say, it takes the first.`, QUILL))
-        .children(Object.entries(fork.options).map(([key, o]) => {
-          const on = (x.decided?.choice ?? x.choice ?? fork.default) === key;
-          return div().id(`choose-${x.id}-${key}`).px(7).py(3).rounded(3).border(1).border_color(on ? INK : "#8a6a3288").bg(on ? "#d9c38e" : "#00000000")
-            .font_family(SERIF).text_size(12).text_color(INK).when(!x.decided, (el) => el.cursor_pointer().hover((h) => h.bg("#e2cf9a"))
-              .on_click((_e, cx) => { choose.letter(view, x.id, { choice: key }); cx.notify(); }))
-            .child(`${on ? "◆ " : "◇ "}${o.label}`);
-        }))))
-      .child(h_flex().gap(6)
-        .child(div().id(`more-${x.id}`).px(7).py(2).rounded(3).border(1).border_color(INK).cursor_pointer().font_family(SERIF).font_weight(700)
-          .text_size(11.5).text_color(INK).on_click((_e, cx) => { view.readMore = view.readMore === x.id ? null : x.id; cx.notify(); })
-          .child(view.readMore === x.id ? "Less" : "Read the story"))
-        .child(div().id(`trace-${x.id}`).px(7).py(2).rounded(3).border(1).border_color(INK).cursor_pointer().font_family(SERIF).font_weight(700)
-          .text_size(11.5).text_color(INK).on_click((_e, cx) => { view.trace(x.expedition, cx); })
-          .child("Trace the route"))
-        .child(div().id(`later-${x.id}`).px(7).py(2).cursor_pointer().font_family(SERIF).italic().text_size(11.5).text_color(QUILL)
-          .on_click((_e, cx) => { view.reading = null; cx.notify(); }).child("Later"))));
-  }));
-  return panel("Letters", unread ? `${unread} unread` : "all read", body, view.fold("Letters"));
+// A letter not read yet, open now, or with a fork still to answer.
+export const letterPending = (view, x) => !x.read || view.reading === x.id || (!!LETTERS[x.letter]?.fork && !x.decided);
+
+// One letter: its seal and title, and, while it is being read, its text, its fork and what to do with it.
+export function letterRow(view, x) {
+  const text = LETTERS[x.letter], open = view.reading === x.id;
+  const fork = text.fork && ITINERARIES.jade.forks[text.fork];
+  const row = h_flex().id(`letter-${x.id}`).items_center().gap(8).px(8).py(5).rounded(3).cursor_pointer().bg(open ? PARCH : "#2a2418")
+    .border(1).border_color(open ? GOLD : BRONZE).hover((el) => el.bg(open ? PARCH : "#3a3220"))
+    .on_click((_e, cx) => { view.reading = open ? null : x.id; if (!x.read) choose.letter(view, x.id, { read: true }); cx.notify(); })
+    .child(seal(!x.read))
+    .child(v_flex().flex_1().min_w(0)
+      .child(div().truncate().font_family(SERIF).font_weight(x.read ? 400 : 700).text_size(12.5).text_color(open ? INK : TEXT).child(text.title))
+      .child(small(`${name(x.place)} · ${x.read ? "read" : "unread"}`, open ? QUILL : DIM)));
+  if (!open) return row;
+  return v_flex().gap(0).child(row).child(v_flex().gap(6).px(10).py(8).rounded(3).bg(PARCH).border(1).border_color(BRONZE)
+    .child(div().font_family(SERIF).italic().text_size(12.5).line_height(1.4).text_color(INK).child(text.text))
+    .when(view.readMore === x.id, (el) => el.child(div().font_family(SERIF).text_size(12).line_height(1.4).text_color(INK).child(text.more)))
+    .when(!!fork, (el) => el.child(v_flex().gap(4)
+      .child(small(x.decided ? `At ${name(fork.at)} the caravan took the road ${fork.options[x.decided.choice].label.toLowerCase()}.`
+        : `At ${name(fork.at)}, which road? Unless you say, it takes the first.`, QUILL))
+      .children(Object.entries(fork.options).map(([key, o]) => {
+        const on = (x.decided?.choice ?? x.choice ?? fork.default) === key;
+        return div().id(`choose-${x.id}-${key}`).px(7).py(3).rounded(3).border(1).border_color(on ? INK : "#8a6a3288").bg(on ? "#d9c38e" : "#00000000")
+          .font_family(SERIF).text_size(12).text_color(INK).when(!x.decided, (el) => el.cursor_pointer().hover((h) => h.bg("#e2cf9a"))
+            .on_click((_e, cx) => { choose.letter(view, x.id, { choice: key }); cx.notify(); }))
+          .child(`${on ? "◆ " : "◇ "}${o.label}`);
+      }))))
+    .child(h_flex().gap(6)
+      .child(div().id(`more-${x.id}`).px(7).py(2).rounded(3).border(1).border_color(INK).cursor_pointer().font_family(SERIF).font_weight(700)
+        .text_size(11.5).text_color(INK).on_click((_e, cx) => { view.readMore = view.readMore === x.id ? null : x.id; cx.notify(); })
+        .child(view.readMore === x.id ? "Less" : "Read the story"))
+      .child(div().id(`trace-${x.id}`).px(7).py(2).rounded(3).border(1).border_color(INK).cursor_pointer().font_family(SERIF).font_weight(700)
+        .text_size(11.5).text_color(INK).on_click((_e, cx) => { view.trace(x.expedition, cx); })
+        .child("Trace the route"))
+      .child(div().id(`later-${x.id}`).px(7).py(2).cursor_pointer().font_family(SERIF).italic().text_size(11.5).text_color(QUILL)
+        .on_click((_e, cx) => { view.reading = null; cx.notify(); }).child("Later"))));
 }
 
 // A new expedition, before it sets out: where it is bound, how far and for how long, what it carries, and the other
