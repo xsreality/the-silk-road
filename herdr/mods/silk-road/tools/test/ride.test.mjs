@@ -368,7 +368,7 @@ test("hidden and Still rides suspend the animation clock without a catch-up step
   assert.equal(view.rideElapsed, elapsed + FRAME);
 });
 
-test("Ride Along brings the chosen agent's helpers, but not a helper that is an agent and rides on its own", async () => {
+test("Ride Along brings the chosen agent's helpers, but not one on another machine, nor one that is an agent and rides on its own", async () => {
   const { view } = await stage("five","band",{camera:"close"});
   const cx = new Cx(), parent = view.selected, other = host.agents.find(a => a.address !== parent).address, live = { state: "live", status: "working", parent, created_ms: Date.now() - 3e5 };
   const terminals = host.terminals;
@@ -378,6 +378,6 @@ test("Ride Along brings the chosen agent's helpers, but not a helper that is an 
   try {
     find(view.render(),"ride-start").handlers.on_click({},cx);
     const texts = [...walk(view.render())].flatMap(el => el.kids.filter(k => typeof k === "string"));
-    assert.ok(texts.some(t => /^2 helpers {2}· {2}1 working$/.test(t)), texts.filter(t => /helper/.test(t)).join());
+    assert.ok(texts.some(t => /^1 helper {2}· {2}1 working$/.test(t)) && texts.some(t => /1 helper at vm$/.test(t)), texts.filter(t => /helper/.test(t)).join());
   } finally { host.terminals = terminals; }
 });

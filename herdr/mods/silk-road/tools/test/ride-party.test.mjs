@@ -130,7 +130,7 @@ test("none of it moves the journey", () => {
 });
 
 test("helpers go in a pack train, laden while they work, and at sea in boats in tow, rowing while they work", () => {
-  const helper = (status, extra = {}) => ({ address: `h-${status}`, name: `h-${status}`, status, since: NOW - 3e5, doneAt: null, machine: null, ...extra });
+  const helper = (status, extra = {}) => ({ address: `h-${status}`, name: `h-${status}`, status, since: NOW - 3e5, doneAt: null, ...extra });
   const helpers = [helper("working"), helper("blocked"), helper("done")];
   const texts = (tree) => [...walk(tree)].flatMap((el) => el.kids.filter((k) => typeof k === "string"));
   const land = draw({ helpers });
@@ -150,11 +150,9 @@ test("helpers go in a pack train, laden while they work, and at sea in boats in 
 
 test("a messenger rides off as a helper starts and back as it is done, further for one on another computer", () => {
   const says = (tree) => [...walk(tree)].filter((el) => el.elId?.startsWith("ride-say-errand-")).map((el) => JSON.stringify(el.kids));
-  const one = (h) => draw({ helpers: [{ address: "h", name: "cleanup", status: "working", since: NOW - 3e5, doneAt: null, machine: null, ...h }] });
+  const one = (h) => draw({ helpers: [{ address: "h", name: "cleanup", status: "working", since: NOW - 3e5, doneAt: null, ...h }] });
   assert.match(says(one({ since: NOW - 2000 }))[0], /Off with cleanup!/);
-  assert.match(says(one({ since: NOW - 2000, address: "vm/h", machine: "vm" }))[0], /Off to vm with cleanup!/);
   assert.deepEqual(says(one({ since: NOW - ERRAND.out - 1 })), [], "out of sight");
-  assert.equal(errands([{ since: NOW - ERRAND.out - 1, machine: "vm" }], NOW).length, 1, "another computer is further away");
   assert.match(says(one({ status: "done", doneAt: NOW - ERRAND.back * .8 }))[0], /cleanup is done!/);
   assert.deepEqual(says(one({ status: "done", doneAt: NOW - ERRAND.back - 1 })), [], "back with the party");
 });

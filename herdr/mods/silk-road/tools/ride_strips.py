@@ -3,7 +3,8 @@ still one last, and under them the silhouettes that darken them at night. Herdr 
 drawn, and a picture it has let go is blank for a draw while it loads again, so a walker must not ask for a new one at
 every step.
 
-ride_walk.py, ride_folk.py, ride_famous.py, ride_life_art.py and ride_coast.py run it last. By hand: python3 tools/ride_strips.py, from the mod directory.
+ride_walk.py, ride_folk.py, ride_famous.py, ride_life_art.py, ride_coast.py
+and ride_signals.py run it last. By hand: python3 tools/ride_strips.py, from the mod directory.
 It takes the single poses away once they are packed, and writes ride-strips.js.
 """
 import json
@@ -18,7 +19,7 @@ from ride_shade import BARE, silhouette
 MOD = Path(__file__).resolve().parents[1]
 RIDE = MOD / "art" / "ride"
 STRIP = RIDE / "strip"
-POSE = re.compile(r"^((?:walk|folk|famous|life)-.+|coast-surf)-(\d+|still)(-l)?$")
+POSE = re.compile(r"^((?:walk|folk|famous|life)-.+|coast-surf|watch-(?:fire|alarm|smoke-.+))-(\d+|still)(-l)?$")
 # Clear pixels round each pose, so that smoothing never picks up its neighbour.
 PAD = 2
 

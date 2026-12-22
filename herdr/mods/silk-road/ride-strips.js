@@ -291,5 +291,9 @@ export const STRIPS = {
   "walk-skiff": [12, 152, 58, 1],
   "walk-skiff-l": [12, 152, 58, 1],
   "walk-wagon": [12, 165, 98, 1],
-  "walk-wagon-l": [12, 165, 98, 1]
+  "walk-wagon-l": [12, 165, 98, 1],
+  "watch-alarm": [4, 46, 64, 0],
+  "watch-fire": [4, 46, 64, 0],
+  "watch-smoke-pale": [8, 108, 216, 0],
+  "watch-smoke-red": [8, 108, 216, 0]
 };

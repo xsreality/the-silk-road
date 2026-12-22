@@ -24,8 +24,11 @@ function wayTo(town, route, d) {
     const road = stop.id === town ? null : routeOf(journey(town, stop.id)), km = road?.km ?? 0;
     return { stop, road, km, all: km + Math.abs(stop.d - d) * route.km };
   }).sort((a, b) => a.all - b.all);
-  return { all: way.all, at: (k) => k <= way.km ? [way.road, k] : [route, way.stop.d * route.km + Math.sign(d - way.stop.d) * (k - way.km)] };
+  return { all: way.all, on: way.stop.d > d, at: (k) => k <= way.km ? [way.road, k] : [route, way.stop.d * route.km + Math.sign(d - way.stop.d) * (k - way.km)] };
 }
+
+// Whether that road goes on ahead of the party, rather than back the way it came.
+export const leadsOn = (town, route, d) => wayTo(town, route, d).on;
 
 // The dots that join a machine to a party, as far apart as those of a caravan's trail.
 export function thread(town, route, d) {

@@ -16,11 +16,12 @@ import { SERIF, BRONZE, GOLD, PARCH, INK, button } from "./palette.js";
 import * as SKY from "./ride-sky.js";
 import * as TOWNS from "./ride-cities.js";
 import * as LIFE from "./ride-life.js";
+import * as SIGNALS from "./ride-signals.js";
 import * as COAST from "./ride-coast.js";
 
 const ART = "mods/silk-road/art";
 // The modules that dress the scene, in the order they paint at each depth. See `paint` in rideAlong.
-const SCENERY = [SKY, TOWNS, COAST, LAKE, LIFE];
+const SCENERY = [SKY, TOWNS, COAST, LAKE, SIGNALS, LIFE];
 const marks = new Map(LANDMARKS.map((m) => [m.place, m]));
 const seasons = ["spring", "summer", "autumn", "winter"];
 const clamp = (x) => Math.min(1, Math.max(0, x));
@@ -239,15 +240,15 @@ export function wareOf(good) {
     : /jade/.test(good) ? "jade" : /silk/.test(good) ? ["crimson", "saffron", "indigo"][h % 3] : HUES[h % HUES.length];
   return `party-cargo-${shape}-${hue}`;
 }
-// A messenger goes on each helper's errand: out of sight as the helper starts, and back as it is done. One sent to
-// another computer has further to go. t runs from 0 to 1 over the ride.
-export const ERRAND = { out: 14000, back: 24000, far: 1.6 };
+// A messenger goes on each helper's errand: out of sight as the helper starts, and back as it is done. t runs from 0 to
+// 1 over the ride.
+export const ERRAND = { out: 14000, back: 24000 };
 export function errands(helpers, now) {
   const out = [];
   for (const h of helpers) {
-    const k = h.machine ? ERRAND.far : 1, gone = now - (h.since ?? -Infinity), back = now - (h.doneAt ?? -Infinity);
-    if (gone >= 0 && gone < ERRAND.out*k) out.push({ h, way: "out", t: gone / (ERRAND.out*k) });
-    else if (h.status === "done" && back >= 0 && back < ERRAND.back*k) out.push({ h, way: "back", t: back / (ERRAND.back*k) });
+    const gone = now - (h.since ?? -Infinity), back = now - (h.doneAt ?? -Infinity);
+    if (gone >= 0 && gone < ERRAND.out) out.push({ h, way: "out", t: gone / ERRAND.out });
+    else if (h.status === "done" && back >= 0 && back < ERRAND.back) out.push({ h, way: "back", t: back / ERRAND.back });
   }
   return out.slice(0, 2);
 }
@@ -269,11 +270,15 @@ const framesOf = (look) => WALK[look]?.frames ?? FRAMES;
 // role }], stage, working }, roles and stage as party.js gives them. Without it the agent rides alone.
 // `companion`: a traveller of history keeping the party company (companions.js), as { key, kind, name, since, parting },
 // `parting` the moment they parted while they ride off.
-// `helpers`: the terminals the party's agents started, as { address, name, status, since, doneAt, machine }, status one
-// of working, blocked, done or idle; `machine` is set for one running on another computer.
+// `helpers`: the terminals the party's agents started on their own computer, as { address, name, status, since, doneAt },
+// status one of working, blocked, done or idle.
+// `signals`: what to show of other machines and spaces (ride-signals.js). `towers` while the party has helpers on another
+// machine, `ahead` if that lies ahead on the road, `fire` { since, urgent } the ms since its word was first heard, `smokes`
+// [{ id, name, x, go }] the spaces that need you, x from 0 to 1 across the view, and `lost` if the party's machine is out
+// of reach. `away` counts the helpers there, in words.
 export function rideAlong({ trip, agent, name, kind, season, sky, width, height, elapsed, leave,
   now = 0, still = false, company = [], said = new Map(), talks = [], visits = [], party = null, banner = null,
-  goods = { cargo: [], keepsakes: [] }, companion = null, helpers = [] }) {
+  goods = { cargo: [], keepsakes: [] }, companion = null, helpers = [], signals = {} }) {
   const mix = lands(trip, season);
   const here = landscape(trip, season);
   const { edge, fraction, prev, next, biome, altitude, distance, remaining, crossing, site } = here;
@@ -396,6 +401,15 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     groundX, roadX, roadPerKm, farX, partyAt, groundAt, landAt, edgeAt, stretch, scroll, travel, hide: new Set(), ridges: [],
     // The broad river the road crosses on a bridge, if one is near (ride-cities.js), and whether a point is over it.
     river: null, overRiver: (delta) => !!scene.river && delta > scene.river.from && delta < scene.river.to };
+  // Each smoke's plate, kept within the view and clear of the others'. `at` is the smoke's place, in points.
+  const smokes = [];
+  for (const s of [...signals.smokes ?? []].sort((a, b) => a.x - b.x)) {
+    const w = Math.min(210, 24 + (s.name.length + 10)*6.4), left = Math.max(12, smokes.length ? smokes.at(-1).left + smokes.at(-1).w + 8 : 0, clamp(s.x)*width - w/2);
+    smokes.push({ ...s, w, left });
+  }
+  for (let i = smokes.length - 1, edge = width - 12; i >= 0; edge = smokes[i--].left - 8) smokes[i].left = Math.max(0, Math.min(smokes[i].left, edge - smokes[i].w));
+  for (const s of smokes) s.at = s.left + s.w/2;
+  scene.signals = { ...signals, smokes };
   scene.weather = SKY.weatherAt(scene);
   for (const m of SCENERY) m.prepare?.(scene);
   const paint = (depth) => { for (const m of SCENERY) m[depth]?.(scene); };
@@ -771,7 +785,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     const f = moving ? Math.floor(clock*(sea ? 4 : 5)) % framesOf(look) : STILL;
     const b = beast(look, x, sea ? keel - n*6 : 141 - n*4, f, .82, east);
     if (back ? t >= .55 || still : t < .45) talk.push({ id: `ride-say-errand-${h.address}`, x: b.top[0], y: b.top[1] - 4,
-      text: back ? `${h.name} is done!` : h.machine ? `Off to ${h.machine} with ${h.name}!` : `Off with ${h.name}!` });
+      text: back ? `${h.name} is done!` : `Off with ${h.name}!` });
   });
   // The party on the road. Scouts ride ahead in two lanes, the first under the banner; the wagon follows, drawn by
   // a pack animal, with those resting in it; those who need you walk beside it. Who starts work comes up from the
@@ -1049,7 +1063,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   const status = party ? tally(party, sea) : blocked ? "Needs you" : working ? "On the road" : sea ? "At anchor" : "At camp";
   // Bubbles stay out of the dark and below the title plate.
   // A bubble that would cover another rises above it, and is left out when that would reach the title plate.
-  const placed = [];
+  const under = Math.round(SIGNALS.smokeFoot(scene)*scale) + 2, placed = smokes.map(({ left, w }) => ({ left, w, h: 20, foot: under + 20 }));
   const bubbles = talk.flatMap(({ id, text, x, y, gold }) => {
     const w = Math.min(200, 20 + text.length*6), h = Math.ceil(text.length*6 / (w-20))*15 + 22;
     const tip = x*scale, fill = gold ? "#fff0c4" : PARCH, fit = (l) => Math.max(8, Math.min(width-w-8, l));
@@ -1070,6 +1084,10 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   return div().id("ride-along").relative().w(width).h(height).overflow_hidden().bg("#202a46")
     .children(layers)
     .children(bubbles)
+    .children(smokes.map((s) => div().id(`smoke-${s.id}`).absolute().left(s.left).top(52).w(s.w).h(under - 32).flex().items_end().cursor_pointer()
+      .tooltip(`Go to ${s.name}`).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(s.go)
+      .child(div().w(s.w).h(20).flex().items_center().justify_center().rounded(3).border(1).border_color("#e8603f").bg("#3a1418ee")
+        .font_family(SERIF).font_weight(700).text_size(11.5).text_color("#ffc9b0").child(div().truncate().px(6).child(`${s.name} needs you`)))))
     .child(div().absolute().left(12).top(10).max_w(Math.max(80, width-158)).px(12).py(6).rounded(3)
       .border(1).border_color(BRONZE).bg("#15192ee8").font_family(SERIF)
       .child(div().truncate().font_weight(700).text_color(GOLD).text_size(15).child(prev === next ? next.name : `${prev.name}  →  ${next.name}`))
@@ -1077,5 +1095,5 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     .child(h_flex().absolute().right(12).top(10).child(button("ride-return", "Return to map", leave)))
     .child(div().absolute().left(12).top(height-31).max_w(width-24).truncate().px(9).py(3).rounded(3).bg("#171929dd")
       .font_family(SERIF).text_size(12).text_color(blocked || party?.members.some((m) => m.role === "waiting" || m.role === "error") ? "#ffae85" : PARCH)
-      .child(party ? `${party.name}  ·  ${status}` : `${name}  ·  ${status}`));
+      .child([party ? party.name : name, status, signals.away].filter(Boolean).join("  ·  ")));
 }

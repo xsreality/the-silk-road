@@ -18,7 +18,7 @@ import { rideAlong, landscape, FRAME, CAMP_FRAME } from "./ride.js";
 import { partyOf, WORD as ROLE_WORD } from "./party.js";
 import { haltOf } from "./expedition.js";
 import { ask, machineOf, others, silence, stateOf, towersOf } from "./machines.js";
-import { relay, siteOf, snowyAt, thread } from "./towers.js";
+import { leadsOn, relay, siteOf, snowyAt, thread } from "./towers.js";
 import { FLAME, TOWERS } from "./beacons.js";
 import { Ear, RUN, newsOf } from "./news.js";
 import { BENCH } from "./bench.js";
@@ -1060,7 +1060,8 @@ export default class SilkRoad extends View {
       at.set(a.address, { x: p.x - 12 - Math.floor(i / 3) * 22 + (i % 3) * 7, y: p.y + 14 + (i % 3) * 9, east: false, train: [] });
     }
     const road = list.filter((a) => !home(a));
-    const pack = (a) => Math.min(4, helpers.get(a.address) ?? 0);
+    // A helper on another machine is there, not with the caravan.
+    const pack = (a) => Math.min(4, this.kin?.(a.address).filter(({ k }) => k.parent === a.address && !this.abroad(k, a)).length ?? helpers.get(a.address) ?? 0);
     const spotAt = (t, d) => alongRoute(routeFor(t), d);
     // A caravan that stops close to a town lodges at its caravanserai: the animals wait outside, the riders are within.
     const settled = new Set(), guests = new Map();
@@ -1718,6 +1719,40 @@ export default class SilkRoad extends View {
         .bg(p.head ? "#fff3c4" : p.on ? (urgent ? "#ff4b3a" : "#ffc04a") : m.state === "lit" ? "#ff7a2a" : "#8b90a5")
         .border(1).border_color(p.on ? "#c8321a" : "#3a1206");
     }));
+  }
+
+  abroad(k, a) {
+    const m = machineOf(k.address);
+    return !!m && m !== machineOf(a.address);
+  }
+
+  // What the ride shows of other machines and spaces (ride-signals.js).
+  signalsOf(agent, list, now) {
+    const trip = this.trips[agent.address], own = machineOf(agent.address), home = this.machines.find((m) => m.name === own);
+    const away = this.machines.map((m) => [m, m.helpers.filter((x) => x.a.space === agent.space).length]).filter(([, n]) => n);
+    const word = this.word.filter((n) => n.a.space === agent.space && n.at != null), [m] = word.length ? [word[0].m] : away[0] ?? [];
+    const route = trip && routeFor(trip), here = trip && alongRoute(route, trip.d), on = trip && alongRoute(route, Math.min(1, trip.d + 0.1)), smokes = new Map();
+    for (const a of trip ? list : []) {
+      const t = this.trips[a.address];
+      if (!t || a.space === agent.space || smokes.has(a.space) || !(a.status === "blocked" || this.errors.has(a.address))) continue;
+      // Ahead of the party or behind it, as it lies on the map.
+      const p = alongRoute(routeFor(t), t.d), [ux, uy, vx, vy] = [on.x - here.x, on.y - here.y, p.x - here.x, p.y - here.y];
+      const bearing = (ux * vx + uy * vy) / ((Math.hypot(ux, uy) || 1) * (Math.hypot(vx, vy) || 1));
+      smokes.set(a.space, { id: a.space, name: masked(a.space_name || "Expedition"), x: 0.5 + bearing * 0.36, go: () => run("agent.focus", { terminal: a.address }) });
+    }
+    return { towers: away.length > 0, ahead: !!m && !!trip && leadsOn(m.town, route, trip.d), smokes: [...smokes.values()], lost: !!home && ["cold", "login"].includes(home.state),
+      fire: word.length ? { since: Math.max(...word.map((n) => now - n.at)), urgent: word.some((n) => n.blocked) } : null,
+      away: away.map(([at, n]) => `${n} helper${n > 1 ? "s" : ""} at ${masked(at.name)}`).join("  ·  ") };
+  }
+
+  // Over the ride of a party whose machine is out of reach: what is wrong, and the way to log in.
+  lostPlate(m, width, now) {
+    return h_flex().absolute().left(0).top(this.word.length ? 50 : 10).w(width).justify_center()
+      .child(h_flex().id("lost-plate").items_center().gap(9).px(10).py(4).rounded(4).border(2).border_color(m.state === "login" ? YELLOW : "#8b90a5").bg("#20222ef5").shadow_lg()
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .child(div().font_family(SERIF).font_weight(700).text_size(14).text_color("#e6e4ee").whitespace_nowrap()
+          .child(m.state === "login" ? `${masked(m.name)} needs a login` : silence(m.since, now).replace(/^no word/, `No word from ${masked(m.name)}`)))
+        .when(m.state === "login", (el) => el.child(button("lost-login", "Log in", () => this.logIn(m.name)))));
   }
 
   // One plate for all the news, over the map and the ride alike. Look opens the first of it.
@@ -2728,7 +2763,8 @@ export default class SilkRoad extends View {
     const share = band && this.cinema ? 0 : chartedShare(this.fog, now);
     this.machines = this.machinesOf(list);
     this.word = this.ear ? newsOf(this.machines, this.ear) : [];
-    const news = () => this.newsPlate(chosen, mapW);
+    const news = () => this.newsPlate(chosen, mapW), own = chosen && machineOf(chosen.address);
+    const lost = own && this.machines.find((m) => m.name === own && ["cold", "login"].includes(m.state));
     const map = this.cinema
       ? this.roadside(chosen, mapW, mapH, now, mode, season, sk, list, helpers)
       : this.atlas({ mapW, mapH, base, now, band, chosen, list, helpers, visit, season, sk, dark, known, share });
@@ -2746,6 +2782,7 @@ export default class SilkRoad extends View {
         .on_size_change(measure)
         .child(map)
         .when(this.word.length > 0, (el) => el.child(news()))
+        .when(this.cinema && !!lost, (el) => el.child(this.lostPlate(lost, mapW, now)))
         .when(!this.cinema && !!visit && !this.word.length, (el) => el.child(h_flex().absolute().left(0).top(10).w(mapW).justify_center()
           .child(div().id("silk-famous").px(10).py(3).rounded(3).border(1).border_color(GOLD).bg("#4a3d1ce6").cursor_pointer()
             .font_family(SERIF).font_weight(700).text_size(12.5).text_color("#ffd76a").hover((el) => el.bg("#5a4a22"))
@@ -2783,15 +2820,16 @@ export default class SilkRoad extends View {
     const carriers = party ? party.members.map((m) => this.trips[m.address]).filter(Boolean) : [this.trips[agent.address]].filter(Boolean);
     const goods = { cargo: [...new Set(carriers.flatMap((t) => t.cargo ?? []))],
       keepsakes: [...new Set(carriers.flatMap((t) => Object.keys(t.keepsakes ?? {})))] };
-    // Helpers that are agents themselves ride as members of a party of their own, so only the rest are drawn here.
-    const helping = (party ? party.members : [agent]).flatMap((m) => this.kin?.(m.address) ?? []).filter((x) => !x.agent)
+    // Helpers that are agents themselves ride as members of a party of their own, and those on another machine are
+    // there, so only the rest are drawn here.
+    const helping = (party ? party.members : [agent]).flatMap((m) => (this.kin?.(m.address) ?? []).filter((x) => !x.agent && !this.abroad(x.k, m)))
       .map(({ k, status }) => ({ address: k.address, name: masked(k.name || k.title || k.address), status, since: k.created_ms ?? null,
-        doneAt: status === "done" ? k.status_ms ?? null : null, machine: k.address.includes("/") ? k.address.split("/")[0] : null }))
+        doneAt: status === "done" ? k.status_ms ?? null : null }))
       .sort((a, b) => STATE_ORDER[a.status] - STATE_ORDER[b.status] || (a.since ?? 0) - (b.since ?? 0));
     return rideAlong({ trip: this.trips[agent.address], agent, name: nameOf(agent), kind: typeOf(agent),
       season: name, sky, width, height, elapsed: this.rideElapsed, now, still: motion.still, company, said, talks,
       visits: this.visits ?? [], party, banner: this.bannerOf[agent.space] ?? null, goods, companion: party ? this.companionOf(agent.space, now) : null,
-      helpers: helping, leave: (_e, cx) => this.toggleRide(cx) });
+      helpers: helping, signals: this.signalsOf(agent, list, now), leave: (_e, cx) => this.toggleRide(cx) });
   }
 
   atlas({ mapW, mapH, base, now, band, chosen, list, helpers, visit, season, sk, dark, known, share }) {
