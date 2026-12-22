@@ -1,6 +1,6 @@
 # The Silk Roads
 
-Your coding agents travel the Silk Road as caravans on a pixel-art map of the real land, from the Aegean to Luoyang and the Ganges delta. Each space is an expedition that moves along real roads while its agents work, and your passport keeps every place it finds. On the way you meet travellers from history, such as Marco Polo, and see the seasons turn and towns celebrate their festivals. Camel bells and other sounds tell you what your agents are doing.
+Your coding agents travel the Silk Road as caravans on a pixel-art map of the real land, from the Aegean to Luoyang and the Ganges delta. Each space is an expedition that moves along real roads while its agents work, and your passport keeps every place it finds. On the way you meet travellers from history, such as Marco Polo, and see the seasons turn and towns celebrate their festivals. Other machines in Herdr stand on the map as beacon towers, their fires lit while they are connected. Camel bells and other sounds tell you what your agents are doing.
 
 ![The Silk Roads](herdr/preview.png)
 

@@ -18,6 +18,8 @@ import { rideAlong, landscape, FRAME, CAMP_FRAME } from "./ride.js";
 import { partyOf, WORD as ROLE_WORD } from "./party.js";
 import { haltOf } from "./expedition.js";
 import { ask, machineOf, others, silence, stateOf, towersOf } from "./machines.js";
+import { relay, siteOf, snowyAt, thread } from "./towers.js";
+import { FLAME, TOWERS } from "./beacons.js";
 import { BENCH } from "./bench.js";
 import { seasonOn, today } from "./calendar.js";
 import { speech, hash, NPCS, HERDS, npcAt } from "./encounters.js";
@@ -304,7 +306,7 @@ const HAZE = {
 };
 
 // The modelled sprites are pictures; the rest are drawn as shapes.
-const MODELLED = /^(camel|horse|monk|packcamel|packhorse|hero-camel|hero-horse|wagon|folk-\d|sheep|yak|inn|tent|bales|wheel|skiff|raft|guffa|felucca|fisher|washer|heron|duck|buffalo|icefisher)\b/;
+const MODELLED = /^(camel|horse|monk|packcamel|packhorse|hero-camel|hero-horse|wagon|folk-\d|sheep|yak|inn|tent|bales|wheel|skiff|raft|guffa|felucca|fisher|washer|heron|duck|buffalo|icefisher|beacon)\b/;
 // The modelled sprites that have a night mask to darken them with.
 const MASKED = /^(camel|horse|monk|packcamel|packhorse|hero-camel|hero-horse|wagon|folk-\d|tent|bales)\b/;
 const art = (name) => `${ART}/${name}.${MODELLED.test(name) ? "png" : "svg"}`;
@@ -824,7 +826,8 @@ export default class SilkRoad extends View {
     cx.notify();
   }
 
-  // What a card shows for a landmark ("l:"), a waystation ("v:"), a land or water ("g:") or a famous traveller ("f:").
+  // What a card shows for a landmark ("l:"), a waystation ("v:"), a land or water ("g:"), a famous traveller ("f:")
+  // or another machine ("t:").
   describe(id, list) {
     const key = id.slice(2);
     const near = (x, y) => {
@@ -844,6 +847,7 @@ export default class SilkRoad extends View {
         beside: [sx - lm.ax, sy - lm.ay, sx - lm.ax + lm.w, sy - lm.ay + lm.h],
         rows: [["Traded", info.goods ?? "—"], height(p), ...roadsFrom(p), near(p.x, p.y)] };
     }
+    if (id[0] === "t") return this.machineCard(this.machines?.find((m) => m.name === key));
     if (id[0] === "v") {
       const m = VILLAGES.find((x) => x.name === key), info = WAYS[key] ?? {};
       if (m && !this.known(m.x, m.y) && !this.found(NETWORK.find((x) => x.name === m.name)?.id)) return rumour(m, "a waystation", m.x, m.y + 5, 0);
@@ -1659,6 +1663,107 @@ export default class SilkRoad extends View {
         .child(image(`${ART}/lm-${m.key}-lit.png`).w(w).h(h))));
   }
 
+  // Every other machine: its tower's place, how it is, its spaces, and the helpers it runs for agents elsewhere.
+  machinesOf(list) {
+    const names = others(), towns = towersOf(names), away = this.awayOf(list, this.kin);
+    return names.map((name) => ({ name, town: towns.get(name), ...siteOf(towns.get(name)), ...stateOf(name), helpers: away.get(name) ?? [],
+      spaces: spaces().filter((sp) => sp.machine === name) }));
+  }
+
+  // The helpers each machine runs for agents that are elsewhere.
+  awayOf(list, kin) {
+    const away = new Map(), seen = new Set();
+    for (const a of list) for (const x of kin(a.address)) {
+      const m = machineOf(x.k.address);
+      if (!m || m === machineOf(a.address) || seen.has(x.k.address)) continue;
+      seen.add(x.k.address);
+      if (!away.has(m)) away.set(m, []);
+      away.get(m).push({ ...x, a });
+    }
+    return away;
+  }
+
+  // What `lay` puts on the road between the selected traveller's party and each machine that has helpers of it.
+  onRoadTo(chosen, lay) {
+    const trip = chosen && this.trips[chosen.address];
+    return trip ? this.machines.filter((m) => m.helpers.some((x) => x.a.space === chosen.space))
+      .flatMap((m) => lay(m.town, routeFor(trip), trip.d).map((p) => ({ ...p, name: m.name, state: m.state }))) : [];
+  }
+
+  relaysOf(chosen) {
+    return this.onRoadTo(chosen, relay);
+  }
+
+  // The line from the party to those machines: orange like their fires, grey while one is out of reach.
+  threads(chosen, s) {
+    const dot = Math.max(5, 2.6 * s);
+    return this.onRoadTo(chosen, thread).filter((p) => this.vis(p.x, p.y, 8)).map((p) => div().id(`thread-${p.name}-${p.k}`)
+      .absolute().left(p.x * s - dot / 2).top((p.y + 2) * s - dot / 2).w(dot).h(dot).rounded(99)
+      .bg(p.state === "lit" ? "#ff7a2a" : "#8b90a5").border(1).border_color("#3a1206"));
+  }
+
+  // A tower at its foot (x, y). A machine's own has a fire while it is connected and a small yellow one while it wants a
+  // login; lamps burn in its windows unless it is silent.
+  tower(kind, { x, y, state }, s, icy, sk) {
+    const m = TOWERS[kind], name = kind === "station" ? "beacon" : "beacon-relay", w = m.w * s, h = m.h * s;
+    const dark = sk.night * (0.8 - 0.1 * sk.moonlight), lamps = Math.min(1, sk.night * 1.8), fire = kind === "station" && { lit: "fire", login: "ember" }[state];
+    const picture = (file, alpha) => image(art(`${name}${file}`)).absolute().left(0).top(0).w(w).h(h).when(alpha != null, (el) => el.opacity(alpha));
+    const k = state === "login" ? 0.7 : 1, fw = FLAME.w * k * s, fh = FLAME.h * k * s, free = !MOVING || MOVING.has("bodies"), halo = (state === "login" ? 40 : 74) * s;
+    return div().absolute().left((x - m.ax) * s).top((y - m.ay) * s).w(w).h(h)
+      .child(picture(icy && snowyAt(x, y) ? "-snow" : ""))
+      .when(dark > 0.02, (el) => el.child(picture("-dark", dark)))
+      .when(dark > 0.02 && fire === "fire", (el) => el.child(picture("-glow", sk.night)))
+      .when(lamps > 0.02 && state !== "cold", (el) => el.child(picture("-lit", lamps)))
+      .when(!!fire, (el) => el
+        .when(sk.night > 0.05, (x) => x.child(image(`${ART}/glow.svg`).absolute().left(m.fx * s - halo / 2).top(m.fy * s - halo * 0.6).w(halo).h(halo).opacity(sk.night * 0.8)))
+        .child(div().absolute().left((m.fx - FLAME.ax * k) * s).top(m.fy * s - fh * 0.94)
+          .child(hush(!free, () => twoFrames(`beacon-${fire}-a`, `beacon-${fire}-b`, 620, fw, fh), !free))));
+  }
+
+  station(m, s, icy, sk) {
+    return this.tower("station", m, s, icy, sk).id(`tower-${m.name}`).cursor_pointer()
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => this.togglePin(`t:${m.name}`, cx));
+  }
+
+  // A tower's plate: the machine's name, and its helpers or what is wrong with it.
+  towerPlate(m, [x0, y0, x1, y1]) {
+    const id = `t:${m.name}`, on = this.pin === id, well = m.state === "lit";
+    return div().id(`plate-${m.name}`).absolute().left(x0).top(y0).w(x1 - x0).h(y1 - y0).flex().items_center().justify_center().whitespace_nowrap().cursor_pointer()
+      .rounded(3).border(1).border_color(on ? GOLD : m.state === "login" ? YELLOW : well ? "#c8682a" : "#6f6a78").bg(on ? PARCH : "#2a1a16ee").shadow_md()
+      .font_family(SERIF).font_weight(700).text_size(11.5).text_color(on ? INK : m.state === "login" ? YELLOW : well ? "#ffd9b0" : DIM)
+      .hover((h) => h.bg(on ? PARCH : "#4a2c22")).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => this.togglePin(id, cx)).child(this.towerWords(m));
+  }
+
+  towerWords(m) {
+    const n = m.helpers.length, word = m.state === "lit" ? n && `${n} helper${n > 1 ? "s" : ""}` : this.trouble(m);
+    return [masked(m.name), word].filter(Boolean).join(" · ");
+  }
+
+  // What keeps a machine from answering, null when nothing does.
+  trouble({ state, since }, now = Date.now()) {
+    return { login: "needs a login", calling: "calling…", cold: silence(since, now) }[state] ?? null;
+  }
+
+  machineCard(m) {
+    if (!m) return null;
+    const box = TOWERS.station, go = (command, args) => () => { this.dismiss(); run(command, args); };
+    const crew = (sp) => { const n = this.listed.filter((a) => a.space === sp.id).length; return `${n || "no"} agent${n === 1 ? "" : "s"}`; };
+    const helpers = [...m.helpers].sort((a, b) => STATE_ORDER[a.status] - STATE_ORDER[b.status]);
+    return { title: masked(m.name), badge: "", sub: `Another machine · ${this.trouble(m) ?? "connected"}`, x: m.x, y: m.y, lift: 0,
+      beside: [m.x - box.ax, m.y - box.ay, m.x - box.ax + box.w, m.y - box.ay + box.h], pad: 44,
+      text: { lit: "Its fire burns while Herdr is connected to it.", calling: "Herdr is reaching it.",
+        login: "It wants a password or a code before it answers. What follows is as last seen.",
+        cold: "Herdr cannot reach it. What follows is as last seen." }[m.state],
+      rows: [["Stands by", PLACE[m.town].name],
+        ...m.spaces.map((sp, i) => [i ? "" : "Spaces", `${masked(sp.name)} · ${crew(sp)}`, go("space.select", { id: sp.id }), `card-space-${sp.id}`]),
+        ...helpers.map(({ k, status, agent, a }, i) => [i ? "" : "Helpers", `${masked(k.name || k.template || k.program?.name || k.address)} · ${HELPER_WORD[status]} · for ${nameOf(a)}`,
+          go(agent ? "pane.focus" : "terminal.peek", { terminal: k.address }), `card-helper-${k.address}`])],
+      actions: m.state === "lit" ? [["tower-space", "New space there", go("space.new", { machine: m.name })]]
+        : m.state === "login" ? [["tower-login", "Log in", () => this.logIn(m.name)]] : [] };
+  }
+
   // The great peaks: a small mountain at the summit and its name and height, the highest first as the map zooms in.
   // A name that would cover another tries the other side, and gives way if both are taken.
   peaks(s, dark) {
@@ -1878,6 +1983,14 @@ export default class SilkRoad extends View {
     const taken = shown.map((p) => [p.x * s - 6, p.y * s - 6, p.x * s + 6, p.y * s + 6]);
     const free = ([x0, y0, x1, y1]) => taken.every(([a0, b0, a1, b1]) => x1 < a0 || x0 > a1 || y1 < b0 || y0 > b1);
     const marks = [], names = [];
+    // A machine's plate goes under its tower, else over or beside it, and the towns' names keep off both.
+    for (const m of this.machines.filter((x) => this.vis(x.x, x.y, 80))) {
+      const t = TOWERS.station, X = m.x * s, top = (m.y - t.ay) * s, foot = (m.y - t.ay + t.h) * s, w = this.towerWords(m).length * 6.3 + 16, h = 18;
+      const box = [[X - w / 2, foot + 1], [X - w / 2, top - h - 2], [X + t.w * s / 2, m.y * s - h], [X - t.w * s / 2 - w, m.y * s - h]].map(([x, y]) => [x, y, x + w, y + h]);
+      const spot = box.find(free) ?? box[0];
+      taken.push(spot, [X - t.w * s * 0.42, top + t.h * s * 0.2, X + t.w * s * 0.42, foot]);
+      names.push(this.towerPlate(m, spot));
+    }
     for (const p of shown) {
       const X = p.x * s, Y = p.y * s, seen = known(p.x, p.y) || !!this.book?.ledger?.discoveries[p.id];
       marks.push(this.mark(p, X, Y, seen));
@@ -1952,6 +2065,8 @@ export default class SilkRoad extends View {
         return q ? div().absolute().left(q.x * k - 2.5).top(q.y * k - 2.5).w(5).h(5).rounded(99).bg(STATE[a.status].color)
           .border(1).border_color("#000000aa") : null;
       }).filter(Boolean))
+      .children(this.machines.map((m) => div().absolute().left(m.x * k - 2).top(m.y * k - 3).w(4).h(6).rounded(1)
+        .bg({ lit: "#f98a24", login: YELLOW }[m.state] ?? "#6f6a78").border(1).border_color("#000000aa")))
       .child(div().absolute().left((ox / s) * k).top((oy / s) * k).w((mapW / s) * k).h((mapH / s) * k).border(1).border_color("#ffffffd0"));
   }
 
@@ -1984,7 +2099,8 @@ export default class SilkRoad extends View {
     const below = c.famous || c.beside || roomBelow >= 260 || roomBelow >= roomAbove;
     const top = c.famous ? clear + 6 : below ? under : clear;
     const room = c.famous ? v.mapH - clear - 16 : below ? roomBelow : roomAbove;
-    const row = ([label, value]) => h_flex().gap(8).items_start()
+    const row = ([label, value, go, id]) => h_flex().gap(8).items_start()
+      .when(!!go, (el) => el.id(id).rounded(3).cursor_pointer().hover((h) => h.bg("#323a56")).on_click(go))
       .child(div().w(70).flex_none().font_family(SERIF).italic().text_size(11.5).text_color(DIM).child(label))
       .child(div().flex_1().min_w(0).font_family(SERIF).text_size(12.5).text_color(TEXT).child(value));
     const card = v_flex().id("info-card").w(w).max_h(room).gap(6).p(12).rounded(4).border(2).border_color(c.famous ? GOLD : BRONZE).bg("#1c2132f2").shadow_lg()
@@ -2000,6 +2116,7 @@ export default class SilkRoad extends View {
         .child(v_flex().gap(6)
           .child(div().font_family(SERIF).text_size(13).line_height(1.4).text_color(TEXT).child(c.text))
           .children(c.rows.map(row))))
+      .when(!!c.actions?.length, (el) => el.child(h_flex().flex_none().gap(8).mt(2).children(c.actions.map(([id, label, go]) => button(id, label, go)))))
       .when(!!c.famous, (el) => el.child(h_flex().flex_none().items_center().gap(8).mt(2)
         .child(button("tale-next", "Next tale  ›", (_e, cx) => { this.taleOf(c.famous, 1); this.pinnedAt = Date.now(); cx.notify(); }))
         .child(button("tale-ride", this.follow === `famous:${c.famous.who.key}` ? "Riding along" : "Ride along", (_e, cx) => this.rideFamous(cx, c.famous.who.key),
@@ -2171,25 +2288,18 @@ export default class SilkRoad extends View {
   byMachine(blocks, family, now, draw) {
     const names = others();
     if (!names.length) return blocks.map(draw);
-    const towers = towersOf(names), away = new Map();
     // A heading counts the helpers at work there for agents elsewhere. They are listed under those agents.
-    for (const { members } of blocks) {
-      for (const a of members) for (const { k } of family.get(a.address) ?? []) {
-        const m = machineOf(k.address);
-        if (m && m !== machineOf(a.address)) away.set(m, (away.get(m) ?? 0) + 1);
-      }
-    }
+    const towers = towersOf(names), away = this.awayOf(blocks.flatMap((b) => b.members), (address) => family.get(address) ?? []);
     return [null, ...names].flatMap((m) => {
       const mine = blocks.filter((b) => b.machine === m);
       if (!m && !mine.length) return [];
-      return [this.machineHeading(m, towers.get(m), away.get(m) ?? 0, now), ...mine.map(draw)];
+      return [this.machineHeading(m, towers.get(m), away.get(m)?.length ?? 0, now), ...mine.map(draw)];
     });
   }
 
   machineHeading(name, town, helpers, now) {
-    const { state, since } = name ? stateOf(name) : { state: "here" };
-    const word = state === "login" ? "needs a login" : state === "calling" ? "calling…" : state === "cold" ? silence(since, now)
-      : [town && `at ${PLACE[town].name}`, helpers && `${helpers} helper${helpers > 1 ? "s" : ""}`].filter(Boolean).join(" · ");
+    const how = name ? stateOf(name) : { state: "here" }, { state } = how;
+    const word = this.trouble(how, now) ?? [town && `at ${PLACE[town].name}`, helpers && `${helpers} helper${helpers > 1 ? "s" : ""}`].filter(Boolean).join(" · ");
     const tip = { here: "The spaces on this computer", lit: `${name} is connected`, calling: `Reaching ${name}`,
       login: `${name} wants a password or a code before it answers. Its agents are shown as last seen.`,
       cold: `${name} cannot be reached. Its agents are shown as last seen.` }[state];
@@ -2650,6 +2760,9 @@ export default class SilkRoad extends View {
     const z = this.zoom, s = base * z, wW = WORLD.w * s, wH = WORLD.h * s, zk = `${z}-${this.cut}-${this.measured ? 1 : 0}`;
     const roomy = wW > mapW + 1 || wH > mapH + 1;
     const at = this.at = this.places(list, helpers);
+    this.listed = list;
+    this.machines = this.machinesOf(list);
+    const relays = this.measured ? this.relaysOf(chosen) : [];
     const guest = this.measured ? (this.visits ?? []).map((v) => ({ who: v.who, ...this.famous(v, s, zk, this.besideOf(v, list, at)) })) : [];
     for (const g of guest) at.set(`famous:${g.who.key}`, g.pos);
     const riding = this.follow ? at.get(this.follow) : null;
@@ -2677,8 +2790,8 @@ export default class SilkRoad extends View {
     const party = once(() => (this.measured ? fete(now, s, zk, sk.night, (x, y, m) => this.vis(x, y, m)) : { ground: [], glow: [], sky: [] }));
     const held = once(() => {
       const cells = new Set();
-      const hold = (x, y, reach = 24) => {
-        for (let cy = Math.floor((y - 36) / FOG.cell); cy <= Math.floor((y + 6) / FOG.cell); cy++) {
+      const hold = (x, y, reach = 24, rise = 36) => {
+        for (let cy = Math.floor((y - rise) / FOG.cell); cy <= Math.floor((y + 6) / FOG.cell); cy++) {
           for (let cx = Math.floor((x - reach) / FOG.cell); cx <= Math.floor((x + reach) / FOG.cell); cx++) {
             if (cx >= 0 && cy >= 0 && cx < FOG.cols && cy < FOG.rows) cells.add(cy * FOG.cols + cx);
           }
@@ -2690,6 +2803,8 @@ export default class SilkRoad extends View {
         for (const q of [...pos.train, ...(pos.units ?? [])]) hold(q.x, q.y);
       }
       for (const spot of [...at.fires, ...at.inns, ...guest.map((g) => g.pos)]) hold(spot.x, spot.y);
+      for (const m of this.machines) hold(m.x, m.y, 30, 50);
+      for (const r of relays) hold(r.x, r.y, 14, 26);
       return cells;
     });
     const bodies = () => [...standing.flatMap((a) => {
@@ -2699,6 +2814,8 @@ export default class SilkRoad extends View {
       return this.animated(a, () => [...pos.train.filter((p) => near(p)).map((p) => [p.y, this.packAnimal(a, p, pos.train.indexOf(p), s, zk)]),
         ...(near(pos, 100) ? [[pos.y, this.body(a, pos, s, zk)]] : [])]);
     }), ...LANDMARKS.filter((m) => this.vis(...SITES[m.key], 80)).map((m) => [SITES[m.key][1], this.landmark(m, s, icy, sk)]),
+    ...this.machines.filter((m) => this.vis(m.x, m.y, 80)).map((m) => [m.y, this.station(m, s, icy, sk)]),
+    ...relays.filter((r) => near(r)).map((r) => [r.y, this.tower("relay", r, s, icy, sk).id(`relay-${r.id}`)]),
     ...fires.map((f) => [f.y, this.bonfire(f, s)]), ...inns.map((i) => [i.y - 1, this.inn(i, s)]),
     ...guest.filter((g) => near(g.pos, 100)).map((g) => [g.pos.y, g.body()]), ...party().ground]
       .sort((x, y) => x[0] - y[0]).map((x) => x[1]);
@@ -2753,7 +2870,7 @@ export default class SilkRoad extends View {
             .on_click((_e, cx) => this.togglePin(`g:${text}`, cx)).child(words));
         return [...copies, top];
       })))
-      .children(show("trail", () => (trip && this.measured && !fresh(trip) ? this.trail(trip, s) : [])))
+      .children(show("trail", () => (this.measured ? [...this.threads(chosen, s), ...(trip && !fresh(trip) ? this.trail(trip, s) : [])] : [])))
       .children(show("kingdoms", () => this.kingdoms(s, dark)))
       .children(show("rivers", () => (this.measured ? this.rivers(s, dark) : [])))
       .children(show("lakes", () => this.lakes(s, dark)))

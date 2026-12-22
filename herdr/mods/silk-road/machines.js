@@ -1,6 +1,7 @@
 // The other computers Herdr reaches, and where each stands on the map. Every copy of the mod shares what is known here.
 import { hc, machines, spaces, terminals, window } from "herdr";
 import { PLACES } from "./scene.js";
+import { TOWER_SITES } from "./beacons.js";
 import { hash } from "./routes.js";
 
 // Herdr's own sidebar asks as often.
@@ -62,15 +63,17 @@ export function silence(since, now) {
   return h < 24 ? `no word for ${h} h` : `no word for ${d} day${d > 1 ? "s" : ""}`;
 }
 
-// The town where each machine's tower stands, worked out from its name so that every copy agrees. When two want the
-// same town, the later name takes the next free one.
+// The town where each machine's tower stands, worked out from its name so that every copy agrees. When a tower stands
+// there already, or so near that the two would touch, the later name takes the next free town.
+const ROOM = 62;
 export function towersOf(names) {
   const taken = new Set(), at = new Map();
+  const near = (a, b) => Math.hypot(TOWER_SITES[a][0] - TOWER_SITES[b][0], TOWER_SITES[a][1] - TOWER_SITES[b][1]) < ROOM;
   for (const name of [...names].sort()) {
-    let i = hash(name) % TOWNS.length;
-    while (taken.has(i)) i = (i + 1) % TOWNS.length;
-    taken.add(i);
-    at.set(name, TOWNS[i]);
+    const from = hash(name) % TOWNS.length, free = [...TOWNS.slice(from), ...TOWNS.slice(0, from)].filter((t) => !taken.has(t));
+    const town = free.find((t) => ![...taken].some((o) => near(t, o))) ?? free[0];
+    taken.add(town);
+    at.set(name, town);
   }
   return at;
 }
