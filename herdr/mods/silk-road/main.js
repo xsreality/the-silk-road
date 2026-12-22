@@ -519,6 +519,11 @@ export default class SilkRoad extends View {
     try { this.folded = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]")); } catch { this.folded = new Set(); }
     tuneIn();
     this.said = new Map();
+    // The band opens on Ride Along unless it was last left on the map. The dialog always opens on the map.
+    this.cinema = false;
+    this.rideDue = this.role === "map" && (BENCH?.ride ?? localStorage.getItem("ride") !== "0");
+    this.rideElapsed = 0;
+    this.rideAt = null;
     // The map opens where it was last left: the same zoom, the same spot, the same traveller followed.
     try {
       const kept = JSON.parse(localStorage.getItem("view") ?? "null");
@@ -943,6 +948,7 @@ export default class SilkRoad extends View {
 
   toggleRide(cx) {
     this.cinema = !this.cinema;
+    if (this.role === "map") localStorage.setItem("ride", this.cinema ? "1" : "0");
     if (this.cinema) {
       this.search = null;
       if (pick.book || this.journal) {
@@ -2456,7 +2462,14 @@ export default class SilkRoad extends View {
       mapH = Math.max(160, total - 39 - 8 * ratio - mapW * ratio);
       base = Math.max(mapW / WORLD.w, mapH / WORLD.h);
     }
+    // With nobody to ride with, the ride waits for the next agent.
+    if (this.cinema && !chosen) this.rideDue = true;
     if (!chosen || pick.book || this.journal) this.cinema = false;
+    else if (this.rideDue) {
+      this.cinema = true;
+      this.rideDue = false;
+      this.drag = this.pin = null;
+    }
     const share = band && this.cinema ? 0 : chartedShare(this.fog, now);
     const map = this.cinema
       ? this.roadside(chosen, mapW, mapH, now, mode, season, sk, list, helpers)

@@ -44,6 +44,27 @@ test("every edge works in both directions, including sea lanes and the actual se
   for (const file of files) assert.ok(existsSync(new URL(file.replace("mods/silk-road/", ""), mod)), file);
 });
 
+test("the band opens on Ride Along once there is an agent, and stays on the map if left there", async () => {
+  const open = (scene, role) => stage(scene, role, { bench: { ride: undefined } });
+  const riding = (view) => !!find(view.render(), "ride-along"), cx = new Cx();
+  localStorage.removeItem("ride");
+  const { view } = await open("one", "band");
+  assert.ok(riding(view));
+  const agents = host.agents;
+  host.agents = [];
+  assert.ok(!riding(view), "nobody to ride with");
+  host.agents = agents;
+  assert.ok(riding(view), "the ride goes on when an agent is back");
+  const { view: dialog } = await open("one", "dialog");
+  assert.ok(!riding(dialog), "the dialog is the map");
+  await dialog.close();
+  view.key({ key: "r" }, cx, agents);
+  assert.ok(!riding((await open("one", "band")).view), "left on the map");
+  view.key({ key: "r" }, cx, agents);
+  assert.ok(riding((await open("one", "band")).view));
+  localStorage.removeItem("ride");
+});
+
 test("the correct landmark and river approach, then leave the scene", () => {
   const trip = {path:["changan","luoyang"], d:0};
   assert.equal(landscape(trip, "spring").site.mark.key, "changan");

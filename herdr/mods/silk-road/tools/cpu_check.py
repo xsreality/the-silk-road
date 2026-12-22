@@ -40,6 +40,7 @@ LAYERS = ["ground", "water", "haze", "life", "sky", "night", "bodies", "fog", "r
 # name: (opened as a dialog?, bench.js setting)
 VIEWS = {
     "band": (False, {}),
+    "ride": (False, {"ride": True}),
     "whole": (True, {"zoom": 1, "x": 1450, "y": 530}),
     "close": (True, {"zoom": 2.6, "x": 1980, "y": 800}),
     "west": (True, {"zoom": 1.6, "x": 700, "y": 560}),
@@ -79,7 +80,7 @@ class Bench:
 
     def reading(self, dialog, setting):
         """The median CPU, in % of one core, with the map set up so."""
-        self.file.write_text(f"export const BENCH = {json.dumps({'awake': True, **setting})};\n")
+        self.file.write_text(f"export const BENCH = {json.dumps({'awake': True, 'ride': False, **setting})};\n")
         herdr("do", "overlay.close")
         time.sleep(1.5)
         if dialog:

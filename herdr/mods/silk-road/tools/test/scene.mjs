@@ -172,7 +172,7 @@ export function visible(tree) {
 export async function stage(sceneName, roleName, { camera, bench = {} } = {}) {
   const scene = SCENES[sceneName], role = ROLES[roleName];
   const [zoom, x, y] = CAMERAS[camera ?? "whole"];
-  const settings = { awake: true, ...(roleName === "band" || roleName === "dialog" ? { zoom, x, y, band: roleName === "band" } : {}), ...bench };
+  const settings = { awake: true, ride: false, ...(roleName === "band" || roleName === "dialog" ? { zoom, x, y, band: roleName === "band" } : {}), ...bench };
   const BENCH = (globalThis.__BENCH ??= {});
   for (const k of Object.keys(BENCH)) delete BENCH[k];
   Object.assign(BENCH, settings);
