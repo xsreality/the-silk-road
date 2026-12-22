@@ -92,6 +92,7 @@ export class Cx {
   focus_handle() { return { focus() {} }; }
   notify() { this.notified++; }
   stop_propagation() {}
+  spawn(fn) { return this.spawned = fn(this); }
   get timer() {
     const add = (ms, fn, every) => {
       const task = { ms, fn, every, due: clock.t + ms, done: false, cancel() { this.done = true; }, is_done() { return this.done; } };

@@ -24,7 +24,7 @@ Copy `herdr/mods/silk-road/` to `~/.config/herdr-app/mods/`. Then merge `herdr/k
 
 ![The Silk Roads layout](herdr/layouts/silk-road.png)
 
-The layout puts the map in a band across the top of the window. Under it, a sidebar called the caravanserai lists your caravans, and your terminals sit beside it. To add it:
+The layout puts the map in a band across the top of the window. Under it, a sidebar called the caravanserai lists your caravans and their helpers, under the machine they run on, and your terminals sit beside it. To add it:
 
 1. Add the mod, as above.
 2. Copy `herdr/layouts/silk-road.json` and `herdr/layouts/silk-road.png` to `~/.config/herdr-app/layouts/`.

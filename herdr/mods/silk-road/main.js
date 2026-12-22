@@ -1,6 +1,6 @@
 import { View, div, image, svg, Background, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, spaces, run, props, closeOverlay, setAgentOrder, settings, window, checking, setShared } from "herdr";
+import { agents, terminals, spaces, focused, run, props, closeOverlay, setAgentOrder, settings, window, checking, setShared } from "herdr";
 import { WORLD, LANDMARKS, SPRITES, SPARKLES, SMOKE, SITES, WHEEL, FLAGS, VILLAGES, FIREFLIES, PROFILE, EDGES, ALT_TOP,
   FOG, RIVERLIFE, TILES, LMS, LM, PLACES as NETWORK, REGION_NAMES, GUSTS, SNOWFALL, CLOUDS, MINIMAP, PEAKS, RANGE_LINES, RIVER_LINES,
   LAKE_NAMES, KINGDOMS, RIVER_NOTES, RANGE_NOTES } from "./scene.js";
@@ -17,6 +17,7 @@ import { PLACE, CLASSIC_ROUTE, along as alongRoute, stopAt as stopOn, homeOf, ro
 import { rideAlong, landscape, FRAME, CAMP_FRAME } from "./ride.js";
 import { partyOf, WORD as ROLE_WORD } from "./party.js";
 import { haltOf } from "./expedition.js";
+import { ask, machineOf, others, silence, stateOf, towersOf } from "./machines.js";
 import { BENCH } from "./bench.js";
 import { seasonOn, today } from "./calendar.js";
 import { speech, hash, NPCS, HERDS, npcAt } from "./encounters.js";
@@ -29,7 +30,7 @@ const TICK = 4000;
 const LEFT_W = 300;
 const TYPES = ["camel", "horse", "monk"];
 const KIND = { camel: "Camel merchant", horse: "Horse rider", monk: "Pilgrim monk" };
-const PACK = { camel: ["packcamel", "pack camel"], horse: ["packhorse", "pack horse"], monk: ["monk", "fellow pilgrim"] };
+const PACK = { camel: "packcamel", horse: "packhorse", monk: "monk" };
 // A trade between two caravans in the chronicle and the journal.
 const TRADE = "#c8945a";
 const STATE = {
@@ -38,6 +39,7 @@ const STATE = {
   done: { label: "Made camp", color: "#86c35e" },
   idle: { label: "Resting", color: "#9aa3c0" },
 };
+const HELPER_WORD = { working: "working", blocked: "needs you", done: "done", idle: "resting" };
 const STATE_ORDER = { blocked: 0, working: 1, done: 2, idle: 3 };
 const WAIT = "#f08a70";
 const newsColor = (e) => e.status === "famous" ? GOLD : e.status === "feast" ? FEAST : e.status === "trade" ? TRADE : STATE[e.status]?.color ?? DIM;
@@ -194,7 +196,7 @@ const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frida
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 // Who is selected, followed and read about is one choice for every copy, so the sidebar and the map agree.
-const pick = { selected: null, follow: null, journal: null, book: false, trace: null };
+const pick = { selected: null, follow: null, journal: null, book: false, trace: null, focus: null };
 
 let pokes = 0;
 const poke = () => setShared("silk-road.pick", ++pokes);
@@ -312,6 +314,11 @@ const art = (name) => `${ART}/${name}.${MODELLED.test(name) ? "png" : "svg"}`;
 const NIGHT = "#090f2c";
 let shadeNow = 0;
 const shadow = (name, w, h) => svg(`${ART}/mask-${name}.svg`).absolute().top(0).left(0).w(w).h(h).text_color(NIGHT);
+
+// The beacon of another machine: lit while it is connected, yellow when it wants a login, cold while it is silent.
+const YELLOW = "#f0cf5a", FAINT = 0.55;
+const flame = (state, size) => state === "lit" ? image(`${ART}/fire.svg`).w(size).h(size).flex_none()
+  : svg(`${ART}/fire.svg`).w(size).h(size).flex_none().text_color(state === "login" ? YELLOW : "#6f6a78");
 
 // Two poses swapped by native loops. With animation off, one pose: two left standing would show through each other.
 function twoFrames(a, b, period, w, h, dim = false) {
@@ -591,6 +598,7 @@ export default class SilkRoad extends View {
       const changed = away !== motion.paused || covered !== COVERED;
       motion.paused = away;
       COVERED = covered;
+      ask(now, cx, poke);
       const job = RELIEF.job;
       if (job) {
         RELIEF.job = null;
@@ -607,7 +615,7 @@ export default class SilkRoad extends View {
       // An input redraw can land just before this beat. Wait out the balance
       // instead of dropping a whole frame. Never queue catch-up renders.
       const delay = due ? pace : remaining;
-      beatTask = cx.timer.after(this.role === "caravanserai" ? delay : Math.min(1000, delay), beat);
+      beatTask = cx.timer.after(Math.min(this.role === "caravanserai" ? PACE.panel : 1000, delay), beat);
     };
     // When the user wakes a calm band there can be nearly a second left
     // on its heartbeat. Replace the pending task so the first frame is on time.
@@ -914,6 +922,31 @@ export default class SilkRoad extends View {
     cx.notify();
   }
 
+  // Going to another terminal, by a click, a tab or a key, brings its caravan to the front as a click in the sidebar
+  // does. A terminal with no agent brings its space's. Until the focus moves again, the map can pick another. A peek
+  // has no pane, and leaves the map where it is.
+  followFocus(list, parentOf) {
+    const f = focused(), key = f?.pane && `${f.space}|${f.terminal}`;
+    if (!key || key === pick.focus) return;
+    const first = pick.focus == null;
+    pick.focus = key;
+    // A helper rides under the agent that started it.
+    let lead = null;
+    const seen = new Set();
+    for (let at = f.terminal; at && !seen.has(at); at = parentOf.get(at)) {
+      seen.add(at);
+      if (list.some((a) => a.address === at)) lead = at;
+    }
+    if (!lead && !list.some((a) => a.address === this.selected && a.space === f.space)) {
+      const p = this.parties?.get(f.space), mine = p ? [...p.attention, ...p.scouts, ...p.resting] : list.filter((a) => a.space === f.space);
+      lead = mine[0]?.address;
+    }
+    if (!lead) return;
+    this.selected = lead;
+    // At the start the map stays where it was left, unless it was riding along with someone.
+    if (!first || (this.follow && !this.follow.startsWith("famous:"))) this.follow = lead;
+  }
+
   // The camera rides with one traveller until the map is dragged or zoomed by hand.
   ride(address, cx) {
     this.selected = address;
@@ -1119,7 +1152,7 @@ export default class SilkRoad extends View {
           return q;
         };
         for (const a of p.scouts.slice(0, p.tier)) follow(typeOf(a), 0.9, 20);
-        for (let k = 0; k < p.tier - 2; k++) follow(PACK[typeOf(rep)][0], 0.74, 18);
+        for (let k = 0; k < p.tier - 2; k++) follow(PACK[typeOf(rep)], 0.74, 18);
         if (p.resting.length || p.attention.length) {
           back += 4;
           follow("wagon", 0.9, 0);
@@ -1127,7 +1160,7 @@ export default class SilkRoad extends View {
         // The pennant goes on the wagon, or on the lead where the road has no room behind for one yet.
         if (flag) (units.filter((u) => u.sprite === "wagon").at(-1) ?? units[0]).flag = flag;
       } else {
-        const people = Math.min(4, p.members.length), animal = PACK[typeOf(rep)][0] === "monk" ? "packcamel" : PACK[typeOf(rep)][0];
+        const people = Math.min(4, p.members.length), animal = PACK[typeOf(rep)] === "monk" ? "packcamel" : PACK[typeOf(rep)];
         const town = innAt(t);
         if (town) {
           const stop = r.stops.find((x) => x.id === town.id), q = alongRoute(r, stop.d), side = q.ny < 0 ? -1 : 1;
@@ -1197,7 +1230,7 @@ export default class SilkRoad extends View {
     const within = pos.lodged && kind === "monk";
     const sprite = a.status === "working"
       ? twoFrames(`${kind}-a${face}`, `${kind}-b${face}`, 520, w, h, true).loop("top", { from: 0, to: -0.8 * s, period: 260 })
-      : still(`${pos.lodged ? PACK[kind][0] : kind}-still${face}`, w, h);
+      : still(`${pos.lodged ? PACK[kind] : kind}-still${face}`, w, h);
     const tall = (name) => SPRITES[name].h * s * 0.9;
     const extra = (name, left, top, el = (x) => x) => {
       const ew = SPRITES[name].w * s * 0.9, eh = SPRITES[name].h * s * 0.9;
@@ -1247,7 +1280,7 @@ export default class SilkRoad extends View {
 
   // A helper agent, walking behind its leader as a laden animal.
   packAnimal(a, pos, j, s, zk) {
-    const kind = PACK[typeOf(a)][0], spr = SPRITES[kind];
+    const kind = PACK[typeOf(a)], spr = SPRITES[kind];
     const w = spr.w * s * 0.74, h = spr.h * s * 0.74, face = pos.east ? "-r" : "";
     return glide(div().id(`pack-${a.address}-${j}-${zk}`).absolute().left(pos.x * s - w / 2).top(pos.y * s - h).w(w).h(h))
       .child(div().absolute().left(w * 0.12).top(h - 2 * s).w(w * 0.76).h(2.6 * s).rounded(99).bg("#1a0d0548"))
@@ -2046,7 +2079,7 @@ export default class SilkRoad extends View {
       const active = party ? listed([...party.attention, ...party.scouts]) : members.filter((a) => !camped(a)).sort(order);
       const camp = party ? listed(party.resting) : members.filter(camped).sort(order);
       const expedition = this.book?.ledger?.settings.style === "expedition" ? expeditionOf(this.book, sp?.id ?? members[0]?.space) : null;
-      return { sp, space, members, id, here: !!sp?.active, n: sp?.index ?? gi + 1, party, active, camp, expedition,
+      return { sp, space, members, id, machine: sp ? sp.machine ?? null : machineOf(members[0]?.address), here: !!sp?.active, n: sp?.index ?? gi + 1, party, active, camp, expedition,
         campKey: `camp:${sp?.id ?? space}`, home: PLACE[expedition?.home ?? homeOf(sp?.id ?? members[0]?.space)]?.name ?? "" };
     });
     return { family, blocks };
@@ -2072,12 +2105,15 @@ export default class SilkRoad extends View {
         ...(open ? read.map((x) => letterRow(this, x)) : [])];
     };
     const rowsOf = (a) => this.travellerRow(a, now, family);
-    const spaceBlock = ({ sp, space, members, id, here, n, party, active, camp, campKey, expedition, home }) => {
+    const needy = (a) => family.get(a.address)?.some((x) => x.status === "blocked");
+    const spaceBlock = ({ sp, space, members, id, machine, here, n, party, active, camp, campKey, expedition, home }) => {
+      const lost = machine && stateOf(machine).state !== "lit";
       const where = expedition ? `${whereabouts(this.book, expedition)}${party && departed(expedition) ? ` · ${party.sea ? (party.working ? "under sail" : "at anchor")
         : party.working ? "on the move" : CAMP_WORD[party.stage]}` : ""}` : null;
       const folded = this.folded.has(campKey), ready = !!expedition && !departed(expedition);
       const departing = ready && this.departing.has(expedition.id);
-      return v_flex().gap(1).px(4).py(5).rounded(3).border(1).border_color(here ? "#e2bf6a55" : "#00000000").when(here, (el) => el.bg("#232941"))
+      return v_flex().id(`block-${id}`).gap(1).px(4).py(5).rounded(3).border(1).border_color(here ? "#e2bf6a55" : "#00000000").when(here, (el) => el.bg("#232941"))
+        .when(!!lost, (el) => el.opacity(FAINT))
         .child(h_flex().id(`space-${id}`).items_center().gap(7).px(4).py(2).rounded(3)
           .when(!!sp && !here, (el) => el.cursor_pointer().hover((h) => h.bg("#2a3048"))
             .tooltip(n <= 9 ? `Go to this space · ctrl-${n}` : "Go to this space")
@@ -2104,11 +2140,11 @@ export default class SilkRoad extends View {
           .child(div().w(8).text_size(10).text_color(BRONZE).child(folded ? "▸" : "▾"))
           .child(div().font_family(SERIF).italic().text_size(11).text_color(DIM)
             .child(party ? `${camp.length} resting ${party.sea ? "aboard" : "in the wagon"}` : `${camp.length} at camp${active.length ? "" : ", none on the road"}`))))
-        // A folded camp still shows the agent that is selected.
-        .children(camp.filter((a) => !folded || a.address === this.selected).map(rowsOf))
+        // A folded camp still shows the agent that is selected, and any whose helper needs you.
+        .children(camp.filter((a) => !folded || a.address === this.selected || needy(a)).map(rowsOf))
         .children(lettersOf(id, mail.filter((x) => x.space === id && posted.add(x.id))));
     };
-    const list = blocks.map(spaceBlock), strays = lettersOf("strays", mail.filter((x) => !posted.has(x.id)));
+    const list = this.byMachine(blocks, family, now, spaceBlock), strays = lettersOf("strays", mail.filter((x) => !posted.has(x.id)));
     const head = h_flex().flex_none().items_center().gap(8).px(12).py(8).border_b(1).border_color("#8a6a3270")
       .child(div().font_family(SERIF).font_weight(700).text_size(14).text_color(GOLD).child("CARAVANSERAI"))
       .child(div().flex_1())
@@ -2128,6 +2164,53 @@ export default class SilkRoad extends View {
           .children(list)
           .when(strays.length > 0, (el) => el.child(v_flex().gap(4).px(4).children(strays)))))
       .child(this.news(sorted, now));
+  }
+
+  // The spaces under a heading for each machine: this computer first, then the others by name. With no other machine
+  // there is nothing to tell apart, so there are no headings.
+  byMachine(blocks, family, now, draw) {
+    const names = others();
+    if (!names.length) return blocks.map(draw);
+    const towers = towersOf(names), away = new Map();
+    // A heading counts the helpers at work there for agents elsewhere. They are listed under those agents.
+    for (const { members } of blocks) {
+      for (const a of members) for (const { k } of family.get(a.address) ?? []) {
+        const m = machineOf(k.address);
+        if (m && m !== machineOf(a.address)) away.set(m, (away.get(m) ?? 0) + 1);
+      }
+    }
+    return [null, ...names].flatMap((m) => {
+      const mine = blocks.filter((b) => b.machine === m);
+      if (!m && !mine.length) return [];
+      return [this.machineHeading(m, towers.get(m), away.get(m) ?? 0, now), ...mine.map(draw)];
+    });
+  }
+
+  machineHeading(name, town, helpers, now) {
+    const { state, since } = name ? stateOf(name) : { state: "here" };
+    const word = state === "login" ? "needs a login" : state === "calling" ? "calling…" : state === "cold" ? silence(since, now)
+      : [town && `at ${PLACE[town].name}`, helpers && `${helpers} helper${helpers > 1 ? "s" : ""}`].filter(Boolean).join(" · ");
+    const tip = { here: "The spaces on this computer", lit: `${name} is connected`, calling: `Reaching ${name}`,
+      login: `${name} wants a password or a code before it answers. Its agents are shown as last seen.`,
+      cold: `${name} cannot be reached. Its agents are shown as last seen.` }[state];
+    return h_flex().id(`machine-${name ?? "here"}`).items_center().gap(6).pl(6).pr(6).pt(6).pb(3).border_b(1).border_color("#8a6a3255").tooltip(tip)
+      .when(!!name, (el) => el.child(flame(state, 13)))
+      .child(div().min_w(0).truncate().font_family(SERIF).font_weight(700).text_size(12.5).text_color(state === "cold" ? DIM : PARCH)
+        .child(name ? masked(name) : "This computer"))
+      .child(div().flex_1())
+      .when(!!word, (el) => el.child(div().flex_none().font_family(SERIF).italic().text_size(11).text_color(state === "login" ? YELLOW : DIM).child(word)))
+      .when(state === "login", (el) => el.child(button(`login-${name}`, "Log in", (_e, cx) => {
+        cx.stop_propagation();
+        this.logIn(name);
+      })));
+  }
+
+  // Only a person can type the password or code, so the login opens in a terminal on this computer.
+  logIn(name) {
+    const at = spaces().find((s) => !s.machine), what = { name: `Log in to ${name}`, argv: ["hc", "machine", "login", name] };
+    this.dismiss();
+    if (at) run("tab.new", { ...what, space: at.id });
+    else run("space.new", { ...what, machine: "" });
   }
 
   // The latest news of the road in one line; a click shows a few more.
@@ -2156,6 +2239,8 @@ export default class SilkRoad extends View {
       : [a.status === "done" ? "done" : "resting", quiet];
     // The sidebar sits beside the terminals, so one click goes there; the dialog would close, so it asks for two.
     const direct = this.role === "caravanserai";
+    // The helpers can be folded away, but not while one of them needs you.
+    const held = kin.some((x) => x.status === "blocked"), fold = this.fold(`kin:${a.address}`), open = held || fold.open;
     const row = h_flex().id(`row-${a.address}`).items_center().gap(8).pl(on ? 11 : 12).pr(8).py(4).rounded(3).cursor_pointer()
       .when(!on, (el) => el.bg(lit ? "#2a3048" : "#00000000"))
       .on_hover((v, cx) => this.setHover(a.address, v, cx))
@@ -2169,13 +2254,18 @@ export default class SilkRoad extends View {
         : "Click: light it up on the map · Double-click: follow it and open its terminal"}${kin.length ? ` · ${kin.length} helper${kin.length > 1 ? "s" : ""} travelling with it` : ""}`)
       .child(dot(STATE[a.status].color, 8))
       .child(div().min_w(0).truncate().font_family(SERIF).font_weight(700).text_size(13).text_color(on ? INK : TEXT).child(nameOf(a)))
-      .when(kin.length > 0, (el) => el.child(div().flex_none().font_family(SERIF).text_size(11).text_color(quiet).child(`+${kin.length}`)))
       .child(div().flex_1())
       .child(div().flex_none().font_family(SERIF).text_size(11).text_color(color)
-        .when(!!bold, (el) => el.font_weight(700)).when(!bold, (el) => el.italic()).child(word));
-    if (!on) return row;
+        .when(!!bold, (el) => el.font_weight(700)).when(!bold, (el) => el.italic()).child(word))
+      .when(kin.length > 0, (el) => el.child(h_flex().id(`kin-fold-${a.address}`).flex_none().items_center().gap(3).px(3).rounded(3)
+        .font_family(SERIF).text_size(11).text_color(quiet)
+        .when(!held, (x) => x.hover((h) => h.bg(on ? "#d9c38e" : "#3a4260")).tooltip(open ? "Hide its helpers" : "Show its helpers")
+          .on_click((_e, cx) => { cx.stop_propagation(); fold.toggle(cx); }))
+        .child(String(kin.length)).child(div().text_size(10).child(open ? "▾" : "▸"))));
+    const rows = open ? kin.map((x) => this.helperRow(a, x)) : [];
+    if (!on) return rows.length ? v_flex().child(row).children(rows) : row;
     const kind = typeOf(a), spr = SPRITES[kind], tale = story(a, this.trips[a.address], now, party);
-    return v_flex().my(2).rounded(3).border(1).border_color(GOLD).bg(PARCH)
+    const card = v_flex().my(2).rounded(3).border(1).border_color(GOLD).bg(PARCH)
       .child(row)
       .child(h_flex().gap(10).items_start().pl(12).pr(10).pb(8)
         .child(div().w(44).h(46).flex_none().rounded(3).border(1).border_color(BRONZE).bg("#2a2015").flex().items_center().justify_center()
@@ -2183,17 +2273,33 @@ export default class SilkRoad extends View {
         .child(v_flex().flex_1().min_w(0).gap(2)
           .child(div().font_family(SERIF).text_size(12.5).line_height(1.35).text_color(tale.alarm ? "#8a2318" : INK).child(tale.line))
           .child(div().font_family(SERIF).italic().text_size(11.5).text_color(QUILL).child(tale.sub))))
-      .when(kin.length > 0, (el) => el.child(h_flex().flex_wrap().gap(8).pl(10).pr(10).pb(8)
-        .children(kin.map(({ k, status, agent }) => h_flex().id(`kin-${k.address}`).items_center().gap(5).px(2).rounded(3).cursor_pointer()
-          .hover((h) => h.bg("#d9c38e"))
-          .tooltip(`${PACK[kind][1]} · ${STATE[status].label.toLowerCase()} · click to ${agent ? "go to it" : "peek"}`)
-          .on_click(() => run(agent ? "pane.focus" : "terminal.peek", { terminal: k.address }))
-          .child(dot(STATE[status].color, 6))
-          .child(div().font_family(SERIF).text_size(11.5).text_color(QUILL).child(masked(k.name || k.template || k.program?.name || k.address)))))))
       .child(h_flex().gap(6).pl(12).pr(10).pt(7).pb(9).border_t(1).border_color("#8a6a3255")
         .when(!direct, (el) => el.child(inkButton("silk-go", "Go", () => this.open(a), true)))
         .child(inkButton("silk-ride", this.follow === a.address ? "Following" : "Follow", (_e, cx) => this.ride(a.address, cx), this.follow === a.address))
         .child(inkButton("silk-journal", "Journal", (_e, cx) => this.setJournal(a.address, cx), this.journal === a.address)));
+    return rows.length ? v_flex().child(card).children(rows) : card;
+  }
+
+  // A helper under the agent that started it, on the lines of its branch. A flame names its machine when that is not
+  // its agent's own.
+  helperRow(a, { k, status, agent, lines }) {
+    const machine = machineOf(k.address), abroad = machine && machine !== machineOf(a.address);
+    const state = machine ? stateOf(machine).state : null, lost = !!abroad && state !== "lit", here = focused()?.terminal === k.address;
+    return h_flex().id(`kin-${k.address}`).h(22).items_center().pl(15).pr(8).rounded(3).cursor_pointer()
+      .when(here, (el) => el.bg("#3a4260")).hover((h) => h.bg("#2a3048")).when(lost, (el) => el.opacity(FAINT))
+      .tooltip(`${STATE[status].label}${lost ? " when last seen" : ""} · click to ${agent ? "go to it" : "peek"}`)
+      .on_click(() => run(agent ? "pane.focus" : "terminal.peek", { terminal: k.address }))
+      .children(lines.map((line) => div().relative().w(12).h(22).flex_none()
+        .when(line !== "", (el) => el.child(div().absolute().left(0).top(0).w(1).h(line === "└" ? 11 : 22).bg(BRONZE)))
+        .when(line === "└" || line === "├", (el) => el.child(div().absolute().left(0).top(11).w(8).h(1).bg(BRONZE)))))
+      .child(dot(STATE[status].color, 6))
+      .child(div().ml(6).min_w(0).truncate().font_family(SERIF).text_size(12).text_color(here ? TEXT : "#c9bfae")
+        .child(masked(k.name || k.template || k.program?.name || k.address)))
+      .when(!!abroad, (el) => el.child(h_flex().flex_none().items_center().gap(3).ml(8)
+        .child(flame(state, 11)).child(div().font_family(SERIF).italic().text_size(11).text_color(DIM).child(masked(machine)))))
+      .child(div().flex_1())
+      .child(div().flex_none().ml(8).font_family(SERIF).text_size(11).text_color(status === "blocked" ? WAIT : status === "working" ? GOLD : DIM)
+        .when(status === "blocked", (el) => el.font_weight(700)).when(status !== "blocked", (el) => el.italic()).child(HELPER_WORD[status]));
   }
 
   fold(title) {
@@ -2392,28 +2498,33 @@ export default class SilkRoad extends View {
     // Whether the land at a point of the map has been charted. Until it has, a town there is only a name.
     const known = this.known = (x, y) => this.whole || charted(this.fog, Math.max(0, Math.min(FOG.rows - 1, Math.floor(y / FOG.cell))) * FOG.cols
       + Math.max(0, Math.min(FOG.cols - 1, Math.floor(x / FOG.cell))), now) > 0.5;
-    const helpers = new Map(), families = new Map(), errors = new Set();
+    const helpers = new Map(), families = new Map(), parentOf = new Map(), errors = new Set();
     for (const k of terminals()) {
       if (k.status === "error") errors.add(k.address);
       if (!k.parent || k.state !== "live") continue;
       helpers.set(k.parent, (helpers.get(k.parent) ?? 0) + 1);
+      parentOf.set(k.address, k.parent);
       if (!families.has(k.parent)) families.set(k.parent, []);
       families.get(k.parent).push(k);
     }
     this.errors = errors;
     this.parties = this.partiesOf(list, now);
     const listed = new Map(list.map((a) => [a.address, a.status]));
-    // An agent's helpers, and theirs in turn, each with how deep it sits and a status the map knows.
-    const kin = (parent, depth = 0, seen = new Set()) => (families.get(parent) ?? []).flatMap((k) => {
-      if (seen.has(k.address)) return [];
-      seen.add(k.address);
-      const word = listed.get(k.address) ?? (k.status === "error" ? "blocked" : k.status);
-      return [{ k, depth, status: STATE[word] ? word : "idle", agent: listed.has(k.address) }, ...kin(k.address, depth + 1, seen)];
-    });
+    // An agent's helpers, and theirs in turn, each with the lines of its branch and a status the map knows.
+    const kin = (parent, lead = [], seen = new Set([parent])) => {
+      const members = (families.get(parent) ?? []).filter((k) => !seen.has(k.address));
+      return members.flatMap((k, i) => {
+        seen.add(k.address);
+        const word = listed.get(k.address) ?? (k.status === "error" ? "blocked" : k.status), last = i === members.length - 1;
+        return [{ k, status: STATE[word] ? word : "idle", agent: listed.has(k.address), lines: [...lead, last ? "└" : "├"] },
+          ...kin(k.address, [...lead, last ? "" : "│"], seen)];
+      });
+    };
     this.kin = kin;
     const sorted = [...list].sort((x, y) => STATE_ORDER[x.status] - STATE_ORDER[y.status]
       || (this.trips[y.address]?.d ?? 0) - (this.trips[x.address]?.d ?? 0) || y.seq - x.seq);
     setAgentOrder(sorted.map((a) => a.address));
+    this.followFocus(sorted, parentOf);
     if (BENCH?.pick) this.selected = list.find((a) => realName(a) === BENCH.pick)?.address ?? this.selected;
     const chosen = sorted.find((a) => a.address === this.selected) ?? sorted[0];
     if (chosen) this.selected = chosen.address;

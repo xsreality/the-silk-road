@@ -2,12 +2,16 @@
 export const host = {
   agents: [], terminals: [], spaces: [], props: {}, options: {}, visible: true, active: true, checking: false,
   settings: { zoom: 1, sounds: { enabled: true } }, shared: {},
-  notes: [], sounds: [], runs: [], order: null, rows: {},
+  notes: [], sounds: [], runs: [], order: null, rows: {}, focused: null, machines: [], hcMachines: [], asked: 0,
 };
 
 export const agents = () => host.agents;
 export const terminals = () => host.terminals;
 export const spaces = () => host.spaces;
+export const focused = () => host.focused;
+export const machines = () => [{ name: null, layout: "ready" }, ...host.machines];
+// `hc machine ls --json`, the only thing the mod asks of it.
+export const hc = async () => { host.asked++; return { code: 0, stdout: JSON.stringify({ machines: host.hcMachines }), stderr: "" }; };
 export const props = () => host.props;
 export const settings = () => host.settings;
 export const checking = () => host.checking;
