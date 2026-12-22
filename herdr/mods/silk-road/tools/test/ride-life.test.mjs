@@ -56,13 +56,14 @@ test("the people of the land go home at night", () => {
 
 test("life holds still on the ground as the trip moves on: x moves exactly with the ground", () => {
   let checked = 0;
-  const scale = 390 / 180;
+  // Where the fields lie, from their picture, which repeats.
+  const fields = (tree) => Math.max(...[...walk(tree)].filter((el) => /ride\/valley-/.test(el.src ?? "") && el.style.left <= 0).map((el) => el.style.left));
   for (const path of PATHS.slice(0, 4)) {
     const r = routeOf(path);
     for (let km = 30; km < r.km - 30 && checked < 40; km += 41) {
-      const a = life(draw(path, km, "summer")), b = life(draw(path, km + .3, "summer"));
-      const span = 1584 / scale, upk = span*.017 + 2;
-      const shift = -(Math.round((km + .3)*upk*scale) - Math.round(km*upk*scale));
+      const one = draw(path, km, "summer"), two = draw(path, km + .3, "summer"), a = life(one), b = life(two);
+      const shift = fields(two) - fields(one);
+      if (!(shift < 0)) continue;
       // Things standing far ahead of the party, which have not yet taken fright.
       for (const [name, left, top, src] of a.filter(([n, left]) => /graze|flock|wheel|farmer|shepherd|ibex|sheaves/.test(n) && left > 1150)) {
         assert.ok(b.some((q) => q[3] === src && q[1] === left + shift && q[2] === top), `${name} moved with the ground at ${path.join(">")} ${km}`);

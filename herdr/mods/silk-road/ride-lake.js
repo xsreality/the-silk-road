@@ -22,7 +22,7 @@ const clamp = (x) => Math.min(1, Math.max(0, x));
 
 // The lake at x on the picture, as { lake, frozen }, or null for land. Edges between lands wind, so this is approximate.
 const lakeAt = (scene, x) => {
-  const km = (x - scene.lead) / scene.unitsPerKm, p = scene.pieces.find((q) => km < q.to) ?? scene.pieces.at(-1);
+  const km = (x - scene.mid) / scene.unitsPerKm, p = scene.pieces.find((q) => km < q.to) ?? scene.pieces.at(-1);
   return !p.step && p.land.valley.startsWith("lake-") ? { lake: p.land.valley.split("-")[1], frozen: p.land.terrain === "lake-ice" } : null;
 };
 

@@ -5,8 +5,8 @@ import { walk } from "./scene.mjs";
 import { rideAlong, landscape, lands, drying } from "../../ride.js";
 import * as TOWNS from "../../ride-cities.js";
 import { routeFor } from "../../journey.js";
-import { EDGES, PLACES, LANDMARKS } from "../../scene.js";
-import { LIT_SITES } from "../../ride-sites.js";
+import { EDGES, KM_PER_HOUR, PLACES, LANDMARKS } from "../../scene.js";
+import { LIT_SITES, SITE_HEIGHT } from "../../ride-sites.js";
 import { arrival, festivalNear, lookOf, stageAt, CITIES, REACH } from "../../ride-cities.js";
 
 const mod = new URL("../../", import.meta.url);
@@ -63,21 +63,34 @@ test("what is drawn follows the stage: farms, then traffic and the skyline, the 
   assert.ok(!has(gone, /town-samarkand-(gate|street)/));
 });
 
-test("inside the walls the town's landmark stands whole in front of its houses, and the skyline's copy gives way", () => {
-  const path = ["bukhara", "samarkand"], order = (tree, re) => images(tree).findLastIndex((el) => re.test(el.src));
-  const far = ride(km(path, "samarkand", -44));
-  assert.ok(has(far, /ride\/site-samarkand\.png/) && !has(far, /site-samarkand-near/), "far off it stands in the skyline");
+test("a town's landmark stands behind it from first sight to last, its top clear of the roofs", () => {
+  const path = ["tashkent", "samarkand", "bukhara"], order = (tree, re) => images(tree).findLastIndex((el) => re.test(el.src));
   for (const sky of [NOON, NIGHT]) {
-    const inside = ride(km(path, "samarkand", 0), { sky }), near = images(inside).find((el) => /site-samarkand-near\.png/.test(el.src));
-    assert.ok(near && near.style.left >= 0 && near.style.left + near.style.w <= 1584, "the whole of it in view");
-    assert.ok(order(inside, /site-samarkand-near\.png/) > order(inside, /town-samarkand-street-[ab]\.png/), "in front of the houses");
-    assert.ok(!images(inside).some((el) => /site-samarkand(-lit)?\.png/.test(el.src) && el.style.opacity > 0), "no second copy");
-    if (sky === NIGHT) assert.ok(has(inside, /site-samarkand-near-lit\.png/));
+    let was = null;
+    for (let g = -56; g <= 56; g += 4) {
+      const tree = ride(km(path, "samarkand", g), { sky }), seen = images(tree).filter((el) => /ride\/site-samarkand-near\.png/.test(el.src));
+      assert.equal(seen.length, 1, `one landmark, ${g} km past`);
+      const { left, top, w, h } = seen[0].style, middle = left + w/2;
+      assert.ok(left + w > 0 && left < 1584, `in view ${g} km past`);
+      assert.ok(was === null || middle <= was, "it falls behind little by little");
+      was = middle;
+      const street = order(tree, /town-samarkand-street-[ab]\.png/);
+      if (street < 0 || Math.abs(g) > 24) continue;
+      assert.ok(order(tree, /site-samarkand-near/) < street, "behind the houses");
+      assert.ok(left >= 0 && left + w <= 1584, "the whole of it in view from the streets");
+      assert.ok(top + h*.02 < 49*390/180, "over the tallest roof");
+    }
   }
   const walled = LANDMARKS.filter((l) => ["city", "town", "port"].includes(PLACES.find((p) => p.id === l.place)?.kind));
   assert.ok(walled.length > 30);
   for (const { key } of walled) for (const v of ["", "-snow", ...LIT_SITES.has(key) ? ["-lit"] : []])
     assert.ok(existsSync(new URL(`art/ride/site-${key}-near${v}.png`, mod)), `${key}${v}`);
+  for (const { key, place } of walled.filter((l) => l.key !== "alexandria")) {
+    const e = EDGES.find((e) => !e.sea && (e.a === place || e.b === place));
+    const { style } = images(ride(km([e.a === place ? e.b : e.a, place], place, -1))).find((el) => el.src.includes(`site-${key}-near`));
+    const top = (style.top + style.h*(1 - SITE_HEIGHT[key])) / (390/180);
+    assert.ok(top >= 10 && top <= 36, `${key} stands clear of the roofs: row ${top}`);
+  }
 });
 
 test("each of the six cities has its own pictures; other towns use their region's", () => {
@@ -146,13 +159,40 @@ const drawn = (trip, { sky = NOON, now = SUMMER, season = "winter", still = fals
   const scene = { span, scale: 390/180, unit: 1, lead: span*.46, unitsPerKm, distance: km, km, route, trip, mix, pieces, season, sky,
     here: landscape(trip, season), glow: 0, night: sky.night, now, clock: still ? 0 : now/1000, still, sea: false, working: true,
     weather: { kind: "clear", amount: 0, wind: 0 }, hide: new Set(), tile, light: tile, dim: (c) => c, veil: () => {},
-    groundX: (d) => span*.68 + d*unitsPerKm,
+    groundX: (d) => span*.68 + d*unitsPerKm, roadX: (d) => span*.68 + d*unitsPerKm, roadPerKm: unitsPerKm, mid: span*.46,
+    scroll: km*unitsPerKm, travel: km*unitsPerKm, river: null, overRiver: () => false, partyAt: -span*.22/unitsPerKm, farX: (d, k) => span*.46 + d*unitsPerKm*k,
     groundAt: (d) => { const p = pieces.find((p) => d < p.to) ?? pieces.at(-1); return p.step ?? p.land.terrain; },
     landAt: (d) => (mix.find((m) => d < m.to) ?? mix.at(-1)).land,
     clipped: (l, r, y0, y1, draw) => { const box = { l, r, y0, children: [] }; draw(box); if (box.children.length) n++; } };
   for (const depth of ["prepare", "sky", "far", "field", "verge", "front", "near", "air", "night"]) TOWNS[depth]?.(scene);
   return n;
 };
+
+test("before Baghdad the party rides a bridge of boats for a minute and a half, with nothing of the land out on the water", () => {
+  const path = ["kermanshah", "baghdad"], town = routeFor({ path }).km, rate = KM_PER_HOUR / 4 / 3600000, scale = 390/180;
+  const at = (s, options) => { const t = { ...km(path, "baghdad", 0), rate }; return ride({ ...t, d: (town - 125 + s*rate*1000) / town }, options); };
+  const lefts = (el, re, x = 0) => {
+    const l = x + (typeof el.style?.left === "number" ? el.style.left : 0);
+    return [...re.test(el.src ?? "") ? [[l, l + el.style.w]] : [], ...(el.kids ?? []).flatMap((k) => lefts(k, re, l))];
+  };
+  let aboard = 0, wide = 0;
+  for (let s = 0; s < 140; s++) {
+    const tree = at(s), bank = (side) => lefts(tree, new RegExp(`tigris-bank-${side}`))[0], rider = lefts(tree, /walk-camel-(lead|rider-v)/).at(-1);
+    const l = bank("l")?.[0] ?? -Infinity, r = bank("r")?.[1] ?? Infinity, water = has(tree, /tigris-(water|bank)/);
+    if (!water) continue;
+    if (rider[0] > l && rider[1] < r) aboard++;
+    if (!bank("l") && !bank("r")) wide++;
+    const inner = [l + 170*scale, r - 170*scale];
+    for (const [x0, x1] of lefts(tree, /ride\/town-(orchard|canal|garden)|life-(child|birds|cart)|near-persia/).filter(([a, b]) => b - a < 700))
+      assert.ok(x1 < inner[0] || x0 > inner[1], `${s} s: on land`);
+    const order = sources(tree), first = (re) => order.findIndex((x) => re.test(x));
+    if (has(tree, /tigris-rail/)) assert.ok(first(/tigris-bridge/) < order.findLastIndex((x) => /walk-camel-lead|rider-v/.test(x)) && first(/tigris-rail/) > first(/tigris-bridge/));
+  }
+  assert.ok(aboard >= 85, `${aboard} s over the river`);
+  assert.ok(wide >= 20, `${wide} s with no bank in sight`);
+  const near = ride({ ...km(["ctesiphon", "baghdad"], "baghdad", -20), rate });
+  assert.ok(images(near).length > 0, "a short road leaves less room for the river");
+});
 
 test("a town costs a bounded number of elements, and nothing away from towns", () => {
   const edge = EDGES.filter((e) => !e.sea && e.km > 2*REACH + 120).sort((a, b) => b.km - a.km)[0];
@@ -188,8 +228,8 @@ test("after dark the lights of a town are hidden by whatever stands before them"
   const party = { name: "atlas", stage: "moving", working: 1, members: crew };
   const order = sources(ride(km(["damxung", "lhasa"], "lhasa", -1), { sky: NIGHT, party }));
   const last = (re) => order.findLastIndex((s) => re.test(s)), first = (re) => order.findIndex((s) => re.test(s));
-  assert.ok(first(/site-lhasa-near-lit/) > last(/town-tibet-street-.-lit/), "the palace stands before the street");
-  assert.ok(first(/^ride\/folk-/) > last(/site-lhasa-near-lit/), "the townsfolk before the palace");
+  assert.ok(first(/town-tibet-street-/) > last(/site-lhasa-near-lit/), "the street stands before the palace");
+  assert.ok(first(/^ride\/folk-/) > last(/town-tibet-street-.-lit/), "the townsfolk before the street");
   assert.ok(first(/^ride\/walk-(wagon|camel)/) > last(/(street-.|near|gate)-lit/), "the party before every window");
   for (const s of order.filter((s) => /^ride\/walk-/.test(s))) assert.ok(order.includes(s.replace("ride/", "ride/shade/")), s);
   assert.ok(!sources(ride(km(["damxung", "lhasa"], "lhasa", -1), { party })).some((s) => s.includes("/shade/")), "nothing is darkened by day");

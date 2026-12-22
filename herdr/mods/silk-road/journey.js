@@ -6,7 +6,7 @@ import { PLACE, homeOf, plan, routeOf, along, stopAt as stopOn, stretches } from
 const MIN = 60000, HOUR = 3600000;
 // An hour of work carries a caravan the length of the classic road, Chang'an to Constantinople.
 export const CROSSING = 60 * MIN;
-const SPEED = KM_PER_HOUR / CROSSING;
+export const SPEED = KM_PER_HOUR / CROSSING;
 // Minutes a blocked agent waits before its trouble grows: a broken wheel, then vultures, then a storm.
 const TROUBLE = [0, 10, 30];
 // The map stays clear this long after a caravan passes, then the dark closes back in by the second time.

@@ -1,5 +1,5 @@
-// A side view of the selected agent's actual road. Geographic layers use distance;
-// the gait and repeating roadside use a local animation clock and never advance a trip.
+// A side view of the selected agent's actual road. Everything on the ground moves with the distance ridden, at a pace
+// for its depth, and the animals' steps keep to the road under them.
 import { div, image, svg, PathBuilder } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { EDGES, LANDMARKS, SPRITES } from "./scene.js";
@@ -8,7 +8,7 @@ import { WALK, FRAMES, CAMP } from "./ride-walk.js";
 import { FAMOUS_ART } from "./ride-famous-art.js";
 import { along, stopAt, CLASSIC_ROUTE } from "./routes.js";
 import { NPCS, hash } from "./encounters.js";
-import { routeFor } from "./journey.js";
+import { routeFor, SPEED } from "./journey.js";
 import { SHIFT } from "./party.js";
 import * as LAKE from "./ride-lake.js";
 import { SERIF, BRONZE, GOLD, PARCH, INK, button } from "./palette.js";
@@ -250,6 +250,8 @@ export function helperTally(helpers) {
 export const FRAME = 136, CAMP_FRAME = 200;
 export const POSE_MS = 160;
 const TICK = POSE_MS / 1000, STILL = -1;
+// The party rides a little forward and back in the view, up to DRIFT units either way over each DRIFT_WAY of road.
+const DRIFT = 20, DRIFT_WAY = 1500;
 const framesOf = (look) => WALK[look]?.frames ?? FRAMES;
 // `party`, in the Expedition style: the agent's whole company as { members: [{ address, name, kind, status, since,
 // role }], stage, working }, roles and stage as party.js gives them. Without it the agent rides alone.
@@ -266,19 +268,27 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   const sea = biome === "sea";
   const working = party ? party.working > 0 : agent.status === "working", blocked = !party && agent.status === "blocked";
   const phase = working ? elapsed / 1000 : 0;
-  // Keep the fractional stride through to pixel placement. Only the sprite needs
-  // a discrete pose, chosen closest to where its planted foot should be.
   const leadLook = kind === "monk" ? "monk" : WALK[`${kind}-lead`] ? `${kind}-lead` : "camel-lead", ticks = framesOf(leadLook);
-  const step = working ? elapsed / POSE_MS : 0;
   const gait = (look, t) => Math.round(t * framesOf(look) / ticks) % framesOf(look);
   const scale = height / 180, span = width / scale, layers = [];
   const unit = Math.min(1, span/445), clock = still ? 0 : now / 1000;
   const camped = !working && !blocked && !sea;
   // Trees, crossings and buildings share one ground coordinate. A landmark's
   // offset from its grove is constant through the approach, stop and departure.
-  const unitsPerKm = span*.017 + 2, lead = span*.46;
-  const scroll = Math.round(distance * unitsPerKm * scale) / scale;
+  const unitsPerKm = span*.017 + 2, rest = span*.46, partyAt = (rest - span*.68) / unitsPerKm;
+  // The road, and all that stands on it, passes at the party's walking pace, or faster where the trip outruns it. The
+  // fields behind pass at unitsPerKm. The two meet where the party is, so a gate or a ford is reached on time.
+  const leader = WALK[leadLook], stride = leader.stride * unit, rate = (trip.rate ?? SPEED) * 1000;
+  const roadPerKm = Math.max(unitsPerKm, stride / (ticks*TICK) / rate);
+  // The step comes from the road ridden, so planted feet stay put. Only the sprite needs a discrete pose.
+  const step = working && !still ? distance*roadPerKm / stride * ticks : 0;
+  const drift = DRIFT * Math.sin(distance*roadPerKm / DRIFT_WAY * 2*Math.PI), sway = drift * unitsPerKm/roadPerKm;
+  const lead = rest + drift, mid = rest + sway, snap = (x) => Math.round(x * scale) / scale;
+  const scroll = snap(distance*unitsPerKm - sway), travel = snap(distance*roadPerKm - drift);
   const groundX = delta => span*.68 + (distance + delta)*unitsPerKm - scroll;
+  const roadX = (delta) => rest + (distance + delta - partyAt)*roadPerKm - travel;
+  // Something far off, km ahead of the party, passing at a share k of the fields' pace.
+  const farX = (km, k) => rest + (sway + km*unitsPerKm)*k;
   // Where one land meets the next, the next comes in from ahead and moves with the ground, as on a real road.
   // The meeting edge winds across the rows in thin bands, the same at every redraw, and leans so that the
   // near ground changes first and the far ground after it.
@@ -334,17 +344,26 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   const light = (src, x, y, w, h, opacity = 1, box = null) => picture(src, x, y, w, h, opacity, box, 0);
   // A plane of the ground in stretches of land; its edges move with the trees, at the distance the stretch begins.
   // rows is the band of the picture the plane draws in: the dune crests rise to row 53 and the dunes road to 116.
-  const edgeAt = (km) => ({ x: lead + km*unitsPerKm, id: Math.round((distance + km)*100) });
+  const edgeAt = (km, x = mid + km*unitsPerKm) => ({ x, id: Math.round((distance + km)*100) });
+  const roadEdge = (km) => edgeAt(km, lead + km*roadPerKm);
   const pieces = drying(mix);
-  const plane = (layer, offset, rows) => {
+  // gap, from one x to another, is left clear.
+  const plane = (layer, offset, rows, gap) => {
     const look = (p) => p.step ?? (layer === "valley" ? p.land.valley : p.land.terrain), runs = [];
     for (const p of pieces) {
       if (runs.length && look(runs.at(-1)) === look(p)) runs.at(-1).to = p.to;
       else runs.push({ ...p });
     }
-    for (const run of runs) stretch(run.from > -Infinity && edgeAt(run.from), run.to < Infinity && edgeAt(run.to), rows, (box) => {
-      for (let x = -(offset % 767); x < span; x += 767) tile(`ride/${layer}-${look(run)}`, x, 0, 768, 180, 1, box);
-    });
+    const edge = layer === "valley" ? edgeAt : roadEdge;
+    const sides = gap ? [[false, { x: gap[0], id: "bank-l" }], [{ x: gap[1], id: "bank-r" }, false]] : [[false, false]];
+    for (const run of runs) for (const [l, r] of sides) {
+      const a = run.from > -Infinity && edge(run.from), b = run.to < Infinity && edge(run.to);
+      const start = a && l ? (a.x > l.x ? a : l) : a || l, end = b && r ? (b.x < r.x ? b : r) : b || r;
+      if (start && end && start.x >= end.x) continue;
+      stretch(start, end, rows, (box) => {
+        for (let x = -(offset % 767); x < span; x += 767) tile(`ride/${layer}-${look(run)}`, x, 0, 768, 180, 1, box);
+      });
+    }
   };
   const landAt = (km) => (mix.find((m) => km < m.to) ?? mix.at(-1)).land;
   const groundAt = (km) => { const p = pieces.find((p) => km < p.to) ?? pieces.at(-1); return p.step ?? p.land.terrain; };
@@ -356,10 +375,13 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   // What the scenery modules see and draw with. Each module paints at named depths, back to front: sky; far, over
   // the ridges; field, over the valley; verge, on the road behind the party; front, before it; near, over the
   // foreground; air, the weather; night, over everything. prepare runs first and may hide parts. From far on, tile
-  // darkens what it draws with the night and light does not; dim does the same for a colour.
-  const scene = { width, height, span, scale, unit, lead, unitsPerKm, distance, km, route, trip, here, mix, pieces, season,
+  // darkens what it draws with the night and light does not; dim does the same for a colour. What stands in the fields
+  // is placed by groundX, unitsPerKm and mid, and what stands on the road by roadX, roadPerKm and lead.
+  const scene = { width, height, span, scale, unit, lead, mid, unitsPerKm, distance, km, route, trip, here, mix, pieces, season,
     sky, glow, night, now, clock, still, working, blocked, camped, sea, party, agent, kind, layers, tile, light, dim, clipped, veil,
-    groundX, groundAt, landAt, edgeAt, stretch, scroll, hide: new Set(), ridges: [] };
+    groundX, roadX, roadPerKm, farX, partyAt, groundAt, landAt, edgeAt, stretch, scroll, travel, hide: new Set(), ridges: [],
+    // The broad river the road crosses on a bridge, if one is near (ride-cities.js), and whether a point is over it.
+    river: null, overRiver: (delta) => !!scene.river && delta > scene.river.from && delta < scene.river.to };
   scene.weather = SKY.weatherAt(scene);
   for (const m of SCENERY) m.prepare?.(scene);
   const paint = (depth) => { for (const m of SCENERY) m[depth]?.(scene); };
@@ -401,13 +423,20 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     if (LIT_SITES.has(landmark.key)) light(file+"-lit", x, base-h, w, h, night);
   }
   plane("valley", scroll, [52, 180]);
-  if (crossing && !WATERSIDE.has(groundAt(crossing.delta))) tile("ride/river", groundX(crossing.delta)-130, 98, 260, 34);
+  // The river lies on the ground, so it passes at the fields' pace far off and at the road's where the road fords it.
+  if (crossing && !scene.river && !WATERSIDE.has(groundAt(crossing.delta))) {
+    const back = groundX(crossing.delta) - 130, front = roadX(crossing.delta) - 130, bands = roadPerKm > unitsPerKm ? 11 : 1, h = 34/bands;
+    for (let i = 0; i < bands; i++) {
+      const x = back + (front - back) * (i + .5)/bands;
+      clipped(x, x + 260, 98 + i*h, 98 + (i + 1)*h, (box) => tile("ride/river", x, 98, 260, 34, 1, box));
+    }
+  }
   // Away from the towns a farm or hamlet stands back from the road every so often, a little farther or nearer.
   if (!sea && !scene.hide.has("hamlets")) {
     const EVERY = 18, way = (trip.path ?? []).join(">");
     for (let k = Math.floor((km - 30) / EVERY); k * EVERY < km + 30; k++) {
       const roll = hash(`hamlet:${way}:${k}`), delta = k*EVERY + (roll >>> 4) % 10 - km;
-      if (roll % 10 < 4 || site && Math.abs(delta - site.delta) < 30 || crossing && Math.abs(delta - crossing.delta) < 8) continue;
+      if (roll % 10 < 4 || site && Math.abs(delta - site.delta) < 30 || crossing && Math.abs(delta - crossing.delta) < 8 || scene.overRiver(delta)) continue;
       const land = landAt(delta);
       if (["dunes", "sand"].includes(groundAt(delta)) || WATERSIDE.has(groundAt(delta))) continue;
       const far = (roll >>> 8) % 3, size = [.7, .85, 1][far], foot = [110, 114, 119][far];
@@ -417,10 +446,21 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   if (site && !landmark && !sea && !scene.hide.has("village") && ["city", "town", "port"].includes(site.kind) && !WATERSIDE.has(groundAt(site.delta))) {
     tile(site.land === "china" ? "ride/village-tile" : "ride/village-adobe", groundX(site.delta)-90, 62, 180, 60);
   }
-  // The road moves by the lead's stride, so its planted feet stay put.
-  const leader = WALK[leadLook], travel = step * leader.stride/ticks * unit;
   paint("field");
   plane("road", travel, [112, 180]);
+  // Rows of trees, orchards and garden walls stand at the road's edge in settled country, outside the towns.
+  if (!sea && !scene.hide.has("hamlets")) {
+    const every = 360/roadPerKm, SIDE = { canal: [280, 40], orchard: [240, 72], garden: [220, 60] };
+    for (let k = Math.floor((distance - 700/roadPerKm) / every); k*every < distance + 700/roadPerKm; k++) {
+      const roll = hash(`side:${k}`), ahead = k*every + (roll >>> 6) % 100/400*every - distance, ground = groundAt(ahead), persian = ground.startsWith("persia-");
+      if (roll % 10 < 3 || !persian && !["fields", "steppe"].includes(ground) || housing(landAt(ahead)) === "yurts") continue;
+      const x = roadX(ahead + partyAt), kinds = ["canal", "canal", "orchard", ...persian ? ["garden"] : []], kind = kinds[(roll >>> 14) % kinds.length];
+      if (scene.towns.some((t) => Math.abs(t.g + ahead) < t.wall + 250/roadPerKm) || crossing && Math.abs(roadX(crossing.delta) - x) < 320
+        || scene.river && x > scene.river.l - 150 && x < scene.river.r + 150) continue;
+      const [w, h] = SIDE[kind];
+      tile(`ride/town-${kind}-${season}`, x - w/2, 133 - h, w, h);
+    }
+  }
   paint("verge");
   const sprite = (id, x, size, index) => {
     const pose = Math.floor(phase*2.5+index*.5) % 2;
@@ -485,6 +525,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
         .absolute().left(left*scale).top(top*scale).w(w*scale).h(h*scale));
   };
   const wind = scene.weather.wind, lamps = [];
+  const dusty = working && biome !== "snow" && biome !== "fields" && here.terrain !== "lagoon" && !scene.overRiver(partyAt);
   const cold = season === "winter" || biome === "snow" || biome === "alpine" || night > .5 && altitude > 1500;
   // The banner, in the space's colour, streams away from the wind and beats faster in a strong one; in still air it
   // trails behind. The rate goes in steps, as a rate that follows the wind jumps the beat. (px, py) is the hand or
@@ -517,7 +558,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   };
   // Where the road fords a river, the party wades through shallow water that catches the sky.
   const inTown = ["gate", "streets"].includes(scene.town?.stage);
-  const ford = crossing && !sea && !inTown && Math.abs(groundX(crossing.delta) - lead) < 260*unit ? groundX(crossing.delta) : null;
+  const ford = crossing && !sea && !inTown && !scene.river && Math.abs(roadX(crossing.delta) - lead) < 260*unit ? roadX(crossing.delta) : null;
   const ripples = () => {
     if (ford == null) return;
     const f = still ? 0 : Math.floor(clock) % 2;
@@ -546,12 +587,13 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   // Now and then a branch of a roadside tree reaches over the top of the picture, passing faster than the road.
   const branches = () => {
     if (sea || inTown || !(["fields", "steppe", "alpine"].includes(biome) || here.terrain.startsWith("persia-"))) return;
-    const EVERY = 6, near = 1.6;
+    const near = 1.6, EVERY = 6*unitsPerKm/roadPerKm;
     for (let k = Math.floor((distance - 30) / EVERY); k*EVERY < distance + 30; k++) {
       const roll = hash(`branch:${k}`);
       if (roll % 8) continue;
-      const x = lead + (k*EVERY - distance) * unitsPerKm * near, size = .9 + (roll >>> 4) % 4 * .1;
+      const x = lead + (k*EVERY - distance) * roadPerKm * near, size = .9 + (roll >>> 4) % 4 * .1;
       const k3 = (roll >>> 8) % 3;
+      if (scene.river && x + 170*size > scene.river.l && x < scene.river.r) continue;
       tile(`ride/party-branch-${k3}-${season}`, x, -[8, 5, 12][k3] - (roll >>> 12) % 5, 170*size, 64*size);
     }
   };
@@ -574,8 +616,9 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     return head.top[1];
   };
   const passing = (since, east) => {
-    const speed = 10 + (east ? -4 : 14);
-    return lead + (east ? 1 : -1) * since * Math.max(6, speed);
+    // They walk at .7 of the party's size, so at .7 of its pace.
+    const walk = .7 * stride / (ticks*TICK);
+    return lead + ((east ? walk : -walk) - roadPerKm*rate) * since;
   };
   const roadfolk = () => {
     if (!edge) return;
@@ -585,7 +628,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       const l = o.trip && landscape(o.trip, season);
       if (!l || l.edge !== edge) continue;
       const delta = (l.fraction*edge.km - x0) * ahead;
-      const x = Math.abs(delta) < 1 ? lead - (250 + 130*behind++)*unit : groundX(delta);
+      const x = Math.abs(delta) < 1 ? lead - (250 + 130*behind++)*unit : roadX(delta);
       if (!seen(x)) continue;
       const moving = o.status === "working", top = caravan(o.kind === "monk" ? "monk" : `hero-${o.kind}`, x, l.rev === here.rev,
         o.kind === "monk" ? 1 : 2, moving && !still);
@@ -624,7 +667,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       if (!t.lines.some(([who]) => who === agent.address)) continue;
       for (const [who] of t.lines) {
         if (!said.has(who) || !/^(stop|inn|herd|bridge):/.test(who)) continue;
-        const spot = who.startsWith("bridge:") && crossing ? groundX(crossing.delta) : site ? groundX(site.delta) - 40 : lead + 170*unit;
+        const spot = who.startsWith("bridge:") && crossing ? roadX(crossing.delta) : site ? roadX(site.delta) - 40 : lead + 170*unit;
         const x = Math.max(lead + 90*unit, Math.min(span - 20, spot)), town = here.site ?? here.next ?? here.prev;
         const top = TOWNS.local(scene, TOWNS.localOf(town ? TOWNS.lookOf(town) : "persia", hash(who)), x, 139, .7, false, FRAMES);
         talk.push({ id: `ride-say-${who}`, text: said.get(who), x, y: top - 3 });
@@ -730,7 +773,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     // waits clear of it behind them.
     const sea = pieces.filter((q) => !q.step && q.land.biome === "sea");
     const ahead = sea.find((q) => q.from > 0), astern = sea.filter((q) => q.to <= 0).at(-1);
-    const front = ahead ? lead + ahead.from*unitsPerKm - 70*u : Infinity, back = astern ? lead + astern.to*unitsPerKm + 70*u : -Infinity;
+    const front = ahead ? lead + ahead.from*roadPerKm - 70*u : Infinity, back = astern ? lead + astern.to*roadPerKm + 70*u : -Infinity;
     const W = WALK.wagon, D = WALK[draft];
     const wagonX = Math.max(lead - 175*u, back + W.ox*u), slot = (i) => lead + 40*u + Math.floor(i/2)*85*u + (i % 2)*42*u;
     const scouts = members.filter((m) => m.role === "scout"), shown = scouts.slice(0, SHOWN);
@@ -768,7 +811,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     charms(bx + 24*u, by + 34*u, u);
     breath(animal.head[0], animal.head[1], 3);
     if (night > .35) lamps.push({ x: wagon.head[0] - 8*u, y: wagon.top[1] + 6*u, r: 45*u });
-    if (working && biome !== "snow" && biome !== "fields" && here.terrain !== "lagoon") for (const b of [animal, wagon])
+    if (dusty) for (const b of [animal, wagon])
       tile(glow > .3 ? "ride/dust-gold" : "ride/dust", b.tail[0] - 36*u - Math.floor(step)%2*4, 135, 44*u, 14*u);
     const resting = members.filter((m) => m.role === "resting"), mine = resting.find((m) => m.address === agent.address);
     if (resting.length) label(mine ?? resting[0], wagon.top[0], wagon.top[1] - 4,
@@ -962,7 +1005,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     rope(train[0].head, train[1].tail, horse);
     rope(train[1].head, head.tail, horse);
     errand(lead + 30*unit);
-    if (working && biome !== "snow" && biome !== "fields" && here.terrain !== "lagoon") for (const b of [...train, head])
+    if (dusty) for (const b of [...train, head])
       tile(glow > .3 ? "ride/dust-gold" : "ride/dust", b.tail[0] - 36*unit - Math.floor(step)%2*4, 135, 44*unit, 14*unit);
     if (kind !== "monk") {
       const guide = beast("guide", head.head[0] + 26*unit, 151, frame(3, "guide"));
@@ -974,7 +1017,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     leadTop = head.top[1];
   }
   paint("front");
-  plane("near", travel * 1.4, [130, 180]);
+  plane("near", snap(travel * 1.4), [130, 180], scene.river && [scene.river.l - 14, scene.river.r + 14]);
   branches();
   paint("near");
   if (!party && said.has(agent.address)) talk.unshift({ id: "ride-say", text: said.get(agent.address),

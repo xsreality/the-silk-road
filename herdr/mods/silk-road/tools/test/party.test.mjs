@@ -198,15 +198,17 @@ test("Ride Along at sea: the crew on deck, the passengers aft, pennants at the b
 });
 
 test("Ride Along near a shore keeps the party on land: riders stop short of the sea ahead, the wagon waits clear of it behind", () => {
-  const W = 1584, H = 390, scale = H / 180, span = W / scale, lead = span * 0.46, perKm = span * 0.017 + 2;
+  const W = 1584, H = 390, scale = H / 180, span = W / scale, perKm = span * 0.017 + 2;
+  // The party rides a little forward and back in the view.
+  const lead = (km) => span * 0.46 + 20 * Math.sin(km * perKm / 1500 * 2 * Math.PI);
   const shore = (km) => drying(lands({ path: ROUTE, d: km / routeFor({ path: ROUTE }).km }, "summer")).filter((p) => p.land.biome === "sea" && !p.step);
   const party = [["ana", "scout"], ["bo", "scout"], ["cy", "scout"], ["di", "resting"], ["fa", "waiting"]];
   const boxes = (tree, re) => [...walk(tree)].filter((el) => re.test(el.src ?? "")).map((el) => [el.style.left, el.style.left + el.style.w]);
   const before = scene(party, "moving", { trip: { path: ROUTE, d: 140 / routeFor({ path: ROUTE }).km } });
-  const water = (lead + shore(140).find((p) => p.from > 0).from * perKm) * scale;
+  const water = (lead(140) + shore(140).find((p) => p.from > 0).from * perKm) * scale;
   assert.ok(boxes(before, /walk-camel-rider/).every(([, right]) => right < water), "no rider out on the water");
   const after = scene(party, "moving", { trip: { path: ROUTE, d: 1150 / routeFor({ path: ROUTE }).km } });
-  const coast = (lead + shore(1150).filter((p) => p.to <= 0).at(-1).to * perKm) * scale;
+  const coast = (lead(1150) + shore(1150).filter((p) => p.to <= 0).at(-1).to * perKm) * scale;
   assert.ok(boxes(after, /walk-(wagon|guide)-/).every(([left]) => left > coast), "the wagon and the pennant ashore");
 });
 

@@ -84,12 +84,14 @@ test("Ride Along replaces the atlas, freezes on Still and restores the camera", 
   assert.equal(view.paceNow("work",Date.now()), FRAME);
   assert.equal([...walk(first)].flatMap(el => el.loops).length,0);
   const near = tree => images(tree).find(el=>el.src.includes("ride/near-")).style.left;
+  const legs = tree => images(tree).filter(el=>/ride\/walk-camel-(lead|rider)/.test(el.src)).map(el=>el.src);
   globalThis.__clock.t += FRAME;
   const second = view.render();
   assert.notEqual(near(first),near(second));
   state.still = true;
-  globalThis.__clock.t += FRAME;
-  assert.equal(near(view.render()),near(second));
+  const held = legs(view.render());
+  globalThis.__clock.t += 3*FRAME;
+  assert.deepEqual(legs(view.render()),held);
   state.still = false;
   find(second,"ride-return").handlers.on_click({},cx);
   assert.ok(find(view.render(),"map"));
@@ -133,9 +135,8 @@ test("the village stays registered with the grove while the caravan passes", () 
     const left = key => images(tree).find(el=>el.src.includes(key)).style.left;
     return [left("/village-"), left("/valley-"), left("/near-")];
   };
-  const [v, g, n] = frame(.025, 0), [v1, g1, n1] = frame(.025, 5000);
-  assert.equal(v1-g1,v-g);
-  assert.notEqual(n,n1);
+  const [v, g] = frame(.025, 0);
+  assert.deepEqual(frame(.025, 5000), frame(.025, 0), "only riding on moves the ground");
   const [v2, g2] = frame(.045, 10000);
   assert.ok(v2 < v);
   assert.ok(Math.abs((v2-v)-(g2-g)) <= 1);
@@ -282,35 +283,53 @@ test("a camp unloads the animals, seats the traveller at the fire and lights it 
   assert.ok(blocked.some((f) => f.includes("brokenwheel")) && !blocked.some((f) => f.includes("/camp-")));
 });
 
-test("the road covers one stride per walk cycle regardless of redraw pace", async () => {
-  const { WALK, FRAMES } = await import("../../ride-walk.js");
-  const draw = (elapsed) => images(rideAlong({ trip: { path: ["tus", "merv"], d: .3 }, season: "summer", agent: { status: "working" }, kind: "camel",
-    sky: { hour: 12, dawn: 0, dusk: 0, night: 0 }, width: 1536, height: 360, elapsed }));
-  const span = 1536 / (360/180), unit = Math.min(1, span/445);
-  const n = WALK["camel-lead"].frames ?? FRAMES;
-  let was = null;
-  for (let k = 0; k < n*2; k++) {
-    const tree = draw(k * POSE_MS + 50);
-    const lead = tree.find((el) => /walk-camel-(lead|rider-v\d)-\d/.test(el.src)).src;
-    assert.ok(lead.endsWith(`-${k % n}.png`), lead);
-    const road = Math.min(...tree.filter((el) => el.src.includes("/road-")).map((el) => el.style.left));
-    if (was != null) assert.ok(Math.abs(((was - road) / (360/180)) - WALK["camel-lead"].stride/n*unit) <= 1, `${was} → ${road}`);
-    was = road;
+const PACED = { express: 1, caravan: 4, traveller: 8, expedition: 40, pilgrimage: 160 };
+const paced = (path, km, rate, options = {}) => rideAlong({ trip: { path, d: km / routeFor({ path }).km, rate }, season: "summer", agent: { status: "working" },
+  kind: "camel", sky: { hour: 12, dawn: 0, dusk: 0, night: 0 }, width: 1536, height: 360, elapsed: 0, ...options });
+// The left edge of a picture that repeats, which may have come round again since `was`.
+const lefts = (el, re, x = 0) => {
+  const at = x + (typeof el.style?.left === "number" ? el.style.left : 0);
+  return [...re.test(el.src ?? "") ? [at] : [], ...(el.kids ?? []).flatMap((k) => lefts(k, re, at))];
+};
+const tiled = (tree, layer) => Math.max(...lefts(tree, new RegExp(`/ride/${layer}-`)).filter((x) => x <= 0));
+const moved = (from, to) => { const d = from - to; return d < -100 ? d + 767*2 : d; };
+
+test("at every pace the road covers one stride for each of the party's, and planted feet stay put", async () => {
+  const { WALK } = await import("../../ride-walk.js");
+  const k = WALK["camel-lead"], path = ["nishapur", "rayy"];
+  for (const [pace, hours] of Object.entries(PACED)) {
+    const rate = KM_PER_HOUR / hours / 3600000, road = Math.max(768*.017 + 2, k.stride / (k.frames*POSE_MS) / rate), step = k.stride / k.frames / road;
+    let was = null;
+    for (let i = 0; i < k.frames*2; i++) {
+      const tree = paced(path, 300 + i*step, rate), src = images(tree).find((el) => /walk-camel-(lead|rider-v\d)-\d/.test(el.src)).src;
+      const pose = Number(src.match(/-(\d+)\.png$/)[1]), at = tiled(tree, "road") - images(tree).find((el) => el.src === src).style.left;
+      if (was) {
+        assert.equal((pose - was.pose + k.frames) % k.frames, 1, `${pace}: one pose on`);
+        assert.ok(Math.abs(moved(was.at, at) - k.stride / k.frames * 2) <= 2, `${pace}: ${was.at} to ${at}`);
+      }
+      was = { pose, at };
+    }
   }
 });
 
-test("the moving road and foreground follow elapsed time even between poses and across tile wraps", async () => {
-  const { WALK, FRAMES } = await import("../../ride-walk.js");
-  const lead = WALK["camel-lead"];
-  const speed = lead.stride / (lead.frames ?? FRAMES) / POSE_MS;
-  for (const elapsed of [0, 42, 87, 136, 155, 162, 312, 477, 38050, 38060, 38100, 54000]) {
-    const tree = images(rideAlong({ trip: { path: ["tus", "merv"], d: .3 }, season: "summer", agent: { status: "working" },
-      kind: "camel", sky: { hour: 12, dawn: 0, dusk: 0, night: 0 }, width: 1536, height: 360, elapsed }));
-    for (const [layer, multiple] of [["road", 1], ["near", 1.4]]) {
-      const left = Math.min(...tree.filter(el => el.src.includes(`/ride/${layer}-`)).map(el => el.style.left));
-      assert.ok(Math.abs(left + 2 * ((elapsed * speed * multiple) % 767)) <= .51, `${layer} at ${elapsed} ms: ${left}`);
-    }
+test("in town the road, the gate, the street and the fields keep their places, the near ones passing faster", () => {
+  const path = ["bukhara", "samarkand"], town = routeFor({ path }).km;
+  for (const [pace, hours] of Object.entries(PACED)) {
+    const rate = KM_PER_HOUR / hours / 3600000, a = paced(path, town - 24, rate), b = paced(path, town - 24 + rate*1000, rate);
+    const gate = (tree) => lefts(tree, /samarkand-gate\.png/)[0], street = (tree) => lefts(tree, /samarkand-street-/)[0];
+    const road = moved(tiled(a, "road"), tiled(b, "road")), fields = moved(tiled(a, "valley"), tiled(b, "valley"));
+    assert.ok(Math.abs(gate(a) - gate(b) - road) <= 1, `${pace}: the gate stands on the road`);
+    assert.ok(Math.abs(street(a) - street(b) - road) <= 1, `${pace}: so does the street`);
+    assert.ok(pace === "express" ? Math.abs(fields - road) <= 1 : fields < road, `${pace}: the fields lie behind (${fields}, ${road})`);
   }
+});
+
+test("the party rides a little forward and back in the view, never fast enough to notice", () => {
+  const path = ["nishapur", "rayy"], rate = KM_PER_HOUR / 4 / 3600000, xs = [];
+  for (let s = 0; s < 150; s++) xs.push(images(paced(path, 100 + s*rate*1000, rate)).find((el) => /walk-camel-(lead|rider-v)/.test(el.src) && el.style.w > 170).style.left);
+  const sweep = Math.max(...xs) - Math.min(...xs), fastest = Math.max(...xs.slice(1).map((x, i) => Math.abs(x - xs[i])));
+  assert.ok(sweep > 60 && sweep <= 82, `${sweep} px`);
+  assert.ok(fastest <= 5, `${fastest} px in a second`);
 });
 
 test("entering a ride replaces the calm heartbeat and repeated toggles keep a single timer", async () => {

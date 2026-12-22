@@ -1,7 +1,7 @@
 // Arriving at a city, passing through it and leaving it, and the festivals of the towns on the way.
 import { hash } from "./encounters.js";
 import { LANDMARKS, PLACES } from "./scene.js";
-import { LIT_SITES } from "./ride-sites.js";
+import { LIT_SITES, SITE_HEIGHT } from "./ride-sites.js";
 import { WALK, FRAMES, CAMP } from "./ride-walk.js";
 import { FOLK, LOCALS } from "./ride-folk-art.js";
 import { happeningsOn } from "./festivals.js";
@@ -53,16 +53,19 @@ export function arrivals(route, km, reach = REACH) {
 export const arrival = (route, km) => arrivals(route, km)[0] ?? null;
 
 // The town's middle is where the party's leader stands when it reaches the stop, so the party is in the streets
-// there. at(c) is the x of the ground c km past the middle; it moves with groundX.
-const ground = (scene, town) => {
-  const middle = (scene.lead - scene.span*.68) / scene.unitsPerKm - town.g;
-  return { at: (c) => scene.groundX(middle + c), delta: (c) => middle + c, km: (x) => (x - scene.groundX(middle)) / scene.unitsPerKm };
+// there. at(c) is the x of the ground c km past the middle, on the road, or in the fields behind it.
+const placed = (toX, perKm) => (scene, town) => {
+  const middle = scene.partyAt - town.g;
+  return { at: (c) => scene[toX](middle + c), delta: (c) => middle + c, km: (x) => (x - scene[toX](middle)) / scene[perKm] };
 };
-// The stretches of the picture over water: the land planes meet the sea at lead + km*unitsPerKm, give or take the
+const ground = placed("roadX", "roadPerKm"), fields = placed("groundX", "unitsPerKm");
+// People keep their spacing in the picture, however much road a km takes there.
+const spacing = (scene, km) => km * scene.unitsPerKm / scene.roadPerKm;
+// The stretches of the picture over water: the road meets the sea at lead + km*roadPerKm, give or take the
 // winding of their edge. Nothing of a town stands on them.
 const SHORE = 45;
 const shores = (scene) => scene.pieces.filter((p) => !p.step && p.land.biome === "sea")
-  .map((p) => [scene.lead + p.from*scene.unitsPerKm - SHORE, scene.lead + p.to*scene.unitsPerKm + SHORE]);
+  .map((p) => [scene.lead + p.from*scene.roadPerKm - SHORE, scene.lead + p.to*scene.roadPerKm + SHORE]);
 const waters = (scene) => scene.townWaters;
 const dry = (scene, x0, x1 = x0) => waters(scene).every(([a, b]) => x1 < a || x0 > b);
 // The land from x0 to x1 around x: cut short where water comes nearer.
@@ -112,50 +115,40 @@ export function prepare(scene) {
   scene.towns = scene.sea ? [] : arrivals(scene.route, scene.km, REACH + 30);
   scene.town = scene.towns[0] && Math.abs(scene.towns[0].g) < REACH ? scene.towns[0] : null;
   scene.fete = scene.sea ? null : festivalNear(scene.route, scene.km, scene.now);
+  scene.river = tigris(scene);
   // The town's skyline carries its landmark.
   const site = scene.here.site;
   if (site && scene.towns.some((t) => t.stop.id === site.id)) scene.hide.add("landmark");
 }
 
-// The skyline stands far off over the valley: it moves at PARALLAX of the ground's pace, so it shows long before the
+// The skyline stands far off over the valley: it moves at PARALLAX of the fields' pace, so it shows long before the
 // gate and lingers after it. It grows from 60% to full size and rises out of the valley as the party nears the walls.
 const PARALLAX = .45;
 const rise = (town) => clamp(1 - (Math.abs(town.g) - town.wall) / 36);
+// The landmark stands at the heart of the skyline from first sight to last. By the walls it has grown until its top
+// is at CROWN, over the roofs of the street. A low one grows only to WIDEST, then stands on higher ground instead,
+// its top at LOWEST and its foot behind the houses.
+const CROWN = 14, WIDEST = 320, LOWEST = 28;
 
 function skyline(scene, town) {
-  const { tile, light, night } = scene, grow = rise(town), x = scene.lead - town.g*scene.unitsPerKm*PARALLAX;
+  const { tile, light, night } = scene, grow = rise(town), x = scene.farX(-town.g, PARALLAX);
   const s = (town.stop.kind === "city" ? 1 : .8) * (.6 + .4*grow), w = 340*s, h = 110*s;
   if (x + w/2 < 0 || x - w/2 > scene.span) return;
   const d = -town.g, shown = scene.groundAt(d), land = scene.landAt(d);
   const base = horizonOf(shown) + 3 + (1 - grow)*18*s;
   const snow = snowy(scene, land, town.stop) ? "-snow" : "";
-  const name = `ride/town-${town.look}-skyline`, key = marks.get(town.stop.id), far = clamp(1 - 2*(square(scene, town)?.seen ?? 0));
-  const part = (src, lit, left, top, w, h, alpha = 1) => {
-    tile(`${src}${snow}`, left, top, w, h, alpha);
-    if (lit && night > .05) light(`${src}-lit`, left, top, w, h, night*alpha);
+  const name = `ride/town-${town.look}-skyline`, key = marks.get(town.stop.id);
+  const part = (src, lit, left, top, w, h) => {
+    tile(`${src}${snow}`, left, top, w, h);
+    if (lit && night > .05) light(`${src}-lit`, left, top, w, h, night);
   };
   part(`${name}-back`, true, x - w/2, base - h, w, h);
-  if (key && !OFFSHORE.has(town.stop.id) && far > 0) {
-    const sw = 128*s*1.2, sh = 64*s*1.2;
-    part(`ride/site-${key}`, LIT_SITES.has(key), x - sw/2, base - 9*s - sh, sw, sh, far);
+  if (key && !OFFSHORE.has(town.stop.id)) {
+    const tall = SITE_HEIGHT[key]/2, sw = Math.min(WIDEST, (horizonOf(shown) - 6 - CROWN) / tall) * (.6 + .4*grow);
+    const foot = base - 9*s - grow*Math.max(0, base - 9*s - sw*tall - LOWEST);
+    part(`ride/site-${key}-near`, LIT_SITES.has(key), x - sw/2, foot - sw/2, sw, sw/2);
   }
   part(name, true, x - w/2, base - h, w, h);
-}
-
-// Inside the walls the houses would hide the landmark, so it stands at the heart of the town in front of them,
-// as wide as the walls allow. seen is how much of it is in view; the skyline's far copy fades as it comes in.
-function square(scene, town) {
-  const key = marks.get(town.stop.id);
-  if (!key) return null;
-  const { at, delta } = ground(scene, town), w = Math.min(256, 2*(town.wall*scene.unitsPerKm - 50)), x = at(0);
-  if (w < 128 || !dry(scene, x - w/2, x + w/2)) return null;
-  return { key, x, w, h: w/2, seen: clamp((Math.min(x + w/2, scene.span) - Math.max(x - w/2, 0)) / w), land: scene.landAt(delta(0)) };
-}
-function landmark(scene, town, lit) {
-  const sq = square(scene, town);
-  if (!sq?.seen || lit && !LIT_SITES.has(sq.key)) return;
-  const suffix = lit ? "-lit" : snowy(scene, sq.land, town.stop) ? "-snow" : "";
-  (lit ? scene.light : scene.tile)(`ride/site-${sq.key}-near${suffix}`, sq.x - sq.w/2, 137 - sq.h, sq.w, sq.h, lit ? scene.night : 1);
 }
 
 // A town whose landmark stands out at sea shows it on its island off the skyline, over the water, its fire lit at night
@@ -164,16 +157,16 @@ const OFFSHORE = new Set(["alexandria"]);
 function lighthouse(scene, town, lit) {
   const key = marks.get(town.stop.id);
   if (!OFFSHORE.has(town.stop.id) || !key || lit && scene.night < .05) return;
-  const { tile, light, unitsPerKm, lead, night, clock } = scene, grow = rise(town), s = (town.stop.kind === "city" ? 1 : .8) * (.6 + .4*grow);
-  const x = lead - town.g*unitsPerKm*PARALLAX - 150*s, far = clamp(1 - 2*(square(scene, town)?.seen ?? 0));
-  if (!far || [x - 75*s, x + 75*s].some((at) => scene.groundAt((at - lead) / unitsPerKm) !== "coast")) return;
+  const { tile, light, unitsPerKm, mid, night, clock } = scene, grow = rise(town), s = (town.stop.kind === "city" ? 1 : .8) * (.6 + .4*grow);
+  const x = scene.farX(-town.g, PARALLAX) - 150*s;
+  if ([x - 75*s, x + 75*s].some((at) => scene.groundAt((at - mid) / unitsPerKm) !== "coast")) return;
   const line = HORIZON + 6 + grow*6, w = 154*s, h = 77*s, left = x - w/2, top = line - 3*s - h;
   if (!lit) {
-    tile("ride/coast-islet", x - 75*s, line - 17*s, 150*s, 20*s, far);
-    tile(`ride/site-${key}`, left, top, w, h, far);
+    tile("ride/coast-islet", x - 75*s, line - 17*s, 150*s, 20*s);
+    tile(`ride/site-${key}`, left, top, w, h);
     return;
   }
-  const a = night*far, fx = left + w*100/192, fy = top + h*14/96, sweep = Math.sin(clock*.4);
+  const a = night, fx = left + w*100/192, fy = top + h*14/96, sweep = Math.sin(clock*.4);
   light(`ride/site-${key}-lit`, left, top, w, h, a);
   light("ride/coast-glitter-dusk-0", x - 30*s, line, 60*s, 14, a*.8);
   light("ride/coast-beam-r", fx, fy - 36*s, 300*s, 72*s, a*(.6 + .4*sweep));
@@ -188,10 +181,10 @@ const HOUSES = { china: "tile", tibet: "tibet", india: "india", syria: "stone", 
   gobi: "yurts", pamir: "yurts" };
 const SIZES = { orchard: [120, 36], canal: [140, 20], garden: [110, 30] };
 function country(scene, town) {
-  const { tile, span, season } = scene, { delta, km } = ground(scene, town);
+  const { tile, span, season } = scene, { delta, km } = fields(scene, town);
   for (let k = Math.floor(km(-160) / STEP); k * STEP < km(span + 160); k++) {
     const c = k*STEP, out = Math.abs(c) - town.wall - 1;
-    if (out < 0 || Math.abs(c) > REACH || riverAt(town, c) || !owns(scene, town, c)) continue;
+    if (out < 0 || Math.abs(c) > REACH || riverAt(scene, town, c) || !owns(scene, town, c)) continue;
     const roll = hash(`town:${town.stop.id}:${k}`);
     if (roll % 100 >= 95 - 70*out/(REACH - town.wall)) continue;
     const d = delta(c + (roll >>> 7) % 10 / 10*STEP*.6);
@@ -224,17 +217,18 @@ function walker(scene, look, x, foot, size, east, f, alpha = 1) {
   return (name) => [left + (east ? k[name][0] : k.w - k[name][0])*u, top + k[name][1]*u];
 }
 function traffic(scene, town) {
-  const { span, unitsPerKm, clock, still } = scene, { at, km } = ground(scene, town);
-  for (let k = Math.floor(km(-160) / SPAN); k * SPAN < km(span + 160); k++) {
-    const c0 = k*SPAN, out = Math.abs(c0) - town.wall;
-    if (out < 1 || out > 36 || !owns(scene, town, c0)) continue;
+  const { span, roadPerKm, clock, still } = scene, { at, km, delta } = ground(scene, town), every = spacing(scene, SPAN);
+  for (let k = Math.floor(km(-160) / every); k * every < km(span + 160); k++) {
+    const c0 = k*every, out = Math.abs(c0) - town.wall;
+    const aboard = scene.overRiver(delta(c0));
+    if (out < 1 || out > 36 && !aboard || !owns(scene, town, c0)) continue;
     const roll = hash(`road:${town.stop.id}:${k}`);
-    if (roll % 100 >= 80*(1 - out/36)) continue;
+    if (roll % 100 >= Math.max(80*(1 - out/36), aboard ? 35 : 0)) continue;
     let [look, load, size = .7] = ROAD[(roll >>> 7) % ROAD.length];
     if (town.look === "dunhuang" && (roll >>> 3) % 3 === 0) [look, load] = ["monk", null];
-    const east = !!((roll >>> 11) & 1), far = (roll >>> 12) & 1, scale = size * (far ? .82 : 1), foot = far ? 129 : 137;
+    const east = !!((roll >>> 11) & 1), far = (roll >>> 12) & 1 && !aboard, scale = size * (far ? .82 : 1), foot = far ? 129 : 137;
     const phase = (roll >>> 14) % LOOP, t = (clock + phase) % LOOP;
-    const speed = WALK[look].stride * scale * scene.unit / cycleOf(look) / unitsPerKm;
+    const speed = WALK[look].stride * scale * scene.unit / cycleOf(look) / roadPerKm;
     const x = at(c0 + (east ? 1 : -1) * speed * (t - LOOP/2));
     if (x < -120 || x > span + 120) continue;
     const f = still ? FRAMES : ((clock + phase) / cycleOf(look) * FRAMES) % FRAMES;
@@ -250,18 +244,18 @@ function traffic(scene, town) {
 // and walk back, or only stand. The far row stands a little up the street and smaller.
 const STRIDE_S = .16 * FRAMES;
 function townsfolk(scene, town) {
-  const { clock, still, unitsPerKm, unit, span } = scene, { at } = ground(scene, town);
-  for (const far of [1, 0]) for (let k = Math.ceil(-town.wall / 3); k * 3 < town.wall - 1; k++) {
+  const { clock, still, roadPerKm, unit, span } = scene, { at } = ground(scene, town), every = spacing(scene, 3);
+  for (const far of [1, 0]) for (let k = Math.ceil(-town.wall / every); k * every < town.wall - every/3; k++) {
     const roll = hash(`folk:${town.stop.id}:${k}:${far}`);
     if (roll % 10 < (far ? 6 : 4)) continue;
     const who = localOf(town.look, roll >>> 10), size = (.66 + (roll >>> 20) % 4 * .02) * (far ? .88 : 1);
-    const speed = FOLK[who].stride * size * unit / STRIDE_S / unitsPerKm;
+    const speed = FOLK[who].stride * size * unit / STRIDE_S / roadPerKm;
     const walk = 3 + (roll >>> 13) % 4, pause = 2 + (roll >>> 16) % 4, t = (clock + (roll >>> 5) % 97) % (2*(walk + pause));
     const idle = still || (roll >>> 24) % 4 === 0, back = !idle && t >= walk + pause;
     const moving = !idle && (t < walk || back && t < 2*walk + pause);
     const gone = idle ? 0 : back ? Math.max(0, 2*walk + pause - t) : Math.min(t, walk);
     const out = !!(roll & 1 << 9), east = out !== back;
-    const x = at(k*3 + (roll >>> 4) % 10 / 10 + (out ? 1 : -1) * gone * speed - walk * speed / 2);
+    const x = at(k*every + (roll >>> 4) % 10 / 30 * every + (out ? 1 : -1) * gone * speed - walk * speed / 2);
     if (x < -20 || x > span + 20 || !dry(scene, x)) continue;
     local(scene, who, x, far ? 134 : 139, size, east, moving ? (t % STRIDE_S) / STRIDE_S * FRAMES : FRAMES);
   }
@@ -289,33 +283,74 @@ function gates(scene, town, part) {
     tile(name, at(c) - 100, 0, 200, 180, suffix === "-lit" ? scene.night : 1);
 }
 
-// Baghdad's road crosses the Tigris on a bridge of boats outside the walls; Khotan's fords the river where the jade
-// is found, and searchers wade in it. Each takes the km [from, to] before the town's wall. The river's picture is
-// 70% water where the road crosses it.
-const RIVERS = { baghdad: { from: 3, to: 16, art: "tigris" }, khotan: { from: 3, to: 13, art: "jade" } };
-const riverAt = (town, c) => {
-  const spec = RIVERS[town.look];
-  return spec && c > -town.wall - spec.to - 4 && c < -town.wall - spec.from + 4;
-};
-function river(scene, town, part) {
-  const spec = RIVERS[town.look];
-  if (!spec) return;
-  const { tile, clock, still, span } = scene, { at } = ground(scene, town);
-  const l = at(-town.wall - spec.to), r = at(-town.wall - spec.from), mid = (l + r)/2, w = (r - l)/.7;
-  const bob = still ? 0 : Math.sin(clock*1.4);
+// Khotan's road fords the river where the jade is found, and searchers wade in it. It takes the fields' km [from, to]
+// before the town's wall. Its picture is 70% water where the road crosses it.
+const JADE = { from: 3, to: 13 };
+const riverAt = (scene, town, c) => town.stop.id === scene.river?.town.stop.id ? scene.river.from < scene.partyAt - town.g + c && scene.partyAt - town.g + c < scene.river.to
+  : town.look === "khotan" && c > -town.wall - JADE.to - 4 && c < -town.wall - JADE.from + 4;
+function river(scene, town) {
+  if (town.look !== "khotan") return;
+  const { tile, clock, still, span } = scene, wall = ground(scene, town).at(-town.wall);
+  const l = wall - JADE.to*scene.unitsPerKm, r = wall - JADE.from*scene.unitsPerKm, mid = (l + r)/2, w = (r - l)/.7;
   if (mid + w/2 < 0 || mid - w/2 > span || !dry(scene, l, r)) return;
-  if (part === "verge") {
-    tile(`ride/town-${spec.art}`, mid - w/2, 96, w, 84);
-    if (spec.art === "tigris") {
-      tile("guffa-a", mid - w*.12, 120 + bob*.4, 14, 14);
-      tile("skiff-a-r", mid + w*.05, 104 + bob*.6, 20, 20);
-      tile("ride/town-tigris-bridge", l - 10, 130, r - l + 20, 40);
-    } else for (const [dx, y, n] of [[-.3, 126, 0], [.02, 116, 1], [.24, 168, 2]]) {
-      const f = still ? "a" : Math.floor(clock*.7 + n) % 2 ? "b" : "a";
-      tile(`washer-${f}${n % 2 ? "-r" : ""}`, mid + dx*w, y - 15, 22, 19);
+  tile("ride/town-jade", mid - w/2, 96, w, 84);
+  for (const [dx, y, n] of [[-.3, 126, 0], [.02, 116, 1], [.24, 168, 2]]) {
+    const f = still ? "a" : Math.floor(clock*.7 + n) % 2 ? "b" : "a";
+    tile(`washer-${f}${n % 2 ? "-r" : ""}`, mid + dx*w, y - 15, 22, 19);
+  }
+}
+
+// The Tigris lies before Baghdad's walls, BROAD units of road from bank to bank or as much of it as the last town
+// leaves room for, and at most BROADEST km. l and r are where its banks
+// begin and from and to the same in km from the party, or null where there is no river near.
+const BROAD = 2000, BROADEST = 80, BANK = 170, NARROW = 13;
+function tigris(scene) {
+  if (scene.sea) return null;
+  const towns = arrivals(scene.route, scene.km, Infinity), town = towns.find((t) => t.look === "baghdad");
+  if (!town || Math.abs(town.g) > BROADEST + 90) return null;
+  const { unitsPerKm, roadPerKm } = scene, { at, delta } = ground(scene, town), gap = 3*unitsPerKm/roadPerKm;
+  const last = towns.filter((t) => t.g > town.g).sort((a, b) => a.g - b.g)[0];
+  const room = last ? last.g - town.g - last.wall - town.wall - 2*gap : 0, c = -town.wall - gap;
+  if (!last) return null;
+  const wide = Math.max(NARROW*unitsPerKm/roadPerKm, Math.min(BROAD/roadPerKm, BROADEST, room));
+  const l = at(c - wide), r = at(c);
+  return dry(scene, l, r) ? { town, l, r, from: delta(c - wide), to: delta(c) } : null;
+}
+
+// The rows of open water, each with how much of the road's pace it passes at: the far shore goes with the fields.
+const REACHES = [[92, 120, .25], [120, 133, .6], [133, 180, 1]], STRETCH = 384, DECK = 240;
+function broad(scene, part) {
+  const { tile, clipped, clock, still, span, scroll, travel, river: { l, r } } = scene;
+  if (r < 0 || l > span) return;
+  const bank = Math.min(BANK, (r - l)/2), wave = still ? 0 : Math.floor(clock*.9) % 2, land = bank*.24;
+  // Lays a picture w by h, its top at y, over and over from x0 on, and shows it between from and to in rows y0 to y1.
+  const repeat = (src, [w, h], x0, y, from, to, y0 = y, y1 = y + h) => clipped(from, to, y0, y1, (box) => {
+    for (let x = x0 + Math.floor((Math.max(0, from) - x0) / w)*w; x < Math.min(span, to); x += w) tile(src, x, y, w, h, 1, box);
+  });
+  if (part === "front") return repeat("ride/town-tigris-rail", [DECK, 14], l + land, 144, l + land, r - land);
+  for (const [y0, y1, near] of REACHES)
+    repeat(`ride/town-tigris-water-${wave}`, [STRETCH, 88], -(scroll*(1 - near) + travel*near) % STRETCH, 92, l + bank, r - bank, y0, y1);
+  tile(`ride/town-tigris-bank-l-${wave}`, l, 92, bank, 88);
+  tile(`ride/town-tigris-bank-r-${wave}`, r - bank, 92, bank, 88);
+  boats(scene, l + bank, r - bank);
+  repeat("ride/town-tigris-bridge", [DECK, 44], l + land, 122, l + land, r - land);
+}
+
+// Round basket boats, skiffs and sails out on the water, drifting; one that nears the bank fades from sight.
+const CRAFT = [["guffa", 13, 14], ["skiff", 20, 20], ["felucca", 26, 32], ["guffa", 13, 14]], EVERY = 105;
+function boats(scene, l, r) {
+  const { tile, clock, still, span, scroll, travel } = scene;
+  for (const [n, [y, near]] of [[117, .3], [125, .6]].entries()) {
+    const gone = scroll*(1 - near) + travel*near;
+    for (let k = Math.floor((gone - 60) / EVERY); k*EVERY < gone + span + 60; k++) {
+      const roll = hash(`boat:${n}:${k}`);
+      if (roll % 10 < 3) continue;
+      const [name, w, h] = CRAFT[(roll >>> 4) % CRAFT.length], size = n ? 1 : .78, east = (roll >>> 7) & 1, beat = clock*.7 + roll % 9;
+      const x = k*EVERY - gone + (roll >>> 9) % 60 + (still ? 0 : Math.sin(clock*.05 + roll % 6)*14);
+      const alpha = clamp(Math.min(x - l, r - x) / 30), foot = y + (roll >>> 13) % 4 + (still ? 0 : Math.sin(beat*2)*.4);
+      if (alpha > 0) tile(`${name}-${!still && Math.floor(beat) % 2 ? "b" : "a"}${east ? "-r" : ""}`, x - w*size/2, foot - h*size, w*size, h*size, alpha);
     }
   }
-  if (part === "front" && spec.art === "tigris") tile("ride/town-tigris-rail", l - 10, 130, r - l + 20, 40);
 }
 
 // A festival dresses the street of its town: decorations over the road, stalls, a crowd, a fire, lamps, a
@@ -323,7 +358,7 @@ function river(scene, town, part) {
 function festival(scene, depth) {
   const f = scene.fete;
   if (!f) return;
-  const { tile, light, clock, still, night, unit, span } = scene, { at, delta } = ground(scene, f), dark = night > .05;
+  const { tile, light, clock, still, night, unit, span } = scene, { at: along, delta } = ground(scene, f), at = (c) => along(spacing(scene, c)), dark = night > .05;
   const has = (k) => f.kit.has(k) || f.kit.has(`${k}@night`) && night > .35;
   if (at(-6) > span + 160 || at(6) < -160 || !dry(scene, at(-6), at(6))) return;
   const decor = DECOR.find((d) => has(d));
@@ -394,13 +429,12 @@ export function field(scene) {
 // Each part's lights are drawn right after it, so what stands before them hides them.
 export function verge(scene) {
   const dark = scene.night > .05;
+  if (scene.river) broad(scene, "verge");
   each(scene, (town) => {
     if (dark) lighthouse(scene, town, true);
-    river(scene, town, "verge");
+    river(scene, town);
     streets(scene, town, "street");
     if (dark) streets(scene, town, "lit");
-    landmark(scene, town, false);
-    if (dark) landmark(scene, town, true);
     gates(scene, town, "back");
     if (dark) gates(scene, town, "back-lit");
     traffic(scene, town);
@@ -410,8 +444,8 @@ export function verge(scene) {
 }
 
 export function front(scene) {
+  if (scene.river) broad(scene, "front");
   each(scene, (town) => {
-    river(scene, town, "front");
     gates(scene, town, "front");
     if (scene.night > .05) gates(scene, town, "front-lit");
   });

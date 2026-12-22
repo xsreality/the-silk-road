@@ -88,8 +88,8 @@ const smooth = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2*x
 export function prepare(scene) {
   const out = scene.life = { sky: [], far: [], field: [], verge: [], lights: [], front: [], air: [] };
   if (scene.hide.has("life")) return;
-  const { span, unit, lead, unitsPerKm, km, route, groundX, groundAt, landAt, season, sky, clock, sea, working, here } = scene;
-  const g0 = groundX(0), party = (lead - g0) / unitsPerKm, way = route.key, day = sky.night < .5;
+  const { span, unit, lead, unitsPerKm, km, route, groundX, roadX, partyAt: party, groundAt, landAt, season, sky, clock, sea, working, here } = scene;
+  const g0 = groundX(0), way = route.key, day = sky.night < .5;
   const lo = km + (-100 - g0) / unitsPerKm, hi = km + (span + 100 - g0) / unitsPerKm;
   const site = here.site, crossing = here.crossing;
   const clear = (d, room = 30) => !(site && Math.abs(d - site.delta) < room) && !(crossing && Math.abs(d - crossing.delta) < 12);
@@ -111,7 +111,7 @@ export function prepare(scene) {
   const slots = (name, every, draw) => {
     for (let k = Math.floor(lo / every); k * every <= hi; k++) {
       const roll = hash(`${name}:${way}:${k}`), at = k*every + (roll >>> 8) % 1000 / 1000 * every;
-      if (at >= lo && at <= hi) draw(at - km, roll);
+      if (at >= lo && at <= hi && !(name !== "skein" && scene.overRiver(at - km))) draw(at - km, roll);
     }
   };
   // How far the party has come past a point on the ground, in units: below zero while it is still ahead.
@@ -160,12 +160,12 @@ export function prepare(scene) {
   });
   if (day) slots("skein", 70, (d, roll) => {
     if (roll % 100 >= 40 || !FITS.cranes(landAt(d), groundAt(d), season)) return;
-    const west = (roll >>> 4) & 1, x = lead + (d - party)*unitsPerKm*.5;
+    const west = (roll >>> 4) & 1, x = scene.farX(d - party, .5);
     put("far", "life-cranes-fly", Math.floor(clock*1.5), x, 46 + (roll >>> 9) % 24, 1.15, !!west);
   });
   // At a crossing, animals come down to drink; a noria turns where the land is watered, cranes wade in spring and
   // autumn, and a halted party's own animal goes to the water.
-  if (crossing && Math.abs(crossing.delta) < 60) {
+  if (crossing && !scene.river && Math.abs(crossing.delta) < 60) {
     const cx = groundX(crossing.delta), roll = hash(`drink:${way}:${Math.round(crossing.km)}`), l = landAt(crossing.delta), t = groundAt(crossing.delta);
     if (FITS.wheel(l, t)) put("field", "life-wheel", Math.floor(clock), cx + 18, 121, .85);
     if (FITS.cranes(l, t, season) && day) put("field", "life-cranes", Math.floor(clock/2), cx - 40, 118, 1);
@@ -181,7 +181,7 @@ export function prepare(scene) {
   // Small birds feed on the verge and scatter as the party comes close.
   if (day) slots("birds", 11, (d, roll) => {
     if (roll % 100 >= 35 || !FITS.birds(landAt(d), groundAt(d))) return;
-    const x0 = groundX(d), run = past(x0, 110);
+    const x0 = roadX(d), run = past(x0, 110);
     if (run <= 0) return void put("verge", "life-birds", Math.floor(clock), x0, 133, 1.4, !!(roll & 1));
     for (let i = 0; i < 3; i++) {
       const x = x0 + i*6*unit + run*1.2, y = 130 - run*.5 - i*4;
@@ -193,8 +193,8 @@ export function prepare(scene) {
     const EVERY = 18, path = (scene.trip.path ?? []).join(">");
     for (let k = Math.floor((km - 30) / EVERY); k * EVERY < km + 30; k++) {
       const roll = hash(`hamlet:${path}:${k}`), d = k*EVERY + (roll >>> 4) % 10 - km, kid = hash(`child:${way}:${k}`);
-      if (roll % 10 < 4 || kid % 100 >= 28 || !clear(d, 30) || ["dunes", "sand"].includes(groundAt(d)) || WATERSIDE.has(groundAt(d))) continue;
-      const x0 = groundX(d) + 24*unit, run = past(x0, 50), runs = (kid >>> 8) & 1, R = 300*unit;
+      if (roll % 10 < 4 || kid % 100 >= 28 || !clear(d, 30) || ["dunes", "sand"].includes(groundAt(d)) || WATERSIDE.has(groundAt(d)) || scene.overRiver(d)) continue;
+      const x0 = roadX(d) + 24*unit, run = past(x0, 50), runs = (kid >>> 8) & 1, R = 300*unit;
       if (!runs || run <= 0) {
         const close = Math.abs(x0 - lead) < 260*unit;
         put("verge", "life-child-wave", close ? Math.floor(clock*1.5) : 0, x0, 133, .6, x0 > lead + 40*unit);
@@ -222,7 +222,8 @@ function dolphins(scene, out, put) {
   });
 }
 
-// The rare encounter in view, if any.
+// The rare encounter in view, if any. Those met on the road itself pass with it, the rest with the fields.
+const ON_ROAD = new Set(["wedding", "pilgrims", "falconer", "cargo", "musician"]);
 function rare(scene, out, put, glow) {
   const { lead, unit, span, km, route, groundX, groundAt, season, sky, clock, sea, working, night } = scene;
   const day = sky.night < .5;
@@ -236,12 +237,12 @@ function rare(scene, out, put, glow) {
       out.air.push(["veil", "#0a1039", dark*.42]);
       continue;
     }
-    const x = groundX(d);
-    if (Math.abs(d) > 2*REACH) continue;
+    const x = ON_ROAD.has(e.kind) ? scene.roadX(d) : groundX(d);
+    if (Math.abs(d) > 2*REACH || scene.overRiver(d)) continue;
     const roll = hash(`rare:${route.key}:${e.at}`), lit = night > .3;
     if (e.kind === "wedding" || e.kind === "pilgrims") {
       // Walking toward the party along the verge, a little faster than the ground goes by.
-      const go = x - (km - e.at) * scene.unitsPerKm * .3, f = working ? Math.floor(clock*5) : 0;
+      const go = x - (km - e.at) * scene.roadPerKm * .3, f = working ? Math.floor(clock*5) : 0;
       if (e.kind === "wedding") {
         const file = [["life-drummer", 0], ["life-guest", 34], ["life-bride", 76], ["life-guest", 122]];
         for (const [i, [name, off]] of file.entries()) {

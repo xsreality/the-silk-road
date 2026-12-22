@@ -1312,36 +1312,111 @@ def samarkand():
     street("samarkand", "samarkand", 75, extra=chorsu)
 
 
+# The Tigris stands from row 92 of the view to its foot, with its water from FAR down, and TIGRIS units to a repeat.
+TIGRIS, FAR, WATER = 384, 42, ramp("3a5058 4a6670 5e7c80 7a9690 9cb0a4 c4ccbc", 6)
+
+
+def tigris_water(p, water, frame):
+    """Brown-green water: paler far off, its ripples longer and wider apart as they come nearer."""
+    near = np.clip((p.yy - FAR) / (p.H - FAR), 0, 1)
+    fine, long = (np.roll(noise((p.H, p.W), size, seed), 9 * frame, 1) for size, seed in (((1, 7), 301), ((1.6, 22), 302)))
+    swell = noise((p.H, p.W), (9, 70), 303) * 0.5
+    ripple = fine * (1 - near) + long * near
+    lv = 3.3 - near * 1.2 + swell + p.dither * 0.5 + (ripple > 0.24) * 1.3 - (ripple < -0.3) * 0.8
+    lv -= (p.yy < FAR + 14) * np.clip(noise((p.H, p.W), (30, 5), 304) * 4 + 0.6, 0, 1.4)
+    p.fill(water, WATER[np.clip(lv, 0, 5).astype(int)])
+
+
+def reeds(p, x, foot, h, n):
+    """A clump of reeds, some with brown heads."""
+    for _ in range(n):
+        rx, rh, lean = x + p.rng.normal(0, n * 0.55), h * p.rng.uniform(0.6, 1), p.rng.uniform(-0.18, 0.18)
+        colour = hexes(p.rng.choice(["5c6a34", "78843e", "97994e", "4a5a30"]))[0]
+        for i in range(int(rh)):
+            m = p.rect(round(rx + lean * i) % p.W, round(foot - i), round(rx + lean * i) % p.W + 1, round(foot - i) + 1)
+            p.fill(m, hexes("6e4428")[0] if h > 13 and rh > h * 0.82 and i > rh * 0.72 else colour)
+
+
 def tigris():
-    """The Tigris below Baghdad: a broad brown river reaching to the horizon with a bridge of boats across it far off,
-    and the bridge of boats the road crosses on, with its near rail."""
-    def far_bridge(p, water, t):
-        row = (p.yy >= 14) & (p.yy < 17) & binary_dilation(water, iterations=2)
-        p.fill(row, PAL["wood"][2])
-        for x in range(0, p.W, 6):
-            p.fill(p.rect(x, 17, x + 4, 19) & binary_dilation(row, iterations=3) & water, PAL["wood"][1])
-        for x, y in ((210, 46), (300, 64)):
-            p.fill(p.rect(x, y, x + 20, y + 4), PAL["wood"][1])
-            p.fill(p.rect(x + 9, y - 16, x + 10, y), PAL["wood"][1])
-            p.fill(p.rect(x + 10, y - 14, x + 19, y - 2) & (p.xx - x - 10 < (p.yy - y + 14) * 0.8), hexes("e8e0cc")[0])
-    river_band("tigris", ramp("3a5058 4a6670 5e7c80 7a9690 9cb0a4 c4ccbc", 6), 81, far_bridge)
-    b = Pic(150, 40, 83)
-    for x in range(10, b.W - 30, 34):
-        hull = (np.abs(b.xx - x - 14) < 16 - np.clip(b.yy - 52, 0, 99) * 1.2) & (b.yy >= 44) & (b.yy < 60)
-        b.fill(hull, PAL["wood"][np.clip((3 - (b.yy - 44) / 8 + b.dither * 0.5).astype(int), 0, 5)])
-    b.fill(b.rect(0, 30, b.W, 44), PAL["wood"][np.clip((3 + ((b.xx % 10) == 0) * -1 + b.dither * 0.5).astype(int), 0, 5)])
-    b.fill(b.rect(0, 30, b.W, 32), PAL["wood"][5])
-    b.fill(b.rect(0, 42, b.W, 44), PAL["wood"][1])
-    for x in range(4, b.W, 24):
-        b.fill(b.rect(x, 14, x + 3, 32), PAL["wood"][2])
-    b.fill(b.rect(0, 14, b.W, 17), PAL["wood"][3])
+    """The Tigris before Baghdad, a broad river the road crosses on a bridge of boats: a stretch of open water that
+    repeats, with palms on its far shore, the bank at either end, and the bridge and its near rail, which repeat too."""
+    for frame in (0, 1):
+        p = Pic(TIGRIS, 88, 81)
+        shore = FAR + noise((1, p.W), 40, 82)[0] * 3
+        water = p.yy >= shore
+        tigris_water(p, water, frame)
+        rim = (p.yy < shore) & (p.yy >= shore - 4 - noise((1, p.W), 14, 83)[0] * 2)
+        p.fill(rim, PAL["mud"][np.clip((3 + p.dither + p.grain).astype(int), 0, 5)], haze=0.12)
+        for i in range(16):
+            x = int(p.rng.uniform(20, p.W - 20))
+            p.stamp(palm(int(p.rng.uniform(26, 40)), 500 + i), x, FAR - 1, haze=0.14)
+        for x in p.rng.uniform(0, p.W, 34):
+            reeds(p, x, FAR + 1, p.rng.uniform(5, 10), int(p.rng.integers(3, 7)))
+        p.save(f"town-tigris-water-{frame}", snow=False, lit=False)
+
+        for side, seed in (("l", 84), ("r", 86)):
+            p = Pic(170, 88, seed)
+            s = np.clip((p.yy - FAR) / (p.H - FAR), 0, 1)
+            edge = p.W * 0.92 * (1 - s) ** 1.7 + noise((p.H, 1), 16, seed) * 9 + 5
+            x = p.xx if side == "l" else p.W - 1 - p.xx
+            water = (p.yy >= FAR) & (x > edge)
+            tigris_water(p, water, frame)
+            rim = binary_dilation(water, iterations=5) & ~water
+            p.fill(rim, PAL["mud"][np.clip((3 + p.dither + p.grain * 1.5).astype(int), 0, 5)])
+            p.fill(water & binary_dilation(rim, iterations=2), WATER[4])
+            # The road's own rows are kept clear for the bridge to land on.
+            for y in [*range(FAR + 4, 78, 4), *range(138, p.H, 5)]:
+                at = edge[y, 0] + p.rng.uniform(-10, 3)
+                if at > 6:
+                    reeds(p, at if side == "l" else p.W - 1 - at, y, 9 + (y - FAR) * 0.13, int(p.rng.integers(3, 9)))
+            p.save(f"town-tigris-bank-{side}-{frame}", snow=False, lit=False)
+
+    wood = PAL["wood"]
+    b = Pic(240, 44, 87)
+    # The boats lie side by side, bows to the viewer, each with its stem, its strakes and its line on the water.
+    for x in range(30, b.W, 60):
+        half = 24 * np.sqrt(np.clip(1 - (np.clip(b.yy - 62, 0, 25) / 25) ** 2.6, 0, 1))
+        d = np.abs(b.xx - x)
+        hull = (d < half) & (b.yy >= 66) & (b.yy < 86)
+        b.fill(hull, wood[np.clip((3.4 - d / 11 - (b.yy - 66) / 11 + (b.xx < x) * 0.7 - ((b.yy - 66) % 6 == 0) * 0.9
+                                   + b.dither * 0.4).astype(int), 0, 5)])
+        b.fill(hull & (d < 2), wood[4])
+        b.fill((d < half + 5) & (b.yy >= 85) & (b.yy < 87) & (b.dither < 0.25), WATER[5])
+    # Boards run along the bridge, wider the nearer they lie, each row laid in lengths of its own.
+    bleached = ramp("5a3c2a 7c5840 9c7654 b8926a ceac82 e0c49c", 6)
+    deck, rng = b.rect(0, 22, b.W, 66), np.random.default_rng(88)
+    rows = [22, 24, 27, 30, 34, 38, 43, 48, 54, 60, 66]
+    worn = noise((b.H, b.W), (1, 26), 89) * 0.8
+    for n, (y0, y1) in enumerate(zip(rows, rows[1:])):
+        length = b.W // [8, 6, 5, 8, 6, 5, 4, 6, 5, 4][n]
+        along = (b.xx + int(rng.integers(0, length))) % b.W
+        board = rng.uniform(-0.55, 0.55, b.W // length + 1)[along // length]
+        joint = (along % length == 0) & (b.yy > y0)
+        lv = 3.6 + board + worn - (b.yy == y0) * 1.6 + (b.yy == y0 + 1) * 0.4 - joint * 1.3 - (n < 2) * 0.8 + b.dither * 0.35
+        b.fill(b.rect(0, y0, b.W, y1), bleached[np.clip(lv, 0, 5).astype(int)])
+    # Straw is strewn where the animals walk.
+    straw = deck & (b.yy > 34) & (b.yy < 62) & (noise((b.H, b.W), (1, 5), 90) > 0.5)
+    b.fill(straw, hexes("c8a25c")[0])
+    b.fill(b.rect(0, 66, b.W, 68), wood[5])
+    b.fill(b.rect(0, 68, b.W, 72), wood[np.clip((2 + b.dither * 0.5 - (b.xx % 60 == 0)), 0, 5).astype(int)])
+    b.fill(b.rect(0, 72, b.W, 73), wood[0])
+    for x in range(8, b.W, 24):
+        b.fill(b.rect(x, 5, x + 3, 24), wood[2])
+        b.fill(b.rect(x, 5, x + 1, 24), wood[4])
+    b.fill(b.rect(0, 7, b.W, 9), wood[4])
+    b.fill(b.rect(0, 9, b.W, 10), wood[1])
+    b.fill(b.rect(0, 15, b.W, 16), wood[3])
     b.save("town-tigris-bridge", snow=False, lit=False)
-    r = Pic(150, 40, 84)
-    for x in range(2, r.W, 24):
-        r.fill(r.rect(x, 50, x + 4, 76), PAL["wood"][3])
-        r.fill(r.rect(x, 50, x + 1, 76), PAL["wood"][4])
-    r.fill(r.rect(0, 52, r.W, 56), PAL["wood"][4])
-    r.fill(r.rect(0, 56, r.W, 57), PAL["wood"][1])
+
+    r = Pic(240, 14, 91)
+    for x in range(24, r.W, 48):
+        r.fill(r.rect(x - 2, 2, x + 2, 28), wood[3])
+        r.fill(r.rect(x - 2, 2, x - 1, 28), wood[5])
+        r.fill(r.rect(x - 3, 2, x + 3, 4), wood[4])
+    t = ((r.xx - 24) % 48) / 48
+    sag = np.round(6 + 22 * t * (1 - t))
+    r.fill((r.yy == sag) | (r.yy == sag + 1), hexes("d8b888")[0])
+    r.fill(r.yy == sag + 2, hexes("6a4a30")[0])
     r.save("town-tigris-rail", snow=False, lit=False)
 
 

@@ -47,7 +47,7 @@ function deliver(alerts, list, now) {
 }
 
 // An agent's trip as the map draws it: its own record, at the place of its expedition.
-const OVERLAY = new Set(["home", "path", "start", "km", "lap", "d", "back"]);
+const OVERLAY = new Set(["home", "path", "start", "km", "rate", "lap", "d", "back"]);
 function riding(trip, at) {
   if (!trip) return trip;
   return new Proxy(trip, {

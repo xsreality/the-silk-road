@@ -309,6 +309,6 @@ export const haltOf = (e) => e.runFrom != null ? null : e.halt ?? e.at;
 // Where an expedition stands, shaped like a caravan's trip so the map draws it as it draws any other.
 export function tripOf(e) {
   const r = routeOf(e.path);
-  return { home: e.home, path: e.path, start: e.start, km: e.km, lap: e.legs, d: Math.max(0, Math.min(1, (e.km - e.start) / r.km)),
+  return { home: e.home, path: e.path, start: e.start, km: e.km, rate: e.rate, lap: e.legs, d: Math.max(0, Math.min(1, (e.km - e.start) / r.km)),
     back: endOf(e) === e.home && e.path[0] !== e.home };
 }

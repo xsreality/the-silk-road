@@ -14,7 +14,7 @@ const clamp = (x) => Math.min(1, Math.max(0, x));
 
 // What lies at x on the picture: "coast", "lagoon" or null for land. Edges between lands wind, so this is approximate.
 const waterAt = (scene, x) => {
-  const km = (x - scene.lead) / scene.unitsPerKm, p = scene.pieces.find((q) => km < q.to) ?? scene.pieces.at(-1);
+  const km = (x - scene.mid) / scene.unitsPerKm, p = scene.pieces.find((q) => km < q.to) ?? scene.pieces.at(-1);
   const t = p.step ?? p.land.terrain;
   return WATERS.has(t) ? t : null;
 };
@@ -58,8 +58,8 @@ function glitter(scene, run) {
 
 // Ships far out, each on a lane of its own: sails crossing, and near a port ships riding at anchor.
 function ships(scene) {
-  const { km, route, lead, unitsPerKm, span, clock, still, towns } = scene, EVERY = 24;
-  const party = (lead - scene.groundX(0)) / unitsPerKm, port = towns?.some((t) => Math.abs(t.g) < 60);
+  const { km, route, partyAt: party, farX, unitsPerKm, span, clock, still, towns } = scene, EVERY = 24;
+  const port = towns?.some((t) => Math.abs(t.g) < 60);
   const lo = km - span / unitsPerKm / PARALLAX, hi = km + span / unitsPerKm / PARALLAX;
   for (let k = Math.floor(lo / EVERY); k * EVERY < hi; k++) {
     const roll = hash(`sail:${route.key}:${k}`);
@@ -67,7 +67,7 @@ function ships(scene) {
     const depth = (roll >>> 8) % 3, anchored = port && (roll >>> 11) % 3 > 0, east = !!((roll >>> 4) & 1);
     const [w, line] = [[16, 95], [22, 99], [30, 104]][depth];
     const speed = anchored || still ? 0 : 3 + depth*1.5, t = ((clock * speed + (roll >>> 14) % LOOP) % LOOP + LOOP) % LOOP;
-    const x = lead + (k*EVERY + (roll >>> 20) % EVERY - km - party) * unitsPerKm * PARALLAX + (east ? 1 : -1) * (t - LOOP/2);
+    const x = farX(k*EVERY + (roll >>> 20) % EVERY - km - party, PARALLAX) + (east ? 1 : -1) * (t - LOOP/2);
     if (x + w < 0 || x - w > span) continue;
     const kind = depth === 0 && waterAt(scene, x) === "lagoon" ? "lagoon" : "coast";
     if (!over(scene, x - w/2, x + w/2, kind)) continue;
