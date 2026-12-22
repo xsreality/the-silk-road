@@ -2,7 +2,7 @@
 // road as it is now: the first copy to ask in a moment moves it and delivers its news, the others are given the same
 // answer. So which copy draws first changes nothing.
 import { agents, spaces, notify, window, terminalRows } from "herdr";
-import { advance, amend, duration, mapIsOpen, chart, chronicleOnce, flush, stopAt } from "./journey.js";
+import { advance, amend, duration, mapIsOpen, chart, chronicleOnce, flush, stopAt, wipe } from "./journey.js";
 import { meetings } from "./encounters.js";
 import { listen, option } from "./sounds.js";
 import { herald, visitsAt, FAMOUS } from "./famous.js";
@@ -86,29 +86,40 @@ function company_(keeper, n, space, e, members, now) {
   }
 }
 
-// Each space's expedition moved to now. Returns the agents' trips as drawn, and who rides together.
-function expeditions(keeper, list, trips, now) {
+// Each space's expedition moved to now, or null in the Classic style.
+function ride(list, now) {
   const l = book.ledger;
-  if (!l || book.readOnly || l.settings.style !== "expedition") return { view: trips, company: null };
+  if (!l || book.readOnly || l.settings.style !== "expedition") return null;
   const bySpace = new Map(), known = new Map(spaces().map((sp) => [sp.id, sp]));
   for (const a of list) bySpace.set(a.space, [...(bySpace.get(a.space) ?? []), a]);
-  const events = [], stretches = [], visits = visitsAt(now);
+  const events = [], stretches = [], parties = [];
   let changed = false, halted = false;
   for (const [id, members] of bySpace) {
     const s = spaceFor(l, known.get(id) ?? { id, name: members[0].space_name }, members, now);
     const e = l.expeditions[s.expedition], before = e.km, halt = e.halt, ev = [];
     stretches.push(...moveExpedition(l, e, members, now, ev));
-    for (const x of ev) tell(keeper, x, s);
     events.push(...ev);
     if (e.km !== before) changed = true;
     if (e.halt !== halt) halted = true;
-    const trip = tripOf(e), news = accompany(l, e, trip, visits, now, stopAt(trip).place?.id ?? e.path[0]);
-    for (const n of news) company_(keeper, n, s, e, members, now);
-    if (news.length) halted = true;
+    parties.push({ s, e, members, ev });
   }
   // An expedition whose agents have all gone halts where its work stopped.
   for (const e of Object.values(l.expeditions)) {
     if (e.runFrom != null && !bySpace.has(e.space)) { moveExpedition(l, e, [], now, events); changed = true; }
+  }
+  return { l, parties, events, stretches, changed, halted };
+}
+
+// Tells the news of the expeditions as moved. Returns the agents' trips as drawn, and who rides together.
+function expeditions(keeper, list, trips, moved, now) {
+  if (!moved) return { view: trips, company: null };
+  const { l, parties, events, stretches, changed } = moved, visits = visitsAt(now);
+  let { halted } = moved;
+  for (const { s, e, members, ev } of parties) {
+    for (const x of ev) tell(keeper, x, s);
+    const trip = tripOf(e), news = accompany(l, e, trip, visits, now, stopAt(trip).place?.id ?? e.path[0]);
+    for (const n of news) company_(keeper, n, s, e, members, now);
+    if (news.length) halted = true;
   }
   if (stretches.length) chart(keeper, now, stretches);
   const news = halted || events.some((x) => x.kind !== "visit");
@@ -142,8 +153,12 @@ export function step(keeper, now = Date.now()) {
     return last.road;
   }
   openBook(keeper, now);
-  const { trips, events, fog, alerts } = advance(keeper, list, now);
-  const { view, company } = expeditions(keeper, list, trips, now);
+  // The expeditions move first, so that what is told of an agent is told of where its party is.
+  const moved = ride(list, now), rides = new Map(moved?.parties.flatMap(({ e, members }) => members.map((a) =>
+    [a.address, { trip: tripOf(e), others: members.some((b) => b !== a && b.status === "working") }])));
+  if (moved) amend(keeper, now, wipe);
+  const { trips, events, fog, alerts } = advance(keeper, list, now, (a) => rides.get(a.address) ?? null);
+  const { view, company } = expeditions(keeper, list, trips, moved, now);
   // Reconcile stops and absences at the previous rate before applying a new layout
   // default. Otherwise a saved running trip can gain a weekend on the first draw.
   followPace(now);

@@ -167,9 +167,21 @@ function paint(fog, route, a, b, now) {
   return hit;
 }
 
+// Deletes the starts and stops told of agents before they were told by where their party is. True if there were any to
+// look at: it happens once for a record.
+export function wipe(road) {
+  if (road.byParty) return false;
+  const keep = (kind) => kind === "trade" || kind === "famous" || kind === "feast" || kind === "letter";
+  for (const t of Object.values(road.trips)) t.log = (t.log ?? []).filter((e) => keep(e.kind));
+  road.events = road.events.filter((e) => keep(e.status));
+  return road.byParty = true;
+}
+
 // Moves every agent's journey on to now. Working time only ever adds up, so a caravan that stops camps where
 // it stands and rides on from there. Returns the journeys, the chronicle, the map's paint, and any alerts to raise.
-export function advance(keeper, list, now) {
+// `partyOf(agent)` gives the party an agent rides with, as { trip, others }: its trip, and whether another member works.
+// What is told is then told of that trip, and the party charts the map and passes places itself.
+export function advance(keeper, list, now, partyOf = () => null) {
   open(keeper);
   const { trips, fog, events } = road, alerts = [];
   let dirty = false, painted = false;
@@ -179,7 +191,7 @@ export function advance(keeper, list, now) {
     dirty = true;
   };
   for (const a of list) {
-    const known = a.address in trips;
+    const known = a.address in trips, party = partyOf(a);
     const t = trips[a.address] ?? (trips[a.address] = { worked: 0, from: null, last: null, u: null, waited: 0, log: [] });
     t.log ??= [];
     const name = nameOf(a), start = a.since ?? now, changed = a.status !== t.last;
@@ -193,7 +205,7 @@ export function advance(keeper, list, now) {
       t.trouble = 0;
     }
     t.home ??= homeOf(a.space);
-    const home = PLACE[t.home]?.name ?? "home";
+    const home = PLACE[(party?.trip ?? t).home]?.name ?? "home";
     const total = (t.worked + (t.from != null ? now - t.from : 0)) * SPEED;
     const [from, worked] = moving ?? [t.from, t.worked];
     const whenAt = (k) => Math.round(Math.min(now, from != null ? from + k / SPEED - worked : start));
@@ -205,8 +217,8 @@ export function advance(keeper, list, now) {
     for (let guard = 0; guard < 200; guard++) {
       const r = routeOf(t.path), end = t.start + r.km, to = Math.min(total, end);
       if (to > k) {
-        if (paint(fog, r, k - t.start, to - t.start, now)) painted = true;
-        if (t.km != null && t.km > 0) {
+        if (!party && paint(fog, r, k - t.start, to - t.start, now)) painted = true;
+        if (!party && t.km != null && t.km > 0) {
           for (const p of r.stops.slice(1, -1)) {
             const at = t.start + p.d * r.km, mark = LANDMARK_AT[p.id];
             if (at <= k || at > to) continue;
@@ -217,7 +229,7 @@ export function advance(keeper, list, now) {
       }
       if (total < end) break;
       const there = r.stops[r.stops.length - 1].name, when = whenAt(end);
-      if (t.km != null && t.km > 0 && end > (t.km ?? 0)) {
+      if (!party && t.km != null && t.km > 0 && end > (t.km ?? 0)) {
         if (t.lap % 2) {
           note(when, there, `${name} is home in ${there} and sets out again`, "working");
           entries.push({ at: when, text: `Came home to ${there}. Trip ${Math.floor(t.lap / 2) + 2} begins`, kind: "turn" });
@@ -233,14 +245,25 @@ export function advance(keeper, list, now) {
     }
     const r = routeOf(t.path);
     Object.assign(t, { km: total, back: t.lap % 2 === 1, d: Math.max(0, Math.min(1, (total - t.start) / r.km)) });
-    const near = stopAt(t).near, inn = innAt(t)?.name;
+    // While others of the party work it rides on, with whoever stops in the wagon.
+    const trip = party?.trip ?? t, onward = !!party?.others, near = stopAt(trip).near, inn = onward ? null : innAt(trip)?.name;
     if (changed && known) {
       if (a.status === "working" && t.last === "blocked") {
         note(start, near, `${name} rides on`, "working");
         entries.push({ at: start, text: `Rode on after waiting ${duration(start - (halted ?? start))} for your word`, kind: "working" });
+      } else if (setOut && party && !fresh(trip)) {
+        note(start, near, `${name} (${a.program?.name ?? "agent"}) joins the party near ${near}`, "working");
+        entries.push({ at: start, text: `Joined the party near ${near}`, kind: "working" });
       } else if (setOut) {
         note(start, home, `${name} (${a.program?.name ?? "agent"}) sets out from ${home}`, "working");
-        entries.push({ at: start, text: `Set out from ${home}, bound for ${routeOf(t.path).stops.at(-1).name}`, kind: "working" });
+        entries.push({ at: start, text: `Set out from ${home}, bound for ${routeFor(trip).stops.at(-1).name}`, kind: "working" });
+      } else if (onward && a.status !== "blocked") {
+        const [says, wrote] = { working: ["rides ahead", `Rode ahead near ${near}`], done: ["climbs into the wagon, its work done", `Climbed into the wagon near ${near}, the work done`],
+          idle: ["rests in the wagon", `Rested in the wagon near ${near}`] }[a.status];
+        if (a.status !== "idle" || t.last !== "done") {
+          note(start, near, `${name} ${says}`, a.status);
+          entries.push({ at: start, text: wrote, kind: a.status });
+        }
       } else if (a.status === "working") {
         note(start, near, inn ? `${name} leaves the caravanserai and rides on` : `${name} breaks camp and rides on`, "working");
         entries.push({ at: start, text: inn ? `Left the caravanserai in ${inn} and rode on` : `Broke camp near ${near} and rode on`, kind: "working" });
@@ -258,7 +281,7 @@ export function advance(keeper, list, now) {
     const stage = troubleOf(a, now);
     if (stage > (t.trouble ?? 0)) {
       if (known && stage >= 2 && (t.trouble ?? 0) >= 1) {
-        const storm = stormAt(t) === "snow" ? "snowstorm" : "sandstorm", when = start + TROUBLE[stage - 1] * MIN;
+        const storm = stormAt(trip) === "snow" ? "snowstorm" : "sandstorm", when = start + TROUBLE[stage - 1] * MIN;
         const text = stage === 2 ? `Vultures gather over ${name}` : `A ${storm} closes in on ${name}`;
         note(when, near, text, "blocked");
         entries.push({ at: when, text: stage === 2 ? "Vultures began to circle overhead" : `A ${storm} closed in`, kind: "blocked" });
