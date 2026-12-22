@@ -16,6 +16,7 @@ from PIL import Image
 from scipy.ndimage import binary_dilation, gaussian_filter, median_filter
 
 import ride_scenery
+import ride_strips
 
 MOD = Path(__file__).resolve().parents[1]
 OUT = MOD / "art" / "ride"
@@ -202,6 +203,7 @@ def build(names=None, passes=None):
                 camp[name] = save_piece(name, piece(where / name))
     index(walk, camp)
     ride_scenery.clean()
+    ride_strips.pack()
 
 
 if __name__ == "__main__":

@@ -1,12 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { walk } from "./scene.mjs";
+import { walk, hasArt } from "./scene.mjs";
 import { rideAlong, landscape, WATERSIDE } from "../../ride.js";
 import { LAKE_ROADS } from "../../ride-lake.js";
 import { EDGES } from "../../scene.js";
 
-const mod = new URL("../../", import.meta.url);
 const NOON = { hour: 12, dawn: 0, dusk: 0, night: 0 };
 const NOW = Date.UTC(2026, 6, 14, 12);
 const ride = (trip, season = "summer", sky = NOON) => rideAlong({ trip, agent: { address: "a", status: "working" }, name: "a",
@@ -57,7 +55,7 @@ test("every lake picture is on disk, with a mirror for each ridge that can stand
     ...["issyk", "qinghai"].flatMap((l) => [0, 1].map((f) => `lake-ripples-${l}-${f}`)),
     ...["lake-issyk", "lake-qinghai", "lake-qinghai-summer", "lake-qinghai-ice"].map((v) => `valley-${v}`),
     ...["road", "near"].flatMap((p) => [`${p}-lake`, `${p}-lake-ice`])];
-  for (const f of files) assert.ok(existsSync(new URL(`art/ride/${f}.png`, mod)), f);
+  for (const f of files) assert.ok(hasArt(`art/ride/${f}.png`), f);
 });
 
 test("only the roads by Issyk-Kul and Qinghai Lake have a lake", () => {

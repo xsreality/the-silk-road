@@ -15,6 +15,7 @@ from scipy.ndimage import distance_transform_edt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ride_walk
+import ride_strips
 from ride_walk import FRAMES, UNIT, OUT, MOD, shade, blender
 
 # Who rides and who walks, with their companions: id, name, units behind (+) or ahead (-) of the traveller.
@@ -141,6 +142,7 @@ def build(keys=None, passes=None):
         if missing:
             render(where, missing)
         index({k: traveller(where, k) for k in keys})
+    ride_strips.pack()
 
 
 if __name__ == "__main__":

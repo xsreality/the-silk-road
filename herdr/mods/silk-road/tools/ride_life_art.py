@@ -15,6 +15,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ride_scenery as RS
+import ride_strips
 import ride_walk as RW
 from ride_scenery import hexes, ramp, bayer, stamp, rock, tree, noise
 
@@ -545,6 +546,7 @@ def build(names=None, passes=None):
             sizes[name] = rendered(where / name, name) if name in RENDERED else DRAWN[name]()
     index(sizes)
     clean()
+    ride_strips.pack()
 
 
 def clean():

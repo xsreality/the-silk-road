@@ -3,6 +3,8 @@
 // module-level state.
 import { host } from "herdr";
 import { stats } from "gpui-kit";
+import { existsSync } from "node:fs";
+import { PAD, STRIPS } from "../../ride-strips.js";
 
 const clock = globalThis.__clock;
 const MIN = 60000;
@@ -118,9 +120,27 @@ export function fire(cx) {
   return ran;
 }
 
+// A walker's pose is cut out of a strip of them all (ride-strips.js). It is seen here as the one picture it shows.
+export function alone(el) {
+  const strip = el?.kind === "div" && el.kids.length === 1 && el.kids[0].src?.match(/^(.*\/ride\/)strip\/(.+?)(-l)?\.png$/);
+  if (!strip) return el;
+  const [, dir, name, l = ""] = strip, { left, top, w, h } = el.kids[0].style, [count, cw, ch, still] = STRIPS[name + l];
+  const n = Math.round((-left / w) * (count + still) * (cw + 2 * PAD) - PAD) / (cw + 2 * PAD), row = Math.round((-top / h) * 2 * (ch + 2 * PAD) - PAD) / (ch + 2 * PAD);
+  if (!Number.isInteger(n) || n < 0 || n >= count + still || (row !== 0 && row !== 1)) throw new Error(`${name}${l}: no pose at ${n}, ${row}`);
+  return { ...el, kind: "image", src: `${dir}${row ? "shade/" : ""}${name}-${n === count ? "still" : n}${l}.png`, style: el.style, kids: [], loops: el.loops, handlers: el.handlers };
+}
+
+// Whether a picture is there to be drawn, by its place in the mod: a file, or a pose in a strip.
+export function hasArt(path) {
+  const pose = path.match(/^art\/ride\/(?:shade\/)?(.+)-(\d+|still)(-l)?\.png$/), strip = pose && STRIPS[pose[1] + (pose[3] ?? "")];
+  if (strip && !(pose[2] === "still" ? strip[3] : Number(pose[2]) < strip[0])) return false;
+  return existsSync(new URL(`../../${strip ? `art/ride/strip/${pose[1]}${pose[3] ?? ""}.png` : path}`, import.meta.url));
+}
+
 // Every element of a rendered tree, depth first.
 export function* walk(el) {
   if (!el || typeof el !== "object") return;
+  el = alone(el);
   yield el;
   for (const k of el.kids) yield* walk(k);
 }

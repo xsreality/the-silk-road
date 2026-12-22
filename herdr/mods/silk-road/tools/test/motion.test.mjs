@@ -112,3 +112,19 @@ test("input between map beats delays the next draw only by the time remaining", 
   assert.equal(simulate(view, cx, scene, .39).renders, 0);
   assert.equal(simulate(view, cx, scene, .01).renders, 1);
 });
+
+test("half a minute of Ride Along asks for far fewer pictures than Herdr keeps, so none is blank when its turn comes", async () => {
+  // The pictures as Herdr is asked for them, strips and all.
+  const whole = function* (el) { if (typeof el === "object" && el) { yield el; for (const k of el.kids) yield* whole(k); } };
+  for (const name of ["night", "twenty", "crowd"]) {
+    const { view, scene } = await stage(name, "band", { bench: { ride: true } });
+    const all = new Set();
+    for (let i = 0; i < 220; i++) {
+      clock.t += 136;
+      observe(scene, clock.t);
+      for (const el of whole(view.render())) if (el.kind === "image") all.add(el.src);
+    }
+    assert.ok([...all].some((src) => src.includes("/ride/strip/walk-")), `${name}: the party walks`);
+    assert.ok(all.size < 100, `${name}: ${all.size} pictures, and Herdr keeps 128`);
+  }
+});

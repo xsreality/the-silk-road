@@ -11,6 +11,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from scipy.ndimage import distance_transform_edt
 
+import ride_strips
 from ride_scenery import OUT, W, H, hexes, noise, ramp, bayer, stamp, tuft, rock, road, near, save
 
 # The sea's horizon, where the open water meets the sky, and the shore line where the swash reaches.
@@ -394,6 +395,7 @@ def build():
     critters()
     fire()
     clean([p.stem for p in OUT.glob("coast-*.png")] + [f"{layer}-{ground}" for layer in ("valley", "road", "near") for ground in ("coast", "lagoon")])
+    ride_strips.pack()
 
 
 if __name__ == "__main__":

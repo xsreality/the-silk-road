@@ -1,12 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { walk } from "./scene.mjs";
+import { walk, hasArt } from "./scene.mjs";
 import { rideAlong, landscape, coastal } from "../../ride.js";
 import { routeFor } from "../../journey.js";
 import { EDGES } from "../../scene.js";
 
-const mod = new URL("../../", import.meta.url);
 const NOON = { hour: 12, dawn: 0, dusk: 0, night: 0 };
 const NIGHT = { hour: 23, dawn: 0, dusk: 0, night: 1 };
 const NOW = Date.UTC(2026, 6, 14, 12);
@@ -34,7 +32,7 @@ test("the coast roads keep the sea in sight where they run along the shore, and 
   assert.equal(landscape({ path: ["alexandria", "pelusium"], d: .6 }, "summer").terrain, "lagoon");
   assert.equal(landscape({ path: ["pelusium", "alexandria"], d: .9 }, "summer").terrain, "coast");
   for (const ground of ["coast", "lagoon"]) for (const layer of ["valley", "road", "near"])
-    assert.ok(existsSync(new URL(`art/ride/${layer}-${ground}.png`, mod)), `${layer}-${ground}`);
+    assert.ok(hasArt(`art/ride/${layer}-${ground}.png`), `${layer}-${ground}`);
 });
 
 test("the sea takes the place of the mountains, with surf on the beach and nothing built in the water", () => {
@@ -72,7 +70,7 @@ test("flamingos wade only in the lagoons, and every piece of the coast is drawn 
     }
   }
   assert.ok(flamingos > 0 && ships > 0);
-  for (const file of files) assert.ok(existsSync(new URL(`art/${file}`, mod)), file);
+  for (const file of files) assert.ok(hasArt(`art/${file}`), file);
 });
 
 test("the Pharos stands on its island off Alexandria, its fire lit only after dark", () => {

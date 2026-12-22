@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ride_strips
 from ride_walk import FRAMES, OUT, MOD, blender
 from ride_famous import sheet
 
@@ -62,6 +63,7 @@ def build(keys=None, passes=None):
         if missing:
             render(where, missing)
         index({k: person(where, k) for k in keys})
+    ride_strips.pack()
 
 
 if __name__ == "__main__":

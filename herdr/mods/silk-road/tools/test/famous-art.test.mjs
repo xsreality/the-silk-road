@@ -1,13 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, statSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { FAMOUS_ART } from "../../ride-famous-art.js";
 import { FAMOUS } from "../../famous.js";
+import { hasArt } from "./scene.mjs";
 
 const mod = new URL("../../", import.meta.url);
 // A camel's longer stride is drawn in 14 frames, as the party's camels are; everyone else walks in 12.
 const CAMELS = new Set(["silkprincess", "miwnay", "duhuan", "marcopolo"]);
-const png = (name) => new URL(`art/ride/${name}.png`, mod);
+const png = (name) => `art/ride/${name}.png`;
 const both = (name) => [name, `${name}-l`];
 
 // Every file name the module promises, for a traveller and each companion.
@@ -31,7 +32,7 @@ test("every famous traveller has art", () => {
 
 test("every picture the module names exists, facing both ways", () => {
   for (const [key, a] of Object.entries(FAMOUS_ART))
-    for (const name of files(key, a)) assert.ok(existsSync(png(name)), name);
+    for (const name of files(key, a)) assert.ok(hasArt(png(name)), name);
 });
 
 test("pose counts are the ones Ride Along plays", () => {
@@ -40,7 +41,7 @@ test("pose counts are the ones Ride Along plays", () => {
     assert.equal(a.frames ?? 12, frames, `${key} walks in ${frames} frames`);
     assert.deepEqual({ ...a.poses, mount: undefined }, { walk: frames, greet: 4, farewell: 2, glance: 1, sit: 2, mount: undefined }, key);
     assert.equal(a.poses.mount === 1, a.mounted, key);
-    assert.ok(!existsSync(png(`famous-${key}-${a.poses.walk}`)), `${key} has no walk frame past its last`);
+    assert.ok(!hasArt(png(`famous-${key}-${a.poses.walk}`)), `${key} has no walk frame past its last`);
   }
 });
 
@@ -64,6 +65,7 @@ test("sizes and points are sane", () => {
 
 test("the famous art stays small", () => {
   let bytes = 0;
-  for (const [key, a] of Object.entries(FAMOUS_ART)) for (const name of files(key, a)) bytes += statSync(png(name)).size;
+  for (const dir of ["art/ride/", "art/ride/strip/"]) for (const f of readdirSync(new URL(dir, mod)))
+    if (f.startsWith("famous-")) bytes += statSync(new URL(dir + f, mod)).size;
   assert.ok(bytes < 4.5e6, `${(bytes / 1e6).toFixed(2)} MB`);
 });

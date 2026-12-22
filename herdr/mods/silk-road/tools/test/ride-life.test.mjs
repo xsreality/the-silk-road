@@ -1,14 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { walk } from "./scene.mjs";
+import { walk, hasArt } from "./scene.mjs";
 import { rideAlong, landscape, lands } from "../../ride.js";
 import { FITS, RARE, encountersOn, encounterAt } from "../../ride-life.js";
 import { LIFE } from "../../ride-life-art.js";
 import { routeOf, plan, journey } from "../../routes.js";
 import { HOMES, CLASSIC, EDGES, KM_PER_HOUR } from "../../scene.js";
 
-const mod = new URL("../../", import.meta.url);
 const NOW = Date.UTC(2026, 11, 21, 12);
 const SEASONS = ["spring", "summer", "autumn", "winter"];
 const noon = { hour: 11, dawn: 0, dusk: 0, night: 0, moon: 4, moonlight: 1 };
@@ -129,11 +127,11 @@ test("the life of the road stays within its element budget", () => {
 
 test("every piece of art exists, and drawing never changes the trip", () => {
   for (const [name, { n }] of Object.entries(LIFE)) for (let f = 0; f < n; f++)
-    assert.ok(existsSync(new URL(`art/ride/${name}${n > 1 ? `-${f}` : ""}.png`, mod)), name);
+    assert.ok(hasArt(`art/ride/${name}${n > 1 ? `-${f}` : ""}.png`), name);
   const files = new Set();
   for (const season of ["spring", "autumn"]) for (const { tree } of frames(season, 53, { sky: season === "autumn" ? midnight : noon }))
     for (const el of walk(tree)) if (/life-|glow|bird-/.test(el.src ?? "")) files.add(el.src);
-  for (const file of files) assert.ok(existsSync(new URL(file.replace("mods/silk-road/", ""), mod)), file);
+  for (const file of files) assert.ok(hasArt(file.replace("mods/silk-road/", "")), file);
   const trip = Object.freeze({ path: Object.freeze([...CLASSIC]), d: .3, start: 120 }), before = JSON.stringify(trip);
   rideAlong({ trip, agent: { address: "a", status: "working" }, name: "a", kind: "camel", season: "spring", sky: noon, width: 1584, height: 390,
     elapsed: 2600, now: NOW });

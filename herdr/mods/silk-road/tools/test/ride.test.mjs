@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { host } from "herdr";
-import { stage, walk, Cx, simulate } from "./scene.mjs";
+import { stage, walk, Cx, simulate, alone, hasArt } from "./scene.mjs";
 import { landscape, rideAlong, drying, FRAME, POSE_MS } from "../../ride.js";
 import { EDGES, KM_PER_HOUR } from "../../scene.js";
 import { empty, rateOf } from "../../ledger.js";
@@ -41,7 +41,7 @@ test("every edge works in both directions, including sea lanes and the actual se
     }
   }
   assert.equal(biomes.size, 8);
-  for (const file of files) assert.ok(existsSync(new URL(file.replace("mods/silk-road/", ""), mod)), file);
+  for (const file of files) assert.ok(hasArt(file.replace("mods/silk-road/", "")), file);
 });
 
 test("the band opens on Ride Along once there is an agent, and stays on the map if left there", async () => {
@@ -120,7 +120,7 @@ test("the Persian plain gives way to wooded foothills on the road to Kermanshah"
     assert.equal(hills.valley, `persia-${season}-zagros`);
     assert.equal(landscape({path:[...path].reverse(), d:.56}, season).valley, plain.valley);
     for (const file of [`valley-${plain.valley}`, `valley-${hills.valley}`, `near-${plain.terrain}`, `road-${plain.terrain}`]) {
-      assert.ok(existsSync(new URL(`art/ride/${file}.png`, mod)), file);
+      assert.ok(hasArt(`art/ride/${file}.png`), file);
     }
   }
   assert.equal(landscape({path:["tus","merv"], d:.8}, "winter").terrain, "dunes");
@@ -287,7 +287,8 @@ const PACED = { express: 1, caravan: 4, traveller: 8, expedition: 40, pilgrimage
 const paced = (path, km, rate, options = {}) => rideAlong({ trip: { path, d: km / routeFor({ path }).km, rate }, season: "summer", agent: { status: "working" },
   kind: "camel", sky: { hour: 12, dawn: 0, dusk: 0, night: 0 }, width: 1536, height: 360, elapsed: 0, ...options });
 // The left edge of a picture that repeats, which may have come round again since `was`.
-const lefts = (el, re, x = 0) => {
+const lefts = (whole, re, x = 0) => {
+  const el = alone(whole);
   const at = x + (typeof el.style?.left === "number" ? el.style.left : 0);
   return [...re.test(el.src ?? "") ? [at] : [], ...(el.kids ?? []).flatMap((k) => lefts(k, re, at))];
 };

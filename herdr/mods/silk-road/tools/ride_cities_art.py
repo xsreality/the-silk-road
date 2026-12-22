@@ -14,6 +14,7 @@ from scipy.ndimage import binary_dilation, distance_transform_edt
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ride_scenery import tree, noise, ramp, hexes, bayer
 from ride_folk import LOCALS
+from ride_strips import pose
 
 MOD = Path(__file__).resolve().parents[1]
 OUT = MOD / "art" / "ride"
@@ -364,7 +365,7 @@ def folk(who, frame, h, flip):
     """One of the townsfolk of tools/ride_folk.py, `h` pixels tall."""
     key = (who, frame, h, flip)
     if key not in PEOPLE:
-        im = Image.open(OUT / f"folk-{who}-{frame}{'-l' if flip else ''}.png").convert("RGBA")
+        im = pose(f"folk-{who}{'-l' if flip else ''}", frame)
         im = im.resize((max(1, round(im.width * h / im.height)), h), Image.LANCZOS)
         a = np.asarray(im).astype(float)
         a[..., 3] = (a[..., 3] > 110) * 255

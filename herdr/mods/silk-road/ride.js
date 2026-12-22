@@ -6,6 +6,7 @@ import { EDGES, LANDMARKS, SPRITES } from "./scene.js";
 import { LIT_SITES } from "./ride-sites.js";
 import { WALK, FRAMES, CAMP } from "./ride-walk.js";
 import { FAMOUS_ART } from "./ride-famous-art.js";
+import { STRIPS, PAD } from "./ride-strips.js";
 import { along, stopAt, CLASSIC_ROUTE } from "./routes.js";
 import { NPCS, hash } from "./encounters.js";
 import { routeFor, SPEED } from "./journey.js";
@@ -26,6 +27,17 @@ const clamp = (x) => Math.min(1, Math.max(0, x));
 const NIGHT = "#0a1039";
 // Pictures that let what is behind them show through.
 const SHEER = /^(ride\/(wx-|sky-fx-|dust|party-(breath|ripple|tracks))|smoke|petals)/;
+// The poses of a walker or an animal share one picture, since Herdr keeps only the 128 it drew last and shows a hole while it loads one
+// again. poseIn finds a pose by the name it would have alone, and cut shows it, or in row 1 its silhouette.
+const poseIn = (src) => {
+  const m = /^ride\/(.+)-(\d+|still)(-l)?$/.exec(src), name = m && m[1] + (m[3] ?? ""), strip = STRIPS[name];
+  return strip && (m[2] !== "still" || strip[3]) ? { name, n: m[2] === "still" ? strip[0] : Number(m[2]) } : null;
+};
+const cut = ({ name, n }, row, W, H) => {
+  const [count, w, h, still] = STRIPS[name], kx = W/w, ky = H/h;
+  return div().overflow_hidden().child(image(`${ART}/ride/strip/${name}.png`).absolute()
+    .left(-(PAD + n*(w + 2*PAD))*kx).top(-(PAD + row*(h + 2*PAD))*ky).w((count + still)*(w + 2*PAD)*kx).h(2*(h + 2*PAD)*ky));
+};
 // A colour (#rrggbb, or #rrggbbaa) a share of the way into the night.
 const dusky = (hex, share) => share <= .01 ? hex : "#" + [1, 3, 5].map((i) => {
   const c = parseInt(hex.slice(i, i + 2), 16), n = parseInt(NIGHT.slice(i, i + 2), 16);
@@ -328,11 +340,13 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     if (opacity <= 0 || x >= span || x+w <= 0 || box && (x >= box.r || x+w <= box.l)) return;
     // Both edges are rounded, so tiles laid edge to edge meet without a doubled line between them.
     const L = Math.round(x*scale), T = Math.round(y*scale);
+    const W = Math.max(1, Math.round((x + w)*scale) - L), H = Math.max(1, Math.round((y + h)*scale) - T);
     const put = (el, alpha) => (box ? box.children : layers).push(el.absolute().left(L - (box ? Math.round(box.l*scale) : 0))
-      .top(T - (box ? Math.round(box.y0*scale) : 0)).w(Math.max(1, Math.round((x + w)*scale) - L)).h(Math.max(1, Math.round((y + h)*scale) - T)).opacity(alpha));
-    const vector = src.endsWith(".svg");
-    const plain = (alpha) => put(vector ? svg(`${ART}/${src}`) : image(`${ART}/${src}.png`), alpha);
-    const shadow = (alpha) => put(vector ? svg(`${ART}/${src}`).text_color(NIGHT) : image(`${ART}/ride/shade/${src.replace("ride/", "")}.png`), alpha);
+      .top(T - (box ? Math.round(box.y0*scale) : 0)).w(W).h(H).opacity(alpha));
+    const vector = src.endsWith(".svg"), pose = poseIn(src);
+    const plain = (alpha) => put(pose ? cut(pose, 0, W, H) : vector ? svg(`${ART}/${src}`) : image(`${ART}/${src}.png`), alpha);
+    const shadow = (alpha) => put(pose ? cut(pose, 1, W, H) : vector ? svg(`${ART}/${src}`).text_color(NIGHT)
+      : image(`${ART}/ride/shade/${src.replace("ride/", "")}.png`), alpha);
     const sheer = SHEER.test(src), left = opacity*(1 - dark);
     if (dark <= .01) return plain(opacity);
     // A silhouette over a faint picture would hide too little of it, so there it goes underneath.

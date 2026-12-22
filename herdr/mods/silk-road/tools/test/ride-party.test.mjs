@@ -1,13 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { walk } from "./scene.mjs";
+import { walk, hasArt } from "./scene.mjs";
 import { rideAlong, landscape, riderOf, wareOf, errands, ERRAND } from "../../ride.js";
 import { EDGES } from "../../scene.js";
 import { WALK } from "../../ride-walk.js";
 import { KEEPSAKES } from "../../encounters.js";
 
-const mod = new URL("../../", import.meta.url);
 const NOW = Date.UTC(2026, 11, 21, 12);
 const DAY = { hour: 12, dawn: 0, dusk: 0, night: 0, moon: 4, moonlight: 1 };
 const NIGHT = { hour: 23, dawn: 0, dusk: 0, night: 1, moon: 4, moonlight: .5 };
@@ -31,7 +29,7 @@ test("each agent keeps one look of its own all journey, and every look is drawn"
   for (const look of [...looks, ...Array.from({ length: 24 }, (_, i) => riderOf("horse", `t${i}`))]) {
     assert.ok(WALK[look], look);
     for (const f of ["0", "11", "still"]) for (const side of ["", "-l"])
-      assert.ok(existsSync(new URL(`art/ride/walk-${look}-${f}${side}.png`, mod)), `${look}-${f}${side}`);
+      assert.ok(hasArt(`art/ride/walk-${look}-${f}${side}.png`), `${look}-${f}${side}`);
   }
   const tree = draw({ members: crew(4) });
   for (const m of crew(4)) assert.ok(has(tree, new RegExp(`walk-${riderOf(m.kind, m.address)}-`)), m.address);
@@ -41,7 +39,7 @@ test("the banner flies in the space's colour, away from the wind", () => {
   for (const banner of [0, 3, 7]) {
     const flags = sources(draw({ banner })).filter((s) => /pennant-/.test(s));
     assert.ok(flags.length && flags.every((s) => new RegExp(`pennant-b${banner}-[01](-r)?\\.png$`).test(s)), flags.join());
-    for (const f of flags) assert.ok(existsSync(new URL(f.replace("mods/silk-road/", ""), mod)), f);
+    for (const f of flags) assert.ok(hasArt(f.replace("mods/silk-road/", "")), f);
   }
   assert.ok(sources(draw()).some((s) => /pennant-[01](-r)?\.png$/.test(s)), "without a banner, the first colours");
 });
@@ -56,10 +54,10 @@ test("the goods of the trades ride lashed on behind, and the keepsakes hang besi
     const files = sources(draw({ members, goods }));
     assert.equal(files.filter((s) => /party-cargo-/.test(s)).length, 4, "at most four, two by two");
     assert.ok(files.some((s) => s.endsWith("keepsake-zhangqian.svg")) && files.some((s) => s.endsWith("keepsake-faxian.svg")));
-    for (const f of files.filter((s) => /party-cargo-|keepsake-/.test(s))) assert.ok(existsSync(new URL(f.replace("mods/silk-road/", ""), mod)), f);
+    for (const f of files.filter((s) => /party-cargo-|keepsake-/.test(s))) assert.ok(hasArt(f.replace("mods/silk-road/", "")), f);
   }
   assert.ok(!has(draw(), /party-cargo-|keepsake-/), "nothing traded, nothing lashed on");
-  for (const key of Object.keys(KEEPSAKES)) assert.ok(existsSync(new URL(`art/keepsake-${key}.svg`, mod)), key);
+  for (const key of Object.keys(KEEPSAKES)) assert.ok(hasArt(`art/keepsake-${key}.svg`), key);
 });
 
 test("tracks stay behind in sand and snow, not on grass", () => {
@@ -147,7 +145,7 @@ test("helpers go in a pack train, laden while they work, and at sea in boats in 
   assert.equal(boats.filter((s) => /still/.test(s)).length, 2, "only the working rower pulls");
   assert.ok(!has(sea, /walk-camel-(pack|bare)-/));
   for (const f of ["0", "11", "still"]) for (const look of ["skiff", "camel-bare", "horse-bare"]) for (const side of ["", "-l"])
-    assert.ok(existsSync(new URL(`art/ride/walk-${look}-${f}${side}.png`, mod)), `${look}-${f}${side}`);
+    assert.ok(hasArt(`art/ride/walk-${look}-${f}${side}.png`), `${look}-${f}${side}`);
 });
 
 test("a messenger rides off as a helper starts and back as it is done, further for one on another computer", () => {

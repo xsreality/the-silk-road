@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { walk } from "./scene.mjs";
+import { walk, alone, hasArt } from "./scene.mjs";
 import { rideAlong, landscape, lands, drying } from "../../ride.js";
 import * as TOWNS from "../../ride-cities.js";
 import { routeFor } from "../../journey.js";
@@ -9,7 +8,6 @@ import { EDGES, KM_PER_HOUR, PLACES, LANDMARKS } from "../../scene.js";
 import { LIT_SITES, SITE_HEIGHT } from "../../ride-sites.js";
 import { arrival, festivalNear, lookOf, stageAt, CITIES, REACH } from "../../ride-cities.js";
 
-const mod = new URL("../../", import.meta.url);
 const NOON = { hour: 12, dawn: 0, dusk: 0, night: 0, moon: 4, moonlight: 1 };
 const NIGHT = { hour: 23, dawn: 0, dusk: 0, night: 1, moon: 4, moonlight: 1 };
 const SUMMER = Date.UTC(2026, 6, 14, 12);
@@ -84,7 +82,7 @@ test("a town's landmark stands behind it from first sight to last, its top clear
   const walled = LANDMARKS.filter((l) => ["city", "town", "port"].includes(PLACES.find((p) => p.id === l.place)?.kind));
   assert.ok(walled.length > 30);
   for (const { key } of walled) for (const v of ["", "-snow", ...LIT_SITES.has(key) ? ["-lit"] : []])
-    assert.ok(existsSync(new URL(`art/ride/site-${key}-near${v}.png`, mod)), `${key}${v}`);
+    assert.ok(hasArt(`art/ride/site-${key}-near${v}.png`), `${key}${v}`);
   for (const { key, place } of walled.filter((l) => l.key !== "alexandria")) {
     const e = EDGES.find((e) => !e.sea && (e.a === place || e.b === place));
     const { style } = images(ride(km([e.a === place ? e.b : e.a, place], place, -1))).find((el) => el.src.includes(`site-${key}-near`));
@@ -171,7 +169,8 @@ const drawn = (trip, { sky = NOON, now = SUMMER, season = "winter", still = fals
 test("before Baghdad the party rides a bridge of boats for a minute and a half, with nothing of the land out on the water", () => {
   const path = ["kermanshah", "baghdad"], town = routeFor({ path }).km, rate = KM_PER_HOUR / 4 / 3600000, scale = 390/180;
   const at = (s, options) => { const t = { ...km(path, "baghdad", 0), rate }; return ride({ ...t, d: (town - 125 + s*rate*1000) / town }, options); };
-  const lefts = (el, re, x = 0) => {
+  const lefts = (whole, re, x = 0) => {
+    const el = alone(whole);
     const l = x + (typeof el.style?.left === "number" ? el.style.left : 0);
     return [...re.test(el.src ?? "") ? [[l, l + el.style.w]] : [], ...(el.kids ?? []).flatMap((k) => lefts(k, re, l))];
   };
@@ -209,11 +208,11 @@ test("every town picture exists, by day, by night and under snow", () => {
   const files = looks.flatMap((l) => [
     ...["skyline-back", "skyline", "gate", "gate-front", "street-a", "street-b"].flatMap((p) => [p, `${p}-lit`, `${p}-snow`])].map((p) => `art/ride/town-${l}-${p}.png`));
   for (const season of ["spring", "summer", "autumn", "winter"]) for (const k of ["orchard", "canal", "garden"]) files.push(`art/ride/town-${k}-${season}.png`);
-  for (const f of files) assert.ok(existsSync(new URL(f, mod)), f);
+  for (const f of files) assert.ok(hasArt(f), f);
   for (const [path, id, g, opts] of [[["luoyang", "changan"], "changan", -3, { sky: NIGHT, season: "winter" }],
     [["kermanshah", "baghdad"], "baghdad", -36, {}], [["yarkand", "khotan"], "khotan", -36, {}],
     [["nicaea", "constantinople"], "constantinople", -1, { now: Date.UTC(2026, 11, 25, 22), sky: NIGHT }]]) {
-    for (const s of sources(ride(km(path, id, g), opts))) assert.ok(existsSync(new URL(`art/${s}`, mod)), s);
+    for (const s of sources(ride(km(path, id, g), opts))) assert.ok(hasArt(`art/${s}`), s);
   }
 });
 
@@ -240,5 +239,19 @@ test("every picture that can stand before a light has its silhouette", () => {
   for (const e of EDGES) for (const [d, season] of [[.02, "winter"], [.5, "summer"], [.98, "autumn"]])
     for (const s of sources(ride({ path: [e.a, e.b], d }, { sky: NIGHT, season }))) files.add(s);
   assert.ok([...files].some((s) => s.includes("/shade/")));
-  for (const s of files) assert.ok(existsSync(new URL(`art/${s}`, mod)), s);
+  for (const s of files) assert.ok(hasArt(`art/${s}`), s);
+});
+
+test("the busiest streets at night ask for fewer pictures than the 128 Herdr keeps", () => {
+  const crew = ["camel", "horse", "camel", "monk", "horse", "camel", "horse", "camel"].map((kind, i) =>
+    ({ address: `t${i}`, name: `t${i}`, kind, role: i < 6 ? "scout" : "resting", status: i < 6 ? "working" : "idle" }));
+  const party = { name: "atlas", stage: "moving", working: 6, members: crew }, rate = KM_PER_HOUR / 4 / 3600000;
+  for (const path of [["erzurum", "trebizond"], ["nishapur", "rayy"], ["tarsus", "ayas"]]) {
+    const all = new Set(), length = routeFor({ path }).km;
+    const gather = (el) => { if (typeof el === "object" && el) { if (el.kind === "image") all.add(el.src); el.kids.forEach(gather); } };
+    for (let ms = 0; ms < 10000; ms += 200)
+      gather(rideAlong({ trip: { path, d: Math.min(1, (length - 14 + ms*rate) / length), rate }, agent: { address: "t0", status: "working" }, kind: "camel",
+        season: "winter", sky: NIGHT, width: 1728, height: 420, elapsed: ms, now: Date.UTC(2026, 11, 22, 20) + ms, party }));
+    assert.ok(all.size < 112, `${path.join(" to ")}: ${all.size} pictures`);
+  }
 });
