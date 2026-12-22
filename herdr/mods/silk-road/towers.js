@@ -45,7 +45,7 @@ export function relay(town, route, d) {
     const seg = r.segs.find((g) => at >= g.k0 && at <= g.k1);
     if (!seg || EDGES[seg.edge].sea) continue;
     // Behind the road, so that whoever rides by passes in front.
-    const p = along(r, at / r.km), back = p.ny > 0 ? -5 : 5, spot = { x: p.x + p.nx * back, y: p.y + p.ny * back, id: `${town}-${k}` };
+    const p = along(r, at / r.km), back = p.ny > 0 ? -5 : 5, spot = { x: p.x + p.nx * back, y: p.y + p.ny * back, k, id: `${town}-${k}` };
     if (p.hid || covers("station", siteOf(town), spot) || PLACES.some((q) => covers("relay", spot, q))
       || GROUNDS.some(([x0, y0, x1, y1]) => spot.x > x0 && spot.x < x1 && spot.y > y0 && spot.y < y1)) continue;
     out.push(spot);
