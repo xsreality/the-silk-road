@@ -22,6 +22,7 @@ RELIEF = 10.0  # how much steeper slopes look than they are, for the light
 SHADOW = 0.45  # how dark the shadows mountains cast across the land are, 0 for none
 SUN = 1.6  # how steeply the sun's rays fall, in lift pixels per pixel of ground: lower casts longer shadows
 HOLLOW = 0.16  # how much darker valleys are, and lighter ridges
+CASPIAN_LEVEL = 28  # metres the Caspian's surface lies below the oceans
 BAYER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], np.float32) / 16 + 1 / 32
 SEASONS = ("spring", "summer", "autumn", "winter")
 # Sand seas: the named deserts that are mostly dunes. The others are gravel and stone.
@@ -440,12 +441,27 @@ class Ground:
         k[self.lake] = g["lake"]
         k[self.sea] = g["sea"]
         if season == "winter":
-            # High and northern lakes freeze, and the shallow north of the Caspian; Issyk-Kul, warm and deep, never does.
+            # High and northern lakes freeze; Issyk-Kul, warm and deep, never does.
             lon = self.lon[None, :]
             issyk = (lat > 41.9) & (lat < 43.0) & (lon > 75.9) & (lon < 78.6)
             k[self.lake & ((self.E > 2400) | (lat > 42.6)) & ~issyk] = g["ice"]
-            k[self.sea & (lat > 45.2) & (lon > 46.4) & (lon < 53.6)] = g["ice"]
+            k[self.caspian_ice()] = g["ice"]
         return k
+
+    def caspian_ice(self):
+        """The winter ice of the shallow north Caspian: solid over the shallows, breaking into floes at its edge."""
+        S, shape = self.S, self.E.shape
+        lat, lon = self.lat[:, None], self.lon[None, :]
+        north = self.sea & (lat > 43.9) & (lon > 46.4) & (lon < 53.8)
+        if not north.any():
+            return north
+        # Averaged over water only, so a steep coast does not count as shallow.
+        blur = lambda a: ndimage.gaussian_filter(a.astype(np.float32), 4 * S)
+        depth = np.maximum(0, blur(self.depth * self.sea) / (blur(self.sea) + 1e-3) - CASPIAN_LEVEL)
+        spare = 8 * (lat - 43.9) - depth  # colder water freezes over greater depths: 8 m more for each degree north
+        solid = spare + (self.fbm(shape, 14 * S, 38) - 0.5) * 7 > 0
+        floes = self.fbm(shape, 2 * S, 41) > 0.55 - spare * 0.04
+        return north & ((solid & (spare > 3)) | ((spare > -3) & floes))
 
     def tone(self, kinds):
         """How light each spot is, 0..1, before it takes a colour: lit slopes, water depth, broad tints."""
