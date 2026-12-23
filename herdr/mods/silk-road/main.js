@@ -598,7 +598,7 @@ export default class SilkRoad extends View {
       // A heartbeat, not the dialog's draws, says the dialog is open: a still or quiet dialog draws rarely.
       if (props()?.overlay) DIALOG_AT = now;
       if (this.role !== "caravanserai" && win?.visible) mapDraws(now);
-      const away = !BENCH?.awake && win?.active === false, covered = now - DIALOG_AT < COVER_BEAT;
+      const away = !this.attended(win), covered = now - DIALOG_AT < COVER_BEAT;
       const changed = away !== motion.paused || covered !== COVERED;
       motion.paused = away;
       COVERED = covered;
@@ -641,9 +641,14 @@ export default class SilkRoad extends View {
     (this.ear ??= new Ear()).listen(now);
   }
 
+  // Whether to animate as if Herdr were the front window.
+  attended(win) {
+    return !!BENCH?.awake || win?.active !== false || option("unfocused") === "play";
+  }
+
   modeNow(now) {
     const win = window();
-    return modeOf({ role: this.role, overlay: !!props()?.overlay, visible: win?.visible !== false, active: BENCH?.awake || win?.active !== false,
+    return modeOf({ role: this.role, overlay: !!props()?.overlay, visible: win?.visible !== false, active: this.attended(win),
       covered: COVERED, follow: this.follow, touched: this.touched, lively: BENCH?.lively ?? option("activity") === "lively", now });
   }
 

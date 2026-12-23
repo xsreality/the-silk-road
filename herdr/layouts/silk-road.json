@@ -274,6 +274,22 @@
         }
       ]
     },
+    "unfocused": {
+      "kind": "choice",
+      "label": "When Herdr is not in front",
+      "description": "Pause the animation while you work in another app, or keep it playing, which costs as much as when Herdr is in front. It always pauses while the window is hidden or fully covered.",
+      "default": "pause",
+      "choices": [
+        {
+          "value": "pause",
+          "label": "Pause"
+        },
+        {
+          "value": "play",
+          "label": "Keep playing"
+        }
+      ]
+    },
     "pace": {
       "kind": "choice",
       "label": "Pace",

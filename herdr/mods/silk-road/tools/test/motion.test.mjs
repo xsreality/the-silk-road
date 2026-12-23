@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { host } from "herdr";
 import { stage, walk, simulate, fire, observe } from "./scene.mjs";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { state as motion } from "../../motion.js";
 
@@ -61,6 +62,38 @@ test("an inactive window redraws the band twice a minute at most", async () => {
   const r = simulate(view, cx, scene, 120);
   host.active = true;
   assert.ok(r.renders <= 5, `${r.renders} redraws in two minutes`);
+});
+
+test("a band set to keep playing redraws and animates as in front, until the window is hidden", async () => {
+  const measure = async (active, unfocused) => {
+    const { view, cx, scene } = await stage("five", "band");
+    globalThis.__BENCH.awake = false;
+    Object.assign(host, { active, options: { ...host.options, unfocused, activity: "lively" } });
+    try {
+      fire(cx);
+      const loops = loopsOf(view.render()), { renders } = simulate(view, cx, scene, 30);
+      host.visible = false;
+      fire(cx);
+      return { loops, renders, hidden: simulate(view, cx, scene, 30).renders };
+    } finally {
+      const { unfocused: _u, activity: _a, ...options } = host.options;
+      Object.assign(host, { active: true, visible: true, options });
+      motion.paused = false;
+    }
+  };
+  const front = await measure(true, "pause"), behind = await measure(false, "play"), paused = await measure(false, "pause");
+  assert.ok(front.loops > 0 && front.renders > 30);
+  assert.equal(behind.renders, front.renders);
+  assert.ok(Math.abs(behind.loops - front.loops) < front.loops * 0.05, `${behind.loops} loops behind, ${front.loops} in front`);
+  assert.equal(paused.loops, 0);
+  assert.ok(paused.renders <= 2, `${paused.renders} redraws while paused`);
+  assert.equal(behind.hidden, 0);
+});
+
+test("the layout pauses behind other apps unless told to keep playing", () => {
+  const { unfocused } = JSON.parse(readFileSync(new URL("../../../../layouts/silk-road.json", import.meta.url), "utf8")).options;
+  assert.equal(unfocused.default, "pause");
+  assert.deepEqual(unfocused.choices.map((c) => c.value), ["pause", "play"]);
 });
 
 test("a still map shows one pose of each sprite, not two", async () => {

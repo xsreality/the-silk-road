@@ -48,6 +48,8 @@ Your caravans carry over where they were. The layout uses Caravan unless you sel
 
 The band is now calm while you work: caravans step along at each redraw instead of animating, which takes the band from about 32 points of a CPU core to about 1, until you touch it. Settings > Look > Map activity > Lively brings back the old behaviour.
 
+The animation pauses while another app is in front. To keep it playing, set **Settings → Look → When Herdr is not in front** to **Keep playing**. It still pauses while the window is hidden or fully covered.
+
 ## Data
 
 The map is drawn from public data: elevation from NOAA's ETOPO1, coasts, lakes, rivers and regions from Natural Earth, rainfall from GPCC (DWD, via NOAA PSL, CC BY 4.0), the Great Wall from © OpenStreetMap contributors (ODbL), place and peak coordinates from Wikipedia and Wikidata, and Roman roads from [Itiner-e](https://itiner-e.org) (de Soto et al. 2025, CC BY 4.0). [`tools/geo/SOURCES.md`](herdr/mods/silk-road/tools/geo/SOURCES.md) lists them.

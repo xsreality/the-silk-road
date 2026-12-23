@@ -5,7 +5,8 @@
 //   observe  the camera rides with a caravan: it and what is near it move
 //   explore  the dialog, or the band just after you touched it: everything moves
 //   panel    the caravanserai: nothing moves, it redraws for its clocks and when agents change
-//   inactive the window is not in front; hidden: the window cannot be seen, or the dialog covers the band
+//   inactive the window is not in front, and the layout does not keep playing there
+//   hidden   the window cannot be seen, or the dialog covers the band
 export const PACE = { explore: 400, observe: 600, work: 3000, camp: 20000, panel: 15000, inactive: 30000, hidden: Infinity };
 // How long the band stays lively after it was last touched.
 export const TOUCH = 60000;
