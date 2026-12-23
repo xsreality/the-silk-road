@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { walk, hasArt } from "./scene.mjs";
+import { walk, lefts, hasArt } from "./scene.mjs";
 import { rideAlong, landscape, lands } from "../../ride.js";
 import { FITS, RARE, encountersOn, encounterAt } from "../../ride-life.js";
 import { LIFE } from "../../ride-life-art.js";
@@ -55,7 +55,7 @@ test("the people of the land go home at night", () => {
 test("life holds still on the ground as the trip moves on: x moves exactly with the ground", () => {
   let checked = 0;
   // Where the fields lie, from their picture, which repeats.
-  const fields = (tree) => Math.max(...[...walk(tree)].filter((el) => /ride\/valley-/.test(el.src ?? "") && el.style.left <= 0).map((el) => el.style.left));
+  const fields = (tree) => Math.max(...lefts(tree, /ride\/valley-/).filter((x) => x <= 0));
   for (const path of PATHS.slice(0, 4)) {
     const r = routeOf(path);
     for (let km = 30; km < r.km - 30 && checked < 40; km += 41) {

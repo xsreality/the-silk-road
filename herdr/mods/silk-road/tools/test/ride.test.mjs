@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { host } from "herdr";
-import { stage, walk, Cx, simulate, alone, hasArt } from "./scene.mjs";
+import { stage, walk, Cx, simulate, lefts, hasArt } from "./scene.mjs";
 import { landscape, rideAlong, drying, FRAME, POSE_MS } from "../../ride.js";
 import { EDGES, KM_PER_HOUR } from "../../scene.js";
 import { empty, rateOf } from "../../ledger.js";
@@ -287,13 +287,8 @@ const PACED = { express: 1, caravan: 4, traveller: 8, expedition: 40, pilgrimage
 const paced = (path, km, rate, options = {}) => rideAlong({ trip: { path, d: km / routeFor({ path }).km, rate }, season: "summer", agent: { status: "working" },
   kind: "camel", sky: { hour: 12, dawn: 0, dusk: 0, night: 0 }, width: 1536, height: 360, elapsed: 0, ...options });
 // The left edge of a picture that repeats, which may have come round again since `was`.
-const lefts = (whole, re, x = 0) => {
-  const el = alone(whole);
-  const at = x + (typeof el.style?.left === "number" ? el.style.left : 0);
-  return [...re.test(el.src ?? "") ? [at] : [], ...(el.kids ?? []).flatMap((k) => lefts(k, re, at))];
-};
 const tiled = (tree, layer) => Math.max(...lefts(tree, new RegExp(`/ride/${layer}-`)).filter((x) => x <= 0));
-const moved = (from, to) => { const d = from - to; return d < -100 ? d + 767*2 : d; };
+const moved = (from, to) => { const d = from - to; return d < -100 ? d + 768*2 : d; };
 
 test("at every pace the road covers one stride for each of the party's, and planted feet stay put", async () => {
   const { WALK } = await import("../../ride-walk.js");

@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from ride_hem import hem
 from ride_shade import BARE, silhouette
 
 MOD = Path(__file__).resolve().parents[1]
@@ -55,6 +56,7 @@ def save(im, path):
 
 
 def pack():
+    hem()
     sets = {}
     for path in RIDE.glob("*.png"):
         m = POSE.match(path.stem)

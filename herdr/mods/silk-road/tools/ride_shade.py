@@ -8,6 +8,8 @@ from pathlib import Path
 
 from PIL import Image
 
+from ride_hem import hem
+
 ART = Path(__file__).resolve().parents[1] / "art"
 OUT = ART / "ride" / "shade"
 # NIGHT in ride.js.
@@ -30,6 +32,7 @@ def silhouette(im):
 
 
 def build():
+    hem()
     OUT.mkdir(exist_ok=True)
     pictures = [p for p in (ART / "ride").glob("*.png") if not BARE.match(p.stem)]
     pictures += [p for p in ART.glob("*.png") if BORROWED.match(p.stem)]

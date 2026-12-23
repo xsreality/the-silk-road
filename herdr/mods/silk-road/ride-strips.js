@@ -2,7 +2,7 @@
 // are, the width and height of one in pixels, and 1 if a still one follows them. PAD is the clear edge round each.
 export const PAD = 2;
 export const STRIPS = {
-  "coast-surf": [8, 768, 180, 0],
+  "coast-surf": [8, 770, 182, 0],
   "famous-alexander": [12, 112, 178, 1],
   "famous-alexander-farewell": [2, 112, 178, 0],
   "famous-alexander-farewell-l": [2, 112, 178, 0],

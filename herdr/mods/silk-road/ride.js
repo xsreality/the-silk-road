@@ -35,9 +35,10 @@ const poseIn = (src) => {
   return strip && (m[2] !== "still" || strip[3]) ? { name, n: m[2] === "still" ? strip[0] : Number(m[2]) } : null;
 };
 const cut = ({ name, n }, row, W, H) => {
-  const [count, w, h, still] = STRIPS[name], kx = W/w, ky = H/h;
+  // One scale both ways: Herdr shrinks a picture into a box of another shape, which would shift the pose.
+  const [count, w, h, still] = STRIPS[name], k = Math.max(W/w, H/h), tall = 2*(h + 2*PAD)*k, box = Math.ceil(tall);
   return div().overflow_hidden().child(image(`${ART}/ride/strip/${name}.png`).absolute()
-    .left(-(PAD + n*(w + 2*PAD))*kx).top(-(PAD + row*(h + 2*PAD))*ky).w((count + still)*(w + 2*PAD)*kx).h(2*(h + 2*PAD)*ky));
+    .left(-(PAD + n*(w + 2*PAD))*k).top(-(PAD + row*(h + 2*PAD))*k - (box - tall)/2).w((count + still)*(w + 2*PAD)*k).h(box));
 };
 // A colour (#rrggbb, or #rrggbbaa) a share of the way into the night.
 const dusky = (hex, share) => share <= .01 ? hex : "#" + [1, 3, 5].map((i) => {
@@ -316,12 +317,13 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     return 16*Math.sin(y*.07 + h % 628/100) + 6*Math.sin(y*.23 + (h >> 10) % 628/100) + (180 - y)*.6
       + 9*tongue(band) + 12*tongue(band >> 2);
   };
+  const pt = (v) => Math.round(v*scale*2)/2;
   const clipped = (l, r, y0, y1, draw) => {
     l = Math.max(0, l); r = Math.min(span, r);
     if (r <= l) return;
-    const box = { l, y0, r, children: [] };
+    const box = { l, y0, r, y1, children: [] };
     draw(box);
-    const [L, T] = [Math.round(l*scale), Math.round(y0*scale)], w = Math.round(r*scale) - L;
+    const [L, T] = [pt(l), Math.round(y0*scale)], w = pt(r) - L;
     if (box.children.length && w > 0) layers.push(div().absolute().left(L).top(T).w(w).h(Math.round(y1*scale) - T)
       .overflow_hidden().children(box.children));
   };
@@ -341,14 +343,25 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   // silhouette in the night's colour, so a light drawn at its own depth is hidden by whatever stands before it.
   let shade = 0;
   const dim = (color) => dusky(color, shade);
-  const picture = (src, x, y, w, h, opacity, box, dark) => {
+  // Herdr blends the outermost pixels of a scaled picture with whatever is stored beside it, so an edge in view is cut:
+  // a picture with a hem (tools/ride_hem.py), hem units wide, at its true edge, and any other half a unit in.
+  const picture = (src, x, y, w, h, opacity, box, dark, hem = 0) => {
+    x -= hem; y -= hem; w += 2*hem; h += 2*hem;
     if (opacity <= 0 || x >= span || x+w <= 0 || box && (x >= box.r || x+w <= box.l)) return;
     // Both edges are rounded, so tiles laid edge to edge meet without a doubled line between them.
     const L = Math.round(x*scale), T = Math.round(y*scale);
-    const W = Math.max(1, Math.round((x + w)*scale) - L), H = Math.max(1, Math.round((y + h)*scale) - T);
-    const put = (el, alpha) => (box ? box.children : layers).push(el.absolute().left(L - (box ? Math.round(box.l*scale) : 0))
-      .top(T - (box ? Math.round(box.y0*scale) : 0)).w(W).h(H).opacity(alpha));
+    let W = Math.max(1, Math.round((x + w)*scale) - L), H = Math.max(1, Math.round((y + h)*scale) - T);
+    // Herdr shrinks a picture into a box of another shape, so the shorter side follows from the longer, rounded one.
+    if (w >= h) H = Math.ceil(W*h/w - 1e-6); else W = Math.ceil(H*w/h - 1e-6);
     const vector = src.endsWith(".svg"), pose = poseIn(src);
+    const [ox, oy] = box ? [pt(box.l), Math.round(box.y0*scale)] : [0, 0];
+    const trim = hem || (vector || pose ? 0 : .5), [from, to] = box ? [box.l, box.r] : [0, span];
+    const l = trim && x + trim > from ? pt(x + trim) - L : 0, r = trim && x + w - trim < to ? pt(x + w - trim) - L : W;
+    const t = trim && y + trim > (box?.y0 ?? 0) ? pt(y + trim) - T : 0, b = trim && y + h - trim < (box?.y1 ?? 180) ? pt(y + h - trim) - T : H;
+    const whole = !l && !t && r === W && b === H || r <= l || b <= t;
+    const put = (el, alpha) => (box ? box.children : layers).push((whole ? el.absolute().left(L - ox).top(T - oy).w(W).h(H)
+      : div().absolute().left(L + l - ox).top(T + t - oy).w(r - l).h(b - t).overflow_hidden()
+        .child(el.absolute().left(-l).top(-t).w(W).h(H))).opacity(alpha));
     const plain = (alpha) => put(pose ? cut(pose, 0, W, H) : vector ? svg(`${ART}/${src}`) : image(`${ART}/${src}.png`), alpha);
     const shadow = (alpha) => put(pose ? cut(pose, 1, W, H) : vector ? svg(`${ART}/${src}`).text_color(NIGHT)
       : image(`${ART}/ride/shade/${src.replace("ride/", "")}.png`), alpha);
@@ -359,8 +372,14 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     shadow(sheer ? opacity*dark : opacity*dark / (1 - left));
     plain(left);
   };
-  const tile = (src, x, y, w, h, opacity = 1, box = null) => picture(src, x, y, w, h, opacity, box, shade);
+  const tile = (src, x, y, w, h, opacity = 1, box = null, hem = 0) => picture(src, x, y, w, h, opacity, box, shade, hem);
   const light = (src, x, y, w, h, opacity = 1, box = null) => picture(src, x, y, w, h, opacity, box, 0);
+  // A stretch laid with one picture over and over, k units to its pixel.
+  const paved = (start, end, rows, src, offset, y = 0, h = 180, k = 1) => {
+    const w = 768*k;
+    for (let x = -(offset % w); x < span; x += w) stretch(start, end, rows, (box) => tile(src, x, y, w, h, 1, box, k),
+      [x > 0 ? x : -Infinity, x + w < span ? x + w : Infinity]);
+  };
   // A plane of the ground in stretches of land; its edges move with the trees, at the distance the stretch begins.
   // rows is the band of the picture the plane draws in: the dune crests rise to row 53 and the dunes road to 116.
   const edgeAt = (km, x = mid + km*unitsPerKm) => ({ x, id: Math.round((distance + km)*100) });
@@ -379,9 +398,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       const a = run.from > -Infinity && edge(run.from), b = run.to < Infinity && edge(run.to);
       const start = a && l ? (a.x > l.x ? a : l) : a || l, end = b && r ? (b.x < r.x ? b : r) : b || r;
       if (start && end && start.x >= end.x) continue;
-      stretch(start, end, rows, (box) => {
-        for (let x = -(offset % 767); x < span; x += 767) tile(`ride/${layer}-${look(run)}`, x, 0, 768, 180, 1, box);
-      });
+      paved(start, end, rows, `ride/${layer}-${look(run)}`, offset);
     }
   };
   const landAt = (km) => (mix.find((m) => km < m.to) ?? mix.at(-1)).land;
@@ -398,7 +415,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   // is placed by groundX, unitsPerKm and mid, and what stands on the road by roadX, roadPerKm and lead.
   const scene = { width, height, span, scale, unit, lead, mid, unitsPerKm, distance, km, route, trip, here, mix, pieces, season,
     sky, glow, night, now, clock, still, working, blocked, camped, sea, party, agent, kind, layers, tile, light, dim, clipped, veil,
-    groundX, roadX, roadPerKm, farX, partyAt, groundAt, landAt, edgeAt, stretch, scroll, travel, hide: new Set(), ridges: [],
+    groundX, roadX, roadPerKm, farX, partyAt, groundAt, landAt, edgeAt, stretch, paved, scroll, travel, hide: new Set(), ridges: [],
     // The broad river the road crosses on a bridge, if one is near (ride-cities.js), and whether a point is over it.
     river: null, overRiver: (delta) => !!scene.river && delta > scene.river.from && delta < scene.river.to };
   // Each smoke's plate, kept within the view and clear of the others'. `at` is the smoke's place, in points.
@@ -414,10 +431,9 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   for (const m of SCENERY) m.prepare?.(scene);
   const paint = (depth) => { for (const m of SCENERY) m[depth]?.(scene); };
   // Images keep their proportions in their box, so wide views repeat the sky and scale the ridge evenly.
-  // Repeats overlap by a unit: a scaled picture's outermost pixels blend with the clear space beyond it.
   const skies = Math.ceil(span / 768) + 1, grow = Math.max(1, span / 768);
   for (const [light, alpha] of [["day", 1], ["dusk", glow], ["night", night]])
-    for (let i = 0; i < skies; i++) tile(`ride/sky-${light}`, (span - skies*767)/2 + i*767, 0, 768, 180, alpha);
+    for (let i = 0; i < skies; i++) tile(`ride/sky-${light}`, (span - skies*768)/2 + i*768, 0, 768, 180, alpha, null, 1);
   const sunX = span * (sky.hour < 12 ? .28 : .72);
   tile("ride/sun", sunX-48, 35+glow*32-48, 96, 96, 1-night);
   paint("sky");

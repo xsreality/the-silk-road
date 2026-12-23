@@ -168,7 +168,7 @@ function lighthouse(scene, town, lit) {
   }
   const a = night, fx = left + w*100/192, fy = top + h*14/96, sweep = Math.sin(clock*.4);
   light(`ride/site-${key}-lit`, left, top, w, h, a);
-  light("ride/coast-glitter-dusk-0", x - 30*s, line, 60*s, 14, a*.8);
+  light("ride/coast-glitter-dusk-0", x - 30*s, line + 7 - 3.55*s, 60*s, 7.1*s, a*.8);
   light("ride/coast-beam-r", fx, fy - 36*s, 300*s, 72*s, a*(.6 + .4*sweep));
   light("ride/coast-beam-l", fx - 300*s, fy - 36*s, 300*s, 72*s, a*(.6 - .4*sweep));
   for (const r of [70, 32, 12]) light("glow.svg", fx - r*s, fy - r*s, 2*r*s, 2*r*s, a);
@@ -327,13 +327,13 @@ function broad(scene, part) {
   const bank = Math.min(BANK, (r - l)/2), wave = still ? 0 : Math.floor(clock*.9) % 2, land = bank*.24;
   // Lays a picture w by h, its top at y, over and over from x0 on, and shows it between from and to in rows y0 to y1.
   const repeat = (src, [w, h], x0, y, from, to, y0 = y, y1 = y + h) => clipped(from, to, y0, y1, (box) => {
-    for (let x = x0 + Math.floor((Math.max(0, from) - x0) / w)*w; x < Math.min(span, to); x += w) tile(src, x, y, w, h, 1, box);
+    for (let x = x0 + Math.floor((Math.max(0, from) - x0) / w)*w; x < Math.min(span, to); x += w) tile(src, x, y, w, h, 1, box, .5);
   });
   if (part === "front") return repeat("ride/town-tigris-rail", [DECK, 14], l + land, 144, l + land, r - land);
   for (const [y0, y1, near] of REACHES)
     repeat(`ride/town-tigris-water-${wave}`, [STRETCH, 88], -(scroll*(1 - near) + travel*near) % STRETCH, 92, l + bank, r - bank, y0, y1);
-  tile(`ride/town-tigris-bank-l-${wave}`, l, 92, bank, 88);
-  tile(`ride/town-tigris-bank-r-${wave}`, r - bank, 92, bank, 88);
+  tile(`ride/town-tigris-bank-l-${wave}`, l, 92, bank, 88, 1, null, .5);
+  tile(`ride/town-tigris-bank-r-${wave}`, r - bank, 92, bank, 88, 1, null, .5);
   boats(scene, l + bank, r - bank);
   repeat("ride/town-tigris-bridge", [DECK, 44], l + land, 122, l + land, r - land);
 }

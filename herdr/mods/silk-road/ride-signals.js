@@ -69,6 +69,6 @@ export function near(scene) {
   scene.veil("#cfd2dc", .34);
   for (const [y, h, pace, alpha] of [[60, 60, 5, .75], [98, 56, -8, .9], [128, 60, 12, .8]]) {
     const w = 768*h/44, slide = ((scene.still ? 0 : scene.clock*pace) % w + w) % w;
-    for (let x = -slide; x < scene.span; x += w - 1) scene.tile("ride/wx-mist", x, y, w, h, alpha);
+    for (let x = -slide; x < scene.span; x += w) scene.tile("ride/wx-mist", x, y, w, h, alpha, null, h/44);
   }
 }

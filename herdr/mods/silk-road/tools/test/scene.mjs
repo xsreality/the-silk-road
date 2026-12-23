@@ -120,15 +120,30 @@ export function fire(cx) {
   return ran;
 }
 
+// A scaled picture is drawn in a box that trims its edges by up to a unit. It is seen here as the picture alone.
+const untrimmed = (el) => {
+  const [kid] = el?.kids ?? [], s = kid?.style, by = el?.style;
+  if (el?.kids?.length !== 1 || !by.overflow_hidden || !/\/ride\/.*\.png$/.test(kid.src ?? "")) return el;
+  if (s.left > 0 || s.top > 0 || s.w - by.w > 12 || s.h - by.h > 12) return el;
+  return { ...kid, style: { ...s, left: by.left + s.left, top: by.top + s.top, opacity: by.opacity ?? s.opacity } };
+};
+
 // A walker's pose is cut out of a strip of them all (ride-strips.js). It is seen here as the one picture it shows.
 export function alone(el) {
   const strip = el?.kind === "div" && el.kids.length === 1 && el.kids[0].src?.match(/^(.*\/ride\/)strip\/(.+?)(-l)?\.png$/);
-  if (!strip) return el;
+  if (!strip) return untrimmed(el);
   const [, dir, name, l = ""] = strip, { left, top, w, h } = el.kids[0].style, [count, cw, ch, still] = STRIPS[name + l];
-  const n = Math.round((-left / w) * (count + still) * (cw + 2 * PAD) - PAD) / (cw + 2 * PAD), row = Math.round((-top / h) * 2 * (ch + 2 * PAD) - PAD) / (ch + 2 * PAD);
+  const k = w / ((count + still) * (cw + 2 * PAD)), n = Math.round(-left / k - PAD) / (cw + 2 * PAD), row = Math.round((-top - (h - 2*(ch + 2*PAD)*k)/2) / k - PAD) / (ch + 2 * PAD);
   if (!Number.isInteger(n) || n < 0 || n >= count + still || (row !== 0 && row !== 1)) throw new Error(`${name}${l}: no pose at ${n}, ${row}`);
   return { ...el, kind: "image", src: `${dir}${row ? "shade/" : ""}${name}-${n === count ? "still" : n}${l}.png`, style: el.style, kids: [], loops: el.loops, handlers: el.handlers };
 }
+
+// The left edges on screen of the pictures that match.
+export const lefts = (whole, re, x = 0) => {
+  const el = alone(whole);
+  const at = x + (typeof el.style?.left === "number" ? el.style.left : 0);
+  return [...re.test(el.src ?? "") ? [at] : [], ...(el.kids ?? []).flatMap((k) => lefts(k, re, at))];
+};
 
 // Whether a picture is there to be drawn, by its place in the mod: a file, or a pose in a strip.
 export function hasArt(path) {

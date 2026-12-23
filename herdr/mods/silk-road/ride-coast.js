@@ -33,14 +33,12 @@ export function prepare(scene) {
 }
 
 // Within one stretch of water, between the same winding edges as its ground.
-const within = (scene, run, rows, draw) => scene.stretch(run.from > -Infinity && scene.edgeAt(run.from),
-  run.to < Infinity && scene.edgeAt(run.to), rows, draw);
+const ends = (scene, run) => [run.from > -Infinity && scene.edgeAt(run.from), run.to < Infinity && scene.edgeAt(run.to)];
+const within = (scene, run, rows, draw) => scene.stretch(...ends(scene, run), rows, draw);
 
 function surf(scene, run) {
   const f = Math.floor(scene.clock / SURF_S) % SURF_FRAMES;
-  within(scene, run, [SHORE - 10, SHORE + 8], (box) => {
-    for (let x = -(scene.scroll % 767); x < scene.span; x += 767) scene.tile(`ride/coast-surf-${f}`, x, 0, 768, 180, 1, box);
-  });
+  scene.paved(...ends(scene, run), [SHORE - 10, SHORE + 8], `ride/coast-surf-${f}`, scene.scroll);
 }
 
 // The sun's path on the water, dulled by cloud and gone at night.
@@ -90,8 +88,10 @@ function dolphins(scene) {
       const x = groundX(d) + i*26*s, period = 5 + i*1.3, leap = 1.8, t = (clock + (roll >>> (i*4)) % 16 * .4) % period;
       if (t >= leap || !over(scene, x - 30*s, x + 30*s, "coast")) continue;
       const p = t / leap, frame = p < .38 ? 0 : p < .62 ? 1 : 2, lx = x + (p - .5)*44*s*(west ? -1 : 1);
-      scene.tile(`ride/life-dolphin-${frame}${west ? "-l" : ""}`, lx - (west ? L.w - L.ox : L.ox)*s, water - Math.sin(Math.PI*p)*18*s + 8*s - L.h*s,
-        L.w*s, L.h*s);
+      // The dolphin level at the top of its leap is a smaller picture, set in the middle of the others' place.
+      const [w, h] = frame === 1 ? [32, 14] : [L.w, L.h];
+      scene.tile(`ride/life-dolphin-${frame}${west ? "-l" : ""}`, lx - (west ? L.w - L.ox : L.ox)*s + (L.w - w)/2*s,
+        water - Math.sin(Math.PI*p)*18*s + 8*s - (L.h + h)/2*s, w*s, h*s);
       if (p < .2 || p > .8) scene.tile(`ride/life-splash-${Math.floor(clock*4) % 2}`, lx - S.ox*s, water + 2*s - S.h*s, S.w*s, S.h*s);
     }
   }

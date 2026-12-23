@@ -13,6 +13,8 @@ export const LAKE_ROADS = { "bedel>karakol": { lake: "issyk", at: [[.3, .92]] },
 // views, so the far shore rises with them.
 export const TOP = 86;
 const SHORE = { issyk: 125, qinghai: 117 };
+// The water's pictures are this many pixels high, and are scaled evenly to reach from shore to shore.
+const ROWS = 48;
 const farShore = (scene) => 112 - (112 - TOP) * Math.max(1, scene.span / 768);
 // Every ridge that can stand across a lake: those of the roads into its towns. tools/ride_lake.py mirrors the same.
 const TOWNS = new Set(Object.keys(LAKE_ROADS).flatMap((k) => k.split(">")));
@@ -39,15 +41,14 @@ export function prepare(scene) {
 
 // Within one lake, between the same winding edges as its ground, and always held to the given rows: the mirror and
 // the water are pictures taller than the lake.
-const within = (scene, run, rows, draw, [lo, hi] = [-Infinity, Infinity]) => scene.stretch(run.from > -Infinity && scene.edgeAt(run.from),
-  run.to < Infinity && scene.edgeAt(run.to), rows, draw, [Math.max(-1, lo), Math.min(scene.span + 1, hi)]);
+const ends = (scene, run) => [run.from > -Infinity && scene.edgeAt(run.from), run.to < Infinity && scene.edgeAt(run.to)];
+const within = (scene, run, rows, draw, [lo, hi] = [-Infinity, Infinity]) => scene.stretch(...ends(scene, run), rows, draw,
+  [Math.max(-1, lo), Math.min(scene.span + 1, hi)]);
 
 // The open water, or the ice, from the far shore down to the near one.
 function water(scene, run, top, bottom) {
   const name = run.frozen ? "lake-ice" : `lake-water-${run.lake}`;
-  within(scene, run, [top, bottom], (box) => {
-    for (let x = -(scene.scroll % 767); x < scene.span; x += 767) scene.tile(`ride/${name}`, x, top, 768, bottom - top, 1, box);
-  });
+  scene.paved(...ends(scene, run), [top, bottom], `ride/${name}`, scene.scroll, top, bottom - top, (bottom - top) / ROWS);
 }
 
 // The water mirrors each ridge behind it, upside down about the far shore, its rows swaying. A ridge drawn from row
@@ -70,9 +71,7 @@ function tint(scene, run, top, bottom) {
 
 function ripples(scene, run, top, bottom) {
   const f = scene.still ? 0 : Math.floor(scene.clock / .9) % 2;
-  within(scene, run, [top, bottom], (box) => {
-    for (let x = -(scene.scroll % 767); x < scene.span; x += 767) scene.tile(`ride/lake-ripples-${run.lake}-${f}`, x, top, 768, bottom - top, 1, box);
-  });
+  scene.paved(...ends(scene, run), [top, bottom], `ride/lake-ripples-${run.lake}-${f}`, scene.scroll, top, bottom - top, (bottom - top) / ROWS);
 }
 
 // The sun's path on the water, as on the sea, softer on ice.
@@ -81,10 +80,10 @@ function glitter(scene, run, top, bottom) {
   const dull = ["rain", "storm", "mist", "snow"].includes(weather.kind) ? weather.amount : weather.kind === "cloud" ? weather.amount*.7 : 0;
   const shine = (1 - night) * (1 - dull) * (run.frozen ? .5 : 1);
   if (shine < .03) return;
-  const f = Math.floor(clock * 1.5) % 2;
+  const f = Math.floor(clock * 1.5) % 2, y = (top + 1 + bottom - 26)/2;
   within(scene, run, [top + 1, bottom], (box) => {
-    scene.tile(`ride/coast-glitter-day-${f}`, sunX - 110, top + 1, 220, bottom - top - 1, shine * (1 - glow), box);
-    if (!run.frozen) scene.tile(`ride/coast-glitter-dusk-${f}`, sunX - 110, top + 1, 220, bottom - top - 1, shine * glow, box);
+    scene.tile(`ride/coast-glitter-day-${f}`, sunX - 110, y, 220, 26, shine * (1 - glow), box);
+    if (!run.frozen) scene.tile(`ride/coast-glitter-dusk-${f}`, sunX - 110, y, 220, 26, shine * glow, box);
   });
 }
 

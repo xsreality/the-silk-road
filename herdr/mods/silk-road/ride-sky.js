@@ -122,10 +122,10 @@ function look(scene) {
 // The moon is drawn under the night's veil. High in the sky, clear of the ridges, it shines through it again.
 const moons = new WeakMap();
 
-// A picture repeated across the view from x, wrapping every `every` units.
-function band(scene, src, x, y, w, h, opacity, every = w) {
+// A picture repeated across the view from x, wrapping every w units.
+function band(scene, src, x, y, w, h, opacity) {
   if (opacity < .01) return;
-  for (let left = wrap(x, every) - every; left < scene.span; left += every) scene.tile(src, left, y, w, h, opacity);
+  for (let left = wrap(x, w) - w; left < scene.span; left += w) scene.tile(src, left, y, w, h, opacity, null, 1);
 }
 
 export function sky(scene) {
