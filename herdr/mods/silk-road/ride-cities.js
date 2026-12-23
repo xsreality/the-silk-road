@@ -190,7 +190,9 @@ function country(scene, town) {
     const d = delta(c + (roll >>> 7) % 10 / 10*STEP*.6);
     const kind = COUNTRY[(roll >>> 12) % COUNTRY.length], depth = (roll >>> 16) % 3, size = [.7, .85, 1][depth];
     const foot = [110, 114, 119][depth], x = scene.groundX(d);
-    if (!dry(scene, x - 70*size, x + 70*size) || WATERSIDE.has(scene.groundAt(d))) continue;
+    // The shore leans, so its water can come this much nearer than where the land changes.
+    const clear = (70*size + 60) / scene.unitsPerKm;
+    if (!dry(scene, x - 70*size, x + 70*size) || [d - clear, d, d + clear].some((at) => WATERSIDE.has(scene.groundAt(at)))) continue;
     if (kind === "farm") {
       const land = scene.landAt(d), style = HOUSES[land.next.land] ?? "adobe";
       tile(`ride/hamlet-${style}-${(roll >>> 22) % 3}`, x - 50*size, foot - 44*size, 100*size, 44*size);

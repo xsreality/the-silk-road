@@ -359,6 +359,9 @@ def caravanserai():
     for y in range(8, 40, 4):
         c[y, :, :3] = np.where((c[y, :, 3:] > 0) & ~arch[y][:, None], c[y, :, :3] * 0.88, c[y, :, :3])
     sand = yy > 28 - 10 * np.exp(-((xx - 30) / 22) ** 2) - 6 * np.exp(-((xx - 84) / 16) ** 2) + 2 * np.sin(xx * 0.05)
+    # The drift thins out to nothing at both ends, and its foot curves up to meet them.
+    out = np.clip(np.minimum(xx, 109 - xx) / 30, 0, 1)
+    sand = (yy > np.maximum(sand.argmax(0), 37 - 14 * np.sqrt(out))) & (yy < 37 + 3 * np.sqrt(out))
     dune = RS.DUNE
     shade = np.clip((yy - 20) / 8 + (np.gradient(sand.argmax(0).astype(float))[None, :] > 0) * 0, 0, 1)
     c[sand, :3] = dune[np.where(shade[sand] > 0.6, 2, 3)]

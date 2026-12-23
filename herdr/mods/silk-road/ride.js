@@ -307,14 +307,14 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   // Something far off, km ahead of the party, passing at a share k of the fields' pace.
   const farX = (km, k) => rest + (sway + km*unitsPerKm)*k;
   // Where one land meets the next, the next comes in from ahead and moves with the ground, as on a real road.
-  // The meeting edge winds across the rows in thin bands, the same at every redraw, and leans so that the
+  // The meeting edge winds across the rows in small steps, the same at every redraw, and leans so that the
   // near ground changes first and the far ground after it.
-  const BAND = 4;
+  const BAND = 3;
   const wave = (id, y) => {
     const h = hash(String(id));
     const tongue = (k) => hash(`${id}:${k}`) % 1000/1000 - .5, band = Math.floor(y/BAND);
     return 16*Math.sin(y*.07 + h % 628/100) + 6*Math.sin(y*.23 + (h >> 10) % 628/100) + (180 - y)*.6
-      + 30*tongue(band) + 16*tongue(band >> 1) * (band & 1 ? 1 : -1);
+      + 9*tongue(band) + 12*tongue(band >> 2);
   };
   const clipped = (l, r, y0, y1, draw) => {
     l = Math.max(0, l); r = Math.min(span, r);
@@ -326,7 +326,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       .overflow_hidden().children(box.children));
   };
   const stretch = (start, end, [top, bottom], draw, [lo, hi] = [-Infinity, Infinity]) => {
-    // wave can displace an edge by at most 16 + 6 + 128*.6 + 15 + 8
+    // wave can displace an edge by at most 16 + 6 + 128*.6 + 4.5 + 6
     // units in these rows. Avoid dozens of full-width clips when the
     // transition is wholly off screen, especially on the way into town.
     const margin = 122;

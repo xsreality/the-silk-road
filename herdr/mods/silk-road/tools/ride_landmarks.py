@@ -142,6 +142,47 @@ def elevation(vol, materials, key):
     return image(rgb), image(winter), lamps.reshape(H*SS, W*SS, 4).astype(np.uint8)
 
 
+# Landmarks cut into a cliff or standing on rock: over what share of the picture the rock comes down to the ground at its
+# left and right, and how deep its skyline is broken.
+CRAGS = {"kucha": (.13, .17, 0), "leshan": (.24, .26, 0), "petra": (.2, .24, 0), "trebizond": (.2, .24, .05), "luoyang": (.15, .2, 0),
+         "bamiyan": (.1, .12, 0), "tashrabat": (.3, .34, .3), "luding": (.1, .1, 0), "dujiangyan": (.1, 0, 0)}
+
+
+def crag(images, key):
+    """Weathers the sides of a voxel cliff into broken slopes, where the model's own bounds would cut it off straight."""
+    left, right, broken = CRAGS[key]
+    x0, y0, x1, y1 = Image.fromarray(images[0]).getbbox()
+    cols, rows = -(-(x1-x0)//SS), (y1-y0)//SS
+    rng = np.random.default_rng(sum(map(ord, key)))
+    at = (np.arange(cols)+.5)/cols
+    rough = sum(w*np.interp(np.arange(cols), np.arange(0, cols+p, p), rng.uniform(-1, 1, len(np.arange(0, cols+p, p))))
+                for p, w in ((13, .5), (5, .3), (2, .2)))
+    rise = np.ones(cols)
+    for share, d in ((left, at), (right, 1-at)):
+        if share:
+            t = np.clip(d/share, 0, 1)
+            # Steep faces between ledges, as rock breaks.
+            slope = .55*t + .45*(np.floor(t*4) + np.clip((t*4 % 1)*2.5, 0, 1))/4
+            rise = np.minimum(rise, np.where(t < 1, slope + rough*.13*np.sin(np.pi*t), 1))
+    rise -= broken*(.5 + .5*rough)*np.sin(np.pi*at)**.3 if broken else 0
+    top = np.repeat(np.round(rows*(1-np.clip(rise, 0, 1))), SS)[:x1-x0]*SS
+    out = []
+    for image in images:
+        image = image.copy()
+        part = image[y0:y1, x0:x1]
+        had = part[..., 3].argmax(0)
+        yy = np.arange(y1-y0)[:, None]
+        cut = top > had
+        part[yy < top] = 0
+        # The new faces: the sun catches those on the left, those on the right lie in shade.
+        below = (yy - top)/SS
+        part[..., :3] = np.where((cut & (below >= 0))[..., None], (part[..., :3]*np.where(
+            np.arange(x1-x0) < (x1-x0)/2, 1 + .22*np.clip(1-below/2, 0, 1), .74 + .26*np.clip(below/9, 0, 1))[..., None]).clip(0, 255),
+            part[..., :3])
+        out.append(image)
+    return out
+
+
 def cliff(relief, winter=False):
     """Continue the inscription's rock into the hillside instead of cutting it at the voxel bounds."""
     rng = np.random.default_rng(515)
@@ -189,6 +230,8 @@ def build(keys=None):
             cliff(relief).save(OUT/"site-bisotun.png")
             cliff(relief, True).save(OUT/"site-bisotun-snow.png")
             continue
+        if key in CRAGS:
+            base, winter, lamps = crag((base, winter, lamps), key)
         if lamps.any():
             lit.append(key)
         else:

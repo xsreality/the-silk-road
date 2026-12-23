@@ -136,6 +136,7 @@ Readings move by a few points from run to run, more when another terminal in the
 - Move the road only through `step()` in `world.js`. A copy that moved it itself would take news from the others.
 - Run `tools/cpu_check.py` after any change that draws more. It fails when a view costs more than 20% and 3 points above the baseline. Save a new baseline with `--save` only after a change meant to cost less.
 - Herdr keeps the 128 pictures last drawn, and about 100 MB of them unpacked. One it has let go is blank for a draw while it loads again, so a scene that goes round more than that flickers. Put the poses of anything that moves in one picture (`tools/ride_strips.py`), and remember that the night adds a silhouette for each.
+- Land, water, walls and rock in Ride Along's art must come to a natural end: slope to the ground, crumble or narrow away. A picture cut off straight shows as a box in the view.
 - A new PNG sprite needs its name in `MODELLED` in `main.js`. One drawn above the night's lamplight also needs its name in `SHADED` in `build_art.py`.
 - In Ride Along, draw a light with `scene.light` right after the thing it lights, and everything else with `scene.tile`, which darkens it at night. A light drawn at the end shows through whoever stands before it.
 - An SVG drawn with `svg()` keeps its proportions, so a shape that must fit a box needs a file in that box's proportions.

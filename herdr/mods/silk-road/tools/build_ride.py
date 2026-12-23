@@ -96,19 +96,25 @@ def sea():
     for layer in ("valley", "road", "near"):
         im = Image.new("RGBA", (W, H))
         p = ImageDraw.Draw(im)
+
+        def wave(x, y, length, colour):
+            # One that runs off the right edge comes back in at the left, so the picture repeats without a join.
+            for at in (x, x - W):
+                p.line((at, y, at + length, y), colour)
+
         if layer == "valley":
             p.rectangle((0, 106, W, H), c[3])
             for _ in range(1900):
                 x, y = rng.randrange(W), rng.randrange(106, 138)
-                p.line((x, y, x+rng.randrange(2, 32), y), rng.choice(c[2:6]))
+                wave(x, y, rng.randrange(2, 32), rng.choice(c[2:6]))
         elif layer == "road":
             for _ in range(2500):
                 x, y = rng.randrange(W), rng.randrange(130, 180)
-                p.line((x, y, x+rng.randrange(1, 12), y), c[rng.choice([2, 3, 4, 5, 6])])
+                wave(x, y, rng.randrange(1, 12), c[rng.choice([2, 3, 4, 5, 6])])
         else:
             for _ in range(140):
                 x, y = rng.randrange(W), rng.randrange(157, 181)
-                p.line((x, y, x+rng.randrange(4, 29), y), rng.choice(c))
+                wave(x, y, rng.randrange(4, 29), rng.choice(c))
         im.save(OUT / f"{layer}-sea.png")
 
 

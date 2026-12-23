@@ -144,7 +144,13 @@ def ridge(edge, terrain, box, rows=700, reach=100, shore=()):
         crest = np.maximum(crest - drop, rock[:, i])
         light[:, i] = np.where(crest - rock[:, i] > 60, np.minimum(light[:, i], 0.15), light[:, i])
     steep = np.hypot(gx, gy)
-    profile = (86 + (reach - depth) * 25 / reach - 96 * np.tanh(shape / 2000)).astype(int).clip(0, 111)
+    # The ground behind the plain climbs to row 86 only where mountains stand on it. Elsewhere it is low hills, and past
+    # either town and along the sea it sinks below the picture, so no road's land ends in a step.
+    foot = np.clip(gaussian_filter1d(shape.max(0), 14, mode="nearest") / 1100, 0, 1)
+    foot = foot ** 2 * (3 - 2 * foot)
+    hills = (13 + 7 * noise((1, width), (1, 150), seed + 8)[0] + 4 * noise((1, width), (1, 46), seed + 9)[0]) * np.sqrt(sink)
+    floor = 86 + (1 - foot) * (27 - hills) + (reach - depth) * 25 / reach * (foot + (1 - foot) * hills / 27)
+    profile = np.floor(floor - 96 * np.tanh(shape / 2000)).astype(int).clip(0, 112)
     # Which sample of the ground each pixel shows: the nearest row that reaches up to it.
     seen = np.full((112, width), -1)
     top = np.full(width, 112)
@@ -168,8 +174,7 @@ def ridge(edge, terrain, box, rows=700, reach=100, shore=()):
     rgb = rgb + (HAZE - rgb) * (0.42 * (1 - near) ** 2)[..., None]
     pixels = np.zeros((112, width, 4), np.uint8)
     pixels[..., :3] = rgb.round().clip(0, 255)
-    # Along the shore the far plain thins out, dithered, and leaves the sea's horizon clear.
-    pixels[..., 3] = (inside & (bayer(seen.shape) + 0.47 < np.clip(ashore / 0.06, 0, 1)[None, :])) * 255
+    pixels[..., 3] = inside * 255
     # A one-pixel light rim along every skyline catches the sun.
     sky = pixels[..., 3] == 0
     rim = ~sky & np.roll(sky, 1, 0)
@@ -384,10 +389,14 @@ def valley(cfg, seed, top=103, hills=False):
             if rng.random() < 0.6:
                 xs = np.arange(int(x), int(x + length)) % W
                 colour = fields[rng.integers(len(fields))] * rng.uniform(0.94, 1.06)
+                # Its ends run slantwise, as field boundaries do seen across a plain, and are a little ragged.
+                lean = np.random.default_rng([seed, y, int(x)])
+                slant = lean.choice([-3, -2, 2, 3])
                 for k in range(max(1, int(h))):
                     stripe = 0.93 if k % 2 else 1.0
-                    rgb[y + k, xs] = colour * stripe
-                rgb[y, xs] = grass[1]
+                    a, b = (k * slant + lean.integers(0, 4, 2) - (0, 3)).tolist()
+                    rgb[y + k, np.arange(int(x) + a, max(int(x) + a + 1, int(x + length) + b)) % W] = colour * stripe
+                rgb[y, xs[2:-2]] = grass[1]
             x += length
             if x > W * 2:
                 break
@@ -711,6 +720,14 @@ SKIES = {
 }
 
 
+def rounded(inside, depth):
+    """A cloud's depths with no jump from one column to the next, where one heap stands before another."""
+    d = np.where(inside, depth, np.inf)
+    for _ in range(40):
+        d = np.minimum(d, np.minimum(np.roll(d, 1, 1), np.roll(d, -1, 1)) + 1)
+    return np.where(inside, d, 0)
+
+
 def sky(name):
     """Bands of colour down to the horizon, and long drifts of cloud lit from the side the sun is on."""
     stops, cloud, lit_from, thick = SKIES[name]
@@ -738,6 +755,7 @@ def sky(name):
     for y in order:
         run = np.where(inside[y], run + 1, 0)
         depth[y] = run
+    depth = rounded(inside, depth)
     level = np.clip(len(ramp_c) - 1 - ((depth - 1) / thick + bayer((H, W)) * 0.8 + 0.5).astype(int), 0, len(ramp_c) - 1)
     # A cloud's body takes on the colour of the sky behind it.
     body = ramp_c[level] * 0.8 + rgb * 0.2

@@ -983,11 +983,25 @@ def fruit_tree(h, seed, season):
     return t
 
 
-def mud_wall(p, x0, x1, base, h, gate_at=None):
-    box(p, x0, base, x1 - x0, h, PAL["mud"], tex="adobe", lv=4)
-    p.fill(p.rect(x0, base - h - 1, x1, base - h + 1), PAL["mud"][5])
+def ends(p, x0, x1, run, seed):
+    """How far a thing from x0 to x1 has come up from nothing at each column: 0 at its ends, 1 from `run` pixels in, in
+    small uneven steps."""
+    t = np.clip((np.minimum(np.arange(p.W) - x0, x1 - 1 - np.arange(p.W)) + 1) / run, 0, 1)
+    uneven = np.repeat(np.random.default_rng(seed).uniform(-0.14, 0.14, p.W // 3 + 1), 3)[:p.W]
+    return np.where(t >= 1, 1, np.clip(np.sqrt(t) + uneven * (t > 0), 0, 1))
+
+
+def mud_wall(p, x0, x1, base, h, gate_at=None, leaves=None):
+    """An old wall, crumbled down to the ground at both ends, with bushes grown over the rubble."""
+    wall = Pic(p.W // K, p.H // K)
+    box(wall, x0, base, x1 - x0, h, PAL["mud"], tex="adobe", lv=4)
+    top = base - np.round((h + 1) * ends(p, x0, x1, 34, x1))
+    p.fill((wall.px[..., 3] > 0) & (p.yy >= top), wall.px[..., :3])
+    p.fill((p.yy >= top) & (p.yy < top + 2) & (p.yy < base) & (p.xx >= x0) & (p.xx < x1), PAL["mud"][5])
     if gate_at is not None:
         arch(p, gate_at, base, 8, h + 2, "round", fill=PAL["wood"][1], frame=PAL["mud"][2])
+    for i, (x, size) in enumerate([(x0 + 5, 7), (x0 + 17, 9), (x1 - 8, 8), (x1 - 21, 6)]):
+        p.stamp(tree("bush", size, x1 + i, leaves), x, base + i % 2)
 
 
 def country():
@@ -1000,15 +1014,20 @@ def country():
             for i in range(n):
                 x = 14 + i * (212 / n) + row * 7 + p.rng.uniform(-2, 2)
                 p.stamp(fruit_tree(int(hgt + p.rng.uniform(-3, 3)), int(p.rng.integers(1e6)), season), x, foot, haze=haze)
-        mud_wall(p, 4, 236, 72, 10, gate_at=170)
+        mud_wall(p, 4, 236, 71, 10, gate_at=170, leaves=leaves)
         p.save(f"town-orchard-{season}", snow=False, lit=False)
         p = Pic(140, 20, 12)
-        water = p.rect(0, 30, p.W, 34)
+        # The ditch narrows to nothing at both ends, among reeds.
+        wide = ends(p, 2, p.W - 2, 40, 12)
+        north, south = 32 - np.round(4 * wide), 32 + np.round(4 * wide)
+        p.fill((p.yy >= north) & (p.yy < 32), PAL["mud"][4])
+        p.fill((p.yy >= 32) & (p.yy < south), PAL["mud"][2])
+        water = (p.yy >= north + 2) & (p.yy < south - 2)
         p.fill(water, PAL["water"][np.clip((3 + p.grain + p.dither * 0.8).astype(int), 0, 5)] if season != "winter" else hexes("c8d4e4")[0])
-        p.fill(p.rect(0, 34, p.W, 36), PAL["mud"][2])
-        p.fill(p.rect(0, 28, p.W, 30), PAL["mud"][4])
+        for i, x in enumerate((5, 13, 22, p.W - 25, p.W - 15, p.W - 6)):
+            p.stamp(tree("bush", 5 + i * 5 % 4, 60 + i, leaves), x, 34 + i % 2)
         for i in range(14):
-            x = 6 + i * 20 + p.rng.uniform(-2, 2)
+            x = 12 + i * 19.4 + p.rng.uniform(-2, 2)
             p.stamp(tree("poplar", int(p.rng.uniform(26, 34)), int(p.rng.integers(1e6)), leaves), x, 30)
         for i in range(6):
             x = 12 + i * 46 + p.rng.uniform(-6, 6)
@@ -1023,7 +1042,7 @@ def country():
         box(p, 96, 50, 26, 16, PAL["white"], side=4, lv=4)
         dome(p, 109, 34, 9, 10, PAL["turq"], kind="pointed", finial=True)
         arch(p, 109, 50, 8, 11, "pointed", frame=PAL["white"][5])
-        mud_wall(p, 4, 216, 58, 12, gate_at=60)
+        mud_wall(p, 4, 216, 58, 12, gate_at=60, leaves=leaves)
         p.save(f"town-garden-{season}", snow=False, lit=False)
 
 

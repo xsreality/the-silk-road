@@ -10,7 +10,7 @@ from PIL import Image
 from scipy.ndimage import distance_transform_edt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ride_scenery import bayer, hexes, noise, ramp
+from ride_scenery import bayer, hexes, noise, ramp, rounded
 
 OUT = Path(__file__).resolve().parents[1] / "art" / "ride"
 W = 768
@@ -129,7 +129,7 @@ def puffs(h, count, seed, base_lo, base_hi, size_lo, size_hi, flat=0.55):
     for y in range(h):
         run = np.where(inside[y], run + 1, 0)
         depth[y] = run
-    return inside, depth
+    return inside, rounded(inside, depth)
 
 
 def clouds():
