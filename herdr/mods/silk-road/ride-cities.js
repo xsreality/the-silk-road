@@ -6,13 +6,12 @@ import { WALK, FRAMES, CAMP } from "./ride-walk.js";
 import { FOLK, LOCALS } from "./ride-folk-art.js";
 import { happeningsOn } from "./festivals.js";
 import { today } from "./calendar.js";
-import { horizonOf, WATERSIDE } from "./ride.js";
+import { horizonOf, WATERSIDE, POSE_MS } from "./ride.js";
 import { HORIZON } from "./ride-coast.js";
 
 const clamp = (x) => Math.min(1, Math.max(0, x));
-// Seconds per stride, as in ride.js.
-// Seconds a walker takes for a stride: a frame each 0.16 s, as Ride Along redraws.
-const cycleOf = (look) => .16 * (WALK[look].frames ?? FRAMES);
+// Seconds a walker takes for a stride, at the party's step.
+const cycleOf = (look) => POSE_MS/1000 * (WALK[look].frames ?? FRAMES);
 // Six cities have their own pictures; every other town builds in the manner of its region.
 export const CITIES = ["changan", "dunhuang", "khotan", "samarkand", "baghdad", "constantinople"];
 const KIT = { china: "china", gobi: "china", tibet: "tibet", tarim: "tarim", pamir: "tarim", sogdiana: "persia", bactria: "persia",
@@ -244,14 +243,14 @@ function traffic(scene, town) {
 
 // Townsfolk in front of the shops, each about its own stretch of the street: they walk a few seconds one way, stop,
 // and walk back, or only stand. The far row stands a little up the street and smaller.
-const STRIDE_S = .16 * FRAMES;
 function townsfolk(scene, town) {
+  const cycle = POSE_MS/1000 * FRAMES;
   const { clock, still, roadPerKm, unit, span } = scene, { at } = ground(scene, town), every = spacing(scene, 3);
   for (const far of [1, 0]) for (let k = Math.ceil(-town.wall / every); k * every < town.wall - every/3; k++) {
     const roll = hash(`folk:${town.stop.id}:${k}:${far}`);
     if (roll % 10 < (far ? 6 : 4)) continue;
     const who = localOf(town.look, roll >>> 10), size = (.66 + (roll >>> 20) % 4 * .02) * (far ? .88 : 1);
-    const speed = FOLK[who].stride * size * unit / STRIDE_S / roadPerKm;
+    const speed = FOLK[who].stride * size * unit / cycle / roadPerKm;
     const walk = 3 + (roll >>> 13) % 4, pause = 2 + (roll >>> 16) % 4, t = (clock + (roll >>> 5) % 97) % (2*(walk + pause));
     const idle = still || (roll >>> 24) % 4 === 0, back = !idle && t >= walk + pause;
     const moving = !idle && (t < walk || back && t < 2*walk + pause);
@@ -259,7 +258,7 @@ function townsfolk(scene, town) {
     const out = !!(roll & 1 << 9), east = out !== back;
     const x = at(k*every + (roll >>> 4) % 10 / 30 * every + (out ? 1 : -1) * gone * speed - walk * speed / 2);
     if (x < -20 || x > span + 20 || !dry(scene, x)) continue;
-    local(scene, who, x, far ? 134 : 139, size, east, moving ? (t % STRIDE_S) / STRIDE_S * FRAMES : FRAMES);
+    local(scene, who, x, far ? 134 : 139, size, east, moving ? (t % cycle) / cycle * FRAMES : FRAMES);
   }
 }
 

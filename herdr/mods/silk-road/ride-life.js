@@ -2,7 +2,7 @@
 import { hash } from "./encounters.js";
 import { EDGES, KM_PER_HOUR } from "./scene.js";
 import { routeFor } from "./journey.js";
-import { landscape, WATERSIDE } from "./ride.js";
+import { landscape, WATERSIDE, POSE_MS } from "./ride.js";
 import { LIFE } from "./ride-life-art.js";
 import { WALK, FRAMES, CAMP } from "./ride-walk.js";
 
@@ -250,7 +250,7 @@ function rare(scene, out, put, glow) {
           if (lit && name === "life-guest") glow("life-torch", p.x - 9*unit, p.top + 2*unit, night);
         }
       } else for (let i = 0; i < 4; i++) {
-        const k = WALK.monk, s = .5*unit, fx = go + i*24*unit, frame = working ? (Math.floor(clock / .16) + i*3) % FRAMES : "still";
+        const k = WALK.monk, s = .5*unit, fx = go + i*24*unit, frame = working ? (Math.floor(clock*1000 / POSE_MS) + i*3) % FRAMES : "still";
         out.verge.push([`ride/walk-monk-${frame}-l`, fx - (k.w - k.ox)*s, 135 - k.oy*s, k.w*s, k.h*s, 1, 135]);
         const [hx, hy] = [fx - (k.pole[0] - k.ox)*s, 135 - k.oy*s + k.pole[1]*s];
         if (lit) glow("life-lantern", hx, hy + 2*unit, night);

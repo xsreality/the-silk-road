@@ -260,9 +260,12 @@ export function helperTally(helpers) {
   return [`${n} helper${n === 1 ? "" : "s"}`, w && `${w} working`, b && `${b} need${b === 1 ? "s" : ""} you`].filter(Boolean).join("  ·  ");
 }
 // At most 18% more scheduled draws than the old 160 ms cadence, only while riding.
-// The artwork still plays at its original speed, independent of the redraw timer.
+// The artwork plays at its own speed, independent of the redraw timer.
 export const FRAME = 136, CAMP_FRAME = 200;
-export const POSE_MS = 160;
+// How long each pose of a walk lasts, which also sets how fast the road passes: a camel takes 2.8 s for a stride.
+export const POSE_MS = 200;
+// The foreground passes this much faster than the road.
+const NEARER = 1.25;
 const TICK = POSE_MS / 1000, STILL = -1;
 // The party rides a little forward and back in the view, up to DRIFT units either way over each DRIFT_WAY of road.
 const DRIFT = 20, DRIFT_WAY = 1500;
@@ -1061,7 +1064,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     leadTop = head.top[1];
   }
   paint("front");
-  plane("near", snap(travel * 1.4), [130, 180], scene.river && [scene.river.l - 14, scene.river.r + 14]);
+  plane("near", snap(travel * NEARER), [130, 180], scene.river && [scene.river.l - 14, scene.river.r + 14]);
   branches();
   paint("near");
   if (!party && said.has(agent.address)) talk.unshift({ id: "ride-say", text: said.get(agent.address),
