@@ -320,6 +320,26 @@ test("in town the road, the gate, the street and the fields keep their places, t
   }
 });
 
+test("the ground takes up the road's pace in small steps, with no line where fields, road and bank meet", () => {
+  const path = ["nishapur", "rayy"], rate = KM_PER_HOUR / 40 / 3600000;
+  const rows = (tree) => {
+    const out = [];
+    const visit = (el) => { for (const kid of el.kids ?? []) if (typeof kid === "object" && kid) {
+      const src = JSON.stringify(kid).match(/ride\/blend-[\w-]+/);
+      if (!src || kid.style?.overflow_hidden === undefined) visit(kid);
+      else if (kid.style.left === 0) out.push([kid.style.top, tiled(kid, "blend")]);
+    } };
+    visit(tree);
+    return new Map(out);
+  };
+  const a = paced(path, 300, rate), b = paced(path, 300 + rate*2000, rate), was = rows(a), now = rows(b);
+  const paces = [...was].sort(([p], [q]) => p - q).map(([top, x]) => moved(x, now.get(top)));
+  const all = [moved(tiled(a, "valley"), tiled(b, "valley")), ...paces.slice(0, 6), moved(tiled(a, "road"), tiled(b, "road")), ...paces.slice(6), moved(tiled(a, "near"), tiled(b, "near"))];
+  assert.equal(all.length, 12, `rows: ${all}`);
+  const most = (all[7] - all[0]) / 5;
+  for (let i = 1; i < all.length; i++) assert.ok(all[i] >= all[i-1] - 1 && all[i] - all[i-1] <= most, `paces: ${all}`);
+});
+
 test("the party rides a little forward and back in the view, never fast enough to notice", () => {
   const path = ["nishapur", "rayy"], rate = KM_PER_HOUR / 4 / 3600000, xs = [];
   for (let s = 0; s < 150; s++) xs.push(images(paced(path, 100 + s*rate*1000, rate)).find((el) => /walk-camel-(lead|rider-v)/.test(el.src) && el.style.w > 170).style.left);

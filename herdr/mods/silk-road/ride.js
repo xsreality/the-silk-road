@@ -266,6 +266,14 @@ export const FRAME = 136, CAMP_FRAME = 200;
 export const POSE_MS = 200;
 // The foreground passes this much faster than the road.
 const NEARER = 1.25;
+// The rows where the fields turn into the road's verge, and the verge into the bank in front, each drawn in thin
+// steps that go from the pace of the one to that of the other. tools/ride_blend.py paints them.
+const MEET = { rows: [115, 127], steps: 6 }, BANK = { rows: [158, 170], steps: 3 };
+// Their picture holds only those rows, and is long so that one is mostly enough to cross the view.
+const BLEND = { y: MEET.rows[0], w: 2304, h: BANK.rows[1] - MEET.rows[0] };
+// The first row that has such ground: where the fields end in water, the shore is their edge, and a dune's is its crest.
+const meets = (look) => look === "sea" || look === "dunes" ? Infinity : ["coast", "lagoon", "lake-issyk"].includes(look) ? BANK.rows[0]
+  : look.startsWith("lake-") ? 117 : MEET.rows[0];
 const TICK = POSE_MS / 1000, STILL = -1;
 // The party rides a little forward and back in the view, up to DRIFT units either way over each DRIFT_WAY of road.
 const DRIFT = 20, DRIFT_WAY = 1500;
@@ -378,10 +386,13 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   const tile = (src, x, y, w, h, opacity = 1, box = null, hem = 0) => picture(src, x, y, w, h, opacity, box, shade, hem);
   const light = (src, x, y, w, h, opacity = 1, box = null) => picture(src, x, y, w, h, opacity, box, 0);
   // A stretch laid with one picture over and over, k units to its pixel.
-  const paved = (start, end, rows, src, offset, y = 0, h = 180, k = 1) => {
-    const w = 768*k;
-    for (let x = -(offset % w); x < span; x += w) stretch(start, end, rows, (box) => tile(src, x, y, w, h, 1, box, k),
-      [x > 0 ? x : -Infinity, x + w < span ? x + w : Infinity]);
+  // `solid` is for a picture that has other rows too but no gap in these, so a plain colour darkens it.
+  const paved = (start, end, rows, src, offset, y = 0, h = 180, k = 1, w = 768*k, solid = false) => {
+    for (let x = -(offset % w); x < span; x += w) stretch(start, end, rows, (box) => {
+      if (!solid) return tile(src, x, y, w, h, 1, box, k);
+      picture(src, x, y, w, h, 1, box, 0, k);
+      if (shade > .01) box.children.push(div().absolute().left(0).top(0).w(width).h(height).bg(NIGHT).opacity(shade));
+    }, [x > 0 || solid ? x : -Infinity, x + w < span ? x + w : Infinity]);
   };
   // A plane of the ground in stretches of land; its edges move with the trees, at the distance the stretch begins.
   // rows is the band of the picture the plane draws in: the dune crests rise to row 53 and the dunes road to 116.
@@ -389,19 +400,33 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   const roadEdge = (km) => edgeAt(km, lead + km*roadPerKm);
   const pieces = drying(mix);
   // gap, from one x to another, is left clear.
-  const plane = (layer, offset, rows, gap) => {
-    const look = (p) => p.step ?? (layer === "valley" ? p.land.valley : p.land.terrain), runs = [];
+  const plane = (layer, offset, rows, gap, edge = layer === "valley" ? edgeAt : roadEdge) => {
+    const look = (p) => p.step ?? (layer === "valley" || layer === "blend" ? p.land.valley : p.land.terrain), runs = [];
     for (const p of pieces) {
       if (runs.length && look(runs.at(-1)) === look(p)) runs.at(-1).to = p.to;
       else runs.push({ ...p });
     }
-    const edge = layer === "valley" ? edgeAt : roadEdge;
     const sides = gap ? [[false, { x: gap[0], id: "bank-l" }], [{ x: gap[1], id: "bank-r" }, false]] : [[false, false]];
     for (const run of runs) for (const [l, r] of sides) {
+      if (layer === "blend" && rows[0] < meets(look(run))) continue;
       const a = run.from > -Infinity && edge(run.from), b = run.to < Infinity && edge(run.to);
       const start = a && l ? (a.x > l.x ? a : l) : a || l, end = b && r ? (b.x < r.x ? b : r) : b || r;
       if (start && end && start.x >= end.x) continue;
-      paved(start, end, rows, `ride/${layer}-${look(run)}`, offset);
+      const src = `ride/${layer}-${look(run)}`;
+      if (layer === "blend") paved(start, end, rows, src, offset, BLEND.y, BLEND.h, 1, BLEND.w, true);
+      else paved(start, end, rows, src, offset);
+    }
+  };
+  // The ground at row y passes at paceAt(y) units per km.
+  const paceAt = (y) => {
+    const share = ([top, bottom]) => clamp((y - top) / (bottom - top));
+    return (unitsPerKm + (roadPerKm - unitsPerKm)*share(MEET.rows)) * (1 + (NEARER - 1)*share(BANK.rows));
+  };
+  const blend = ({ rows: [top, bottom], steps }, gap) => {
+    const tall = (bottom - top) / steps;
+    for (let y = top; y < bottom; y += tall) {
+      const pace = paceAt(y + tall/2), swing = drift * pace/roadPerKm;
+      plane("blend", snap(distance*pace - swing), [y, y + tall], gap, top === MEET.rows[0] ? (km) => edgeAt(km, rest + swing + km*pace) : roadEdge);
     }
   };
   const landAt = (km) => (mix.find((m) => km < m.to) ?? mix.at(-1)).land;
@@ -470,12 +495,16 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     if (LIT_SITES.has(landmark.key)) light(file+"-lit", x, base-h, w, h, night);
   }
   plane("valley", scroll, [52, 180]);
-  // The river lies on the ground, so it passes at the fields' pace far off and at the road's where the road fords it.
+  blend(MEET);
+  // The river lies on the ground, so each part of it passes at the pace of its row.
   if (crossing && !scene.river && !WATERSIDE.has(groundAt(crossing.delta))) {
-    const back = groundX(crossing.delta) - 130, front = roadX(crossing.delta) - 130, bands = roadPerKm > unitsPerKm ? 11 : 1, h = 34/bands;
-    for (let i = 0; i < bands; i++) {
-      const x = back + (front - back) * (i + .5)/bands;
-      clipped(x, x + 260, 98 + i*h, 98 + (i + 1)*h, (box) => tile("ride/river", x, 98, 260, 34, 1, box));
+    const back = groundX(crossing.delta) - 130, front = roadX(crossing.delta) - 130, bends = [98];
+    for (let y = MEET.rows[0]; y <= MEET.rows[1]; y++) bends.push(y);
+    bends.push(132);
+    for (let i = 1; i < bends.length; i++) {
+      const [y0, y1] = [bends[i-1], bends[i]], share = roadPerKm > unitsPerKm ? (paceAt((y0 + y1)/2) - unitsPerKm) / (roadPerKm - unitsPerKm) : 0;
+      const x = back + (front - back)*share;
+      clipped(x, x + 260, y0, y1, (box) => tile("ride/river", x, 98, 260, 34, 1, box));
     }
   }
   // Away from the towns a farm or hamlet stands back from the road every so often, a little farther or nearer.
@@ -486,15 +515,16 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       if (roll % 10 < 4 || site && Math.abs(delta - site.delta) < 30 || crossing && Math.abs(delta - crossing.delta) < 8 || scene.overRiver(delta)) continue;
       const land = landAt(delta);
       if (["dunes", "sand"].includes(groundAt(delta)) || WATERSIDE.has(groundAt(delta))) continue;
-      const far = (roll >>> 8) % 3, size = [.7, .85, 1][far], foot = [110, 114, 119][far];
+      const far = (roll >>> 8) % 3, size = [.7, .85, 1][far], foot = [110, 113, 116][far];
       tile(`ride/hamlet-${housing(land)}-${(roll >>> 12) % 3}`, groundX(delta) - 50*size, foot - 44*size, 100*size, 44*size);
     }
   }
   if (site && !landmark && !sea && !scene.hide.has("village") && ["city", "town", "port"].includes(site.kind) && !WATERSIDE.has(groundAt(site.delta))) {
-    tile(site.land === "china" ? "ride/village-tile" : "ride/village-adobe", groundX(site.delta)-90, 62, 180, 60);
+    tile(site.land === "china" ? "ride/village-tile" : "ride/village-adobe", groundX(site.delta)-90, 56, 180, 60);
   }
   paint("field");
   plane("road", travel, [112, 180]);
+  blend(BANK, scene.river && [scene.river.l - 14, scene.river.r + 14]);
   // Rows of trees, orchards and garden walls stand at the road's edge in settled country, outside the towns.
   if (!sea && !scene.hide.has("hamlets")) {
     const every = 360/roadPerKm, SIDE = { canal: [280, 40], orchard: [240, 72], garden: [220, 60] };

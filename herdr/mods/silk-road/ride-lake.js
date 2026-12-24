@@ -115,7 +115,7 @@ function shore(scene) {
   slots(scene, "lakeshore", 14, 60, 120, (d, roll) => {
     const x = groundX(d), here = lakeAt(scene, x);
     if (!here || !lakeAt(scene, x - 60*unit) || !lakeAt(scene, x + 60*unit)) return;
-    const foot = SHORE[here.lake] + 4, west = !!((roll >>> 5) & 1);
+    const foot = SHORE[here.lake] + 1, west = !!((roll >>> 5) & 1);
     if (here.lake === "issyk") {
       if ((roll >>> 10) % 2) {
         const s = (.8 + (roll >>> 12) % 3 * .1) * unit, base = SHORE.issyk + 2;

@@ -14,9 +14,9 @@ ART = Path(__file__).resolve().parents[1] / "art"
 OUT = ART / "ride" / "shade"
 # NIGHT in ride.js.
 NIGHT = (10, 16, 57)
-# What is drawn behind the night veil, or gives light itself.
+# What is drawn behind the night veil, gives light itself, or is darkened with a plain colour.
 BARE = re.compile(r"^(ridge-(?!.*-mirror-)|sky-(day|dusk|night)$|sky-fx-(stars|milkyway|moon|clouds|overcast)|sun$|wx-(bolt|meteor|campfire)"
-                  r"|coast-(beam|fire)|life-(eclipse|torch|lantern)|watch-glow-|camp-fire-|.*-lit$)")
+                  r"|blend-|coast-(beam|fire)|life-(eclipse|torch|lantern)|watch-glow-|camp-fire-|.*-lit$)")
 # Sprites of the map that the ride borrows.
 BORROWED = re.compile(r"^(guffa|skiff|washer|felucca)-[ab](-r)?$|^tent$")
 

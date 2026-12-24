@@ -106,7 +106,8 @@ export function prepare(scene) {
     out.lights.push(["glow.svg", x - 10*unit, y - 10*unit, 20*unit, 20*unit, 1]);
     out.lights.push([`ride/${name}-${Math.floor(scene.clock*2 + Math.abs(x)) % 2}`, x - w/2, y - (name === "life-torch" ? 3 : 1)*s, w, L.h*s, 1]);
   };
-  // Farther is smaller: the far edge of the plain at 106, the verge at 127.
+  // Farther is smaller: the far edge of the plain at 106, the verge at 127. What stands in the fields keeps above
+  // MEET in ride.js, where the ground takes up the road's pace.
   const depth = (foot) => .72 + (foot - 106) / 40;
   const slots = (name, every, draw) => {
     for (let k = Math.floor(lo / every); k * every <= hi; k++) {
@@ -125,7 +126,7 @@ export function prepare(scene) {
   // A herd grazing; some take fright as the party comes up and run off ahead, into the distance.
   const herd = (kind, d, roll) => {
     const n = kind === "ibex" ? 1 + roll % 2 : 3 + roll % 3, west = (roll >>> 3) & 1, bolts = kind !== "ibex" && (roll >>> 5) % 3 > 0;
-    const base = (kind === "ibex" ? 111 : 110) + (roll >>> 7) % 12;
+    const base = (kind === "ibex" ? 111 : 110) + (roll >>> 7) % 5;
     for (let i = 0; i < n; i++) {
       const j = hash(`${roll}:${i}`), foot = base + (j % 5) - 2, x0 = groundX(d) + i*(kind === "ibex" ? 26 : 13)*unit + (j >>> 4) % 7;
       const s = depth(foot), run = bolts ? past(x0, 140) : -1;
@@ -138,7 +139,7 @@ export function prepare(scene) {
   // Each stretch of the plain holds a herd, the people of the land at work, or nothing. Cranes go over in skeins in
   // spring and autumn, high up and slower across the view than the ground.
   const folk = (kind, d, roll) => {
-    const foot = 113 + (roll >>> 5) % 10, s = depth(foot), x = groundX(d);
+    const foot = 110 + (roll >>> 5) % 6, s = depth(foot), x = groundX(d);
     if (kind === "farmers") {
       const task = { spring: "sow", summer: "hoe", autumn: "reap" }[season];
       if (task === "reap") put("field", "life-sheaves", 0, x + 20*unit, foot - 1, s*.8);
@@ -167,12 +168,12 @@ export function prepare(scene) {
   // autumn, and a halted party's own animal goes to the water.
   if (crossing && !scene.river && Math.abs(crossing.delta) < 60) {
     const cx = groundX(crossing.delta), roll = hash(`drink:${way}:${Math.round(crossing.km)}`), l = landAt(crossing.delta), t = groundAt(crossing.delta);
-    if (FITS.wheel(l, t)) put("field", "life-wheel", Math.floor(clock), cx + 18, 121, .85);
-    if (FITS.cranes(l, t, season) && day) put("field", "life-cranes", Math.floor(clock/2), cx - 40, 118, 1);
+    if (FITS.wheel(l, t)) put("field", "life-wheel", Math.floor(clock), cx + 18, 116, .85);
+    if (FITS.cranes(l, t, season) && day) put("field", "life-cranes", Math.floor(clock/2), cx - 40, 115, 1);
     const kinds = ["gazelle", "horses"].filter((k) => FITS[k](l, t, season));
     if (kinds.length && roll % 2) for (let i = 0; i < 2 + roll % 2; i++)
-      put("field", `life-${kinds[(roll >>> 3) % kinds.length].replace("horses", "horse")}-graze`, Math.floor(clock/1.7 + i*.5), cx + 52 + i*14, 124 + i % 2, 1);
-    else if (day && FITS.shepherd(l, t)) put("field", "life-flock", Math.floor(clock/2.2), cx + 56, 125, .9);
+      put("field", `life-${kinds[(roll >>> 3) % kinds.length].replace("horses", "horse")}-graze`, Math.floor(clock/1.7 + i*.5), cx + 52 + i*14, 115 + i % 2, .95);
+    else if (day && FITS.shepherd(l, t)) put("field", "life-flock", Math.floor(clock/2.2), cx + 56, 116, .9);
     if (!working && Math.abs(crossing.delta - party) < 15) {
       const own = scene.kind === "horse" ? "life-drink-horse" : "life-drink-camel";
       put("verge", own, 0, cx - 46, 126, .9, true);
@@ -283,7 +284,7 @@ function rare(scene, out, put, glow) {
       put("field", "life-army", Math.floor(clock) + 1, x + 70*unit, base + 2, .75, (roll & 1) === 1);
     } else if (e.kind === "wreck") {
       if (sea) put("verge", "life-wreck-rocks", 0, x, 132, .9);
-      else put("field", "life-wreck", 0, x, 123, 1.1);
+      else put("field", "life-wreck", 0, x, 117, 1.1);
     }
   }
 }
