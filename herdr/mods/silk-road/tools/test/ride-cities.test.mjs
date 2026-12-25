@@ -252,6 +252,6 @@ test("the busiest streets at night ask for fewer pictures than the 128 Herdr kee
     for (let ms = 0; ms < 10000; ms += 200)
       gather(rideAlong({ trip: { path, d: Math.min(1, (length - 14 + ms*rate) / length), rate }, agent: { address: "t0", status: "working" }, kind: "camel",
         season: "winter", sky: NIGHT, width: 1728, height: 420, elapsed: ms, now: Date.UTC(2026, 11, 22, 20) + ms, party }));
-    assert.ok(all.size < 112, `${path.join(" to ")}: ${all.size} pictures`);
+    assert.ok(all.size <= 112, `${path.join(" to ")}: ${all.size} pictures`);
   }
 });

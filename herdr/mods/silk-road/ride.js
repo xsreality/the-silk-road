@@ -358,12 +358,12 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     for (let y = top; y < bottom; y += band)
       clipped(Math.max(lo, start ? at(start, y) : 0), Math.min(hi, end ? at(end, y) : span), y, Math.min(bottom, y + band), draw);
   };
-  // The night lies over the sky and the ridges as one veil. Everything nearer carries its own share of the dark, its
+  // The night lies over the sky as one veil. Everything nearer carries its own share of the dark, its
   // silhouette in the night's colour, so a light drawn at its own depth is hidden by whatever stands before it.
   let shade = 0;
   const dim = (color) => dusky(color, shade);
   // Herdr blends the outermost pixels of a scaled picture with whatever is stored beside it, so an edge in view is cut:
-  // a picture with a hem (tools/ride_hem.py), hem units wide, at its true edge, and any other half a unit in.
+  // a picture with a hem (tools/ride_hem.py), hem units wide, at its true edge, and any other at least half a unit in.
   const picture = (src, x, y, w, h, opacity, box, dark, hem = 0) => {
     x -= hem; y -= hem; w += 2*hem; h += 2*hem;
     if (opacity <= 0 || x >= span || x+w <= 0 || box && (x >= box.r || x+w <= box.l)) return;
@@ -375,8 +375,9 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     const vector = src.endsWith(".svg"), pose = poseIn(src);
     const [ox, oy] = box ? [pt(box.l), Math.round(box.y0*scale)] : [0, 0];
     const trim = hem || (vector || pose ? 0 : .5), [from, to] = box ? [box.l, box.r] : [0, span];
-    const l = trim && x + trim > from ? pt(x + trim) - L : 0, r = trim && x + w - trim < to ? pt(x + w - trim) - L : W;
-    const t = trim && y + trim > (box?.y0 ?? 0) ? pt(y + trim) - T : 0, b = trim && y + h - trim < (box?.y1 ?? 180) ? pt(y + h - trim) - T : H;
+    const inset = Math.ceil(scale)/2, low = (v, o) => hem ? pt(v + trim) - o : inset, high = (v, o, size) => hem ? pt(v - trim) - o : size - inset;
+    const l = trim && x + trim > from ? low(x, L) : 0, r = trim && x + w - trim < to ? high(x + w, L, W) : W;
+    const t = trim && y + trim > (box?.y0 ?? 0) ? low(y, T) : 0, b = trim && y + h - trim < (box?.y1 ?? 180) ? high(y + h, T, H) : H;
     const whole = !l && !t && r === W && b === H || r <= l || b <= t;
     const put = (el, alpha) => (box ? box.children : layers).push((whole ? el.absolute().left(L - ox).top(T - oy).w(W).h(H)
       : div().absolute().left(L + l - ox).top(T + t - oy).w(r - l).h(b - t).overflow_hidden()
@@ -459,11 +460,11 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   };
   const glow = Math.max(sky.dawn, sky.dusk), night = sky.night * (1 - glow*.76);
   const route = routeFor(trip), km = clamp(trip.d ?? 0) * route.km;
-  // What the scenery modules see and draw with. Each module paints at named depths, back to front: sky; far, over
-  // the ridges; field, over the valley; verge, on the road behind the party; front, before it; near, over the
-  // foreground; air, the weather; night, over everything. prepare runs first and may hide parts. From far on, tile
-  // darkens what it draws with the night and light does not; dim does the same for a colour. What stands in the fields
-  // is placed by groundX, unitsPerKm and mid, and what stands on the road by roadX, roadPerKm and lead.
+  // What the scenery modules see and draw with. Each module paints at named depths, back to front: sky; moon,
+  // behind the ridges; far, over them; field, over the valley; verge, on the road behind the party; front, before it;
+  // near, over the foreground; air, the weather; night, over everything. prepare runs first and may hide parts. From
+  // moon on, tile darkens what it draws with the night and light does not; dim does the same for a colour. What stands
+  // in the fields is placed by groundX, unitsPerKm and mid, and what stands on the road by roadX, roadPerKm and lead.
   const scene = { width, height, span, scale, unit, lead, mid, unitsPerKm, distance, km, route, trip, here, mix, pieces, season,
     sky, glow, night, now, clock, still, working, blocked, camped, sea, party, agent, kind, layers, tile, light, dim, clipped, veil,
     groundX, roadX, roadPerKm, farX, partyAt, groundAt, landAt, edgeAt, stretch, paved, scroll, travel, hide: new Set(), ridges: [],
@@ -488,6 +489,9 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   const sunX = span * (sky.hour < 12 ? .28 : .72);
   tile("ride/sun", sunX-48, 35+glow*32-48, 96, 96, 1-night);
   paint("sky");
+  veil(NIGHT, night*.57);
+  shade = night*.57;
+  paint("moon");
   // Each road's mountains sink to the plain past its towns, where the next road's rise; the two overlap there,
   // so one range gives way to the next. TAPER matches tools/ride_scenery.py.
   if (!sea) {
@@ -501,8 +505,6 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       clipped(ridge.l, ridge.r, 0, 112, (box) => tile(`ride/ridge-${e.a}-${e.b}`, left, 112 - 112*grow, ridge.w, ridge.h, 1, box));
     });
   }
-  veil(NIGHT, night*.57);
-  shade = night*.57;
   paint("far");
   // The valley hides the foot of the site. Its lowest horizon is at row
   // 83 in dunes, 102 in Persia and 106 elsewhere (180-unit canvas).

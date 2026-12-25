@@ -23,11 +23,11 @@ const sample = (place, n, step = 47*MIN) => Array.from({ length: n }, (_, i) => 
 const share = (list, kinds) => list.filter((w) => kinds.includes(w.kind) && w.amount > .1).length / list.length;
 
 const crew = ["ana", "bo", "cy"].map((address) => ({ address, name: address, kind: "camel", role: "scout", status: "working", since: 0 }));
-function ride({ trip, season }, now, { hour = 12, night = 0, still = false, working = true, moon = 4 } = {}) {
+function ride({ trip, season }, now, { hour = 12, night = 0, still = false, working = true, moon = 4, height = 390 } = {}) {
   const party = { name: "atlas", stage: working ? "moving" : "settled", working: working ? 3 : 0,
     members: crew.map((m) => working ? m : { ...m, role: "resting", status: "idle" }) };
   return rideAlong({ trip, season, agent: { address: "ana", status: working ? "working" : "idle" }, name: "ana", kind: "camel",
-    sky: { hour, rise: 6.5, set: 18.5, night, dawn: 0, dusk: 0, moon, moonlight: moon ? .5 : 0 }, width: 1584, height: 390,
+    sky: { hour, rise: 6.5, set: 18.5, night, dawn: 0, dusk: 0, moon, moonlight: moon ? .5 : 0 }, width: 1584, height,
     elapsed: 2600, now, still, party });
 }
 const mine = (tree) => [...walk(tree)].filter((el) => el.src && MINE.test(el.src) || el.kind === "div" && VEILS.has(el.style.bg))
@@ -131,6 +131,26 @@ test("a clear dry day adds little, and no frame adds more than a couple of dozen
     const e = EDGES[(i*7) % EDGES.length], hour = (i*5.3) % 24, night = hour < 5.5 || hour > 19.5 ? 1 : 0;
     const tree = ride(where([e.a, e.b], (i*.137) % 1, SEASONS[i % 4]), T0 + i*3.7*HOUR, { hour, night, moon: i % 8 });
     assert.ok(mine(tree).length <= 25, `${e.a}>${e.b}`);
+  }
+});
+
+test("the moon stands behind the ridges, which carry the night themselves", () => {
+  for (const hour of [19, 21, 23, 2]) {
+    const order = [...walk(ride(STEPPE, T0, { hour, night: 1 }))].map((el) => el.src ?? el.style?.bg ?? "");
+    const moon = order.findLastIndex((s) => s.includes("sky-fx-moon-")), ridge = order.findIndex((s) => /ride\/ridge-/.test(s));
+    assert.equal(order.filter((s) => s.includes("sky-fx-moon-")).length, 2, `lit again over the night at ${hour}`);
+    assert.ok(moon < ridge, `behind the ridges at ${hour}`);
+    assert.match(order[ridge + 1], /ride\/shade\/ridge-/);
+  }
+});
+
+test("a picture's outermost half pixel is cut off at any height of the band", () => {
+  const boxes = (el) => typeof el !== "object" || !el ? [] : [...el.kids?.[0]?.src?.includes("sky-fx-moon-") ? [el] : [], ...(el.kids ?? []).flatMap(boxes)];
+  for (let height = 240; height < 420; height += 7) for (const hour of [19.4, 20.8, 22.1]) {
+    const cut = boxes(ride(STEPPE, T0, { hour, night: 1, height }));
+    assert.equal(cut.length, 2);
+    for (const { style: s, kids: [{ style: k }] } of cut) for (const by of [-k.left, -k.top, k.left + k.w - s.w, k.top + k.h - s.h])
+      assert.ok(by >= height/180/2, `${by} at ${height}`);
   }
 });
 

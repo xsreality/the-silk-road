@@ -119,7 +119,7 @@ function look(scene) {
   return v;
 }
 
-// The moon is drawn under the night's veil. High in the sky, clear of the ridges, it shines through it again.
+// The moon is drawn under the night's veil, and shines through it again before the ridges rise in front of it.
 const moons = new WeakMap();
 
 // A picture repeated across the view from x, wrapping every w units.
@@ -139,7 +139,7 @@ export function sky(scene) {
   if (phase && m > 6 && m < 18 && up > .02) {
     const arc = (m - 6) / 12, x = span*(.08 + .84*arc), y = 66 - 50*Math.sin(Math.PI*arc);
     scene.tile(`ride/sky-fx-moon-${phase}`, x - 16, y - 16, 32, 32, up*(1 - .8*v.cover)*(1 - v.sand));
-    moons.set(scene, { phase, x, y, shine: up*(1 - .8*v.cover)*(1 - v.sand)*smooth((40 - y) / 12) });
+    moons.set(scene, { phase, x, y, shine: up*(1 - .8*v.cover)*(1 - v.sand) });
   }
   if (v.stars > .5 && v.frequent) {
     const n = Math.floor(clock / 9), t = clock - n*9, r = mix(`meteor:${n}`);
@@ -154,9 +154,13 @@ export function sky(scene) {
   }
 }
 
+export function moon(scene) {
+  const m = moons.get(scene);
+  if (m?.shine > .02) scene.light(`ride/sky-fx-moon-${m.phase}`, m.x - 16, m.y - 16, 32, 32, m.shine*.6);
+}
+
 export function far(scene) {
-  const { night, glow } = scene, v = look(scene), moon = moons.get(scene);
-  if (moon?.shine > .02) scene.light(`ride/sky-fx-moon-${moon.phase}`, moon.x - 16, moon.y - 16, 32, 32, moon.shine*.6);
+  const { night, glow } = scene, v = look(scene);
   band(scene, "ride/sky-fx-haze", 0, 0, 768, 112, (1 - night)*(1 - glow*.5)*(.12 + .3*v.cover + .4*v.mist));
   band(scene, "ride/sky-fx-dust", 0, 0, 768, 132, v.sand);
 }
