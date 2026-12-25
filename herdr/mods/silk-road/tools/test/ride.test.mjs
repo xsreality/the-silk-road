@@ -340,6 +340,28 @@ test("the ground takes up the road's pace in small steps, with no line where fie
   for (let i = 1; i < all.length; i++) assert.ok(all[i] >= all[i-1] - 1 && all[i] - all[i-1] <= most, `paces: ${all}`);
 });
 
+test("the dunes end in a last dune, sand thinning over the road and a low bank, each over the cut in its plane", () => {
+  const draw = (path, km, season, night = 0) => rideAlong({ trip: { path, d: km / routeFor({ path }).km }, season, agent: { status: "working" },
+    kind: "camel", sky: { hour: 12, dawn: 0, dusk: 0, night }, width: 1280, height: 305, elapsed: 1000 });
+  const named = (tree, name) => images(tree).filter((el) => el.src.endsWith(`ride/${name}.png`));
+  for (const [path, km, season] of [[["wuwei", "zhangye"], 47, "winter"], [["wuwei", "zhangye"], 153, "winter"], [["zhangye", "jiuquan"], 191, "summer"]])
+    for (const layer of ["valley", "road", "near"]) {
+      assert.equal(named(draw(path, km, season), `dune-end-${layer}`).length, 1, `${path} ${layer}`);
+      assert.equal(named(draw(path, km, season, 1), `shade/dune-end-${layer}`).length, 1, `${path} ${layer} at night`);
+      assert.ok(named(draw(path, km, season), `${layer}-dunes`).length <= 2, `${path} ${layer} is cut straight`);
+    }
+  // The last dune keeps its place among the others as the party rides by.
+  const gaps = [140, 144, 147, 150, 153].map((km) => {
+    const at = (name) => { const out = []; const visit = (el, x) => { for (const kid of el.kids ?? []) if (typeof kid === "object" && kid) {
+      if (kid.kind === "image" && kid.src.endsWith(`ride/${name}.png`)) out.push(x + (kid.style.left ?? 0)); else visit(kid, x + (kid.style?.left ?? 0)); } };
+      visit(draw(["wuwei", "zhangye"], km, "winter"), 0); return out[0]; };
+    const tile = 768*305/180;
+    return ((at("dune-end-valley") - at("valley-dunes")) % tile + tile) % tile;
+  });
+  for (const gap of gaps) assert.ok(Math.abs(gap - gaps[0]) <= 2, `places: ${gaps}`);
+  assert.equal(images(draw(["khotan", "keriya"], 60, "winter")).filter((el) => el.src.includes("dune-end")).length, 0);
+});
+
 test("the party rides a little forward and back in the view, never fast enough to notice", () => {
   const path = ["nishapur", "rayy"], rate = KM_PER_HOUR / 4 / 3600000, xs = [];
   for (let s = 0; s < 150; s++) xs.push(images(paced(path, 100 + s*rate*1000, rate)).find((el) => /walk-camel-(lead|rider-v)/.test(el.src) && el.style.w > 170).style.left);

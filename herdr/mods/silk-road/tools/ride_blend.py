@@ -12,6 +12,8 @@ from ride_scenery import W, H, bayer, noise
 
 # The rows of each change, as MEET and BANK in ride.js, and how many times the picture goes round, as its BLEND.
 MEET, BANK, ROUND = (115, 127), (158, 170), 3
+# The road's first rows have gaps, so the first change goes on this far under them.
+UNDER = 2
 # Lands whose fields end in water, so only the bank is drawn.
 SHORED = {"coast", "lagoon", "lake-issyk"}
 
@@ -63,6 +65,7 @@ def blend(valley):
     if valley not in SHORED:
         first = 117 if valley.startswith("lake-") else MEET[0]
         change(out, (first, MEET[1]), lambda y: fields[y], lambda y: road[130 + y % 5], seed)
+        out[MEET[1]:MEET[1] + UNDER] = out[MEET[1] - 1]
     change(out, BANK, lambda y: road[y], lambda y: near[176 + y % 3], seed + 9)
     return np.tile(out[MEET[0]:BANK[1]], (1, ROUND, 1))
 

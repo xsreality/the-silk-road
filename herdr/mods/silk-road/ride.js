@@ -267,13 +267,20 @@ export const POSE_MS = 200;
 // The foreground passes this much faster than the road.
 const NEARER = 1.25;
 // The rows where the fields turn into the road's verge, and the verge into the bank in front, each drawn in thin
-// steps that go from the pace of the one to that of the other. tools/ride_blend.py paints them.
-const MEET = { rows: [115, 127], steps: 6 }, BANK = { rows: [158, 170], steps: 3 };
+// steps that go from the pace of the one to that of the other. tools/ride_blend.py paints them. The last step goes on
+// `under` more rows, beneath the plane in front.
+const MEET = { rows: [115, 127], steps: 6, under: 2 }, BANK = { rows: [158, 170], steps: 3, under: 0 };
 // Their picture holds only those rows, and is long so that one is mostly enough to cross the view.
 const BLEND = { y: MEET.rows[0], w: 2304, h: BANK.rows[1] - MEET.rows[0] };
 // The first row that has such ground: where the fields end in water, the shore is their edge, and a dune's is its crest.
 const meets = (look) => look === "sea" || look === "dunes" ? Infinity : ["coast", "lagoon", "lake-issyk"].includes(look) ? BANK.rows[0]
   : look.startsWith("lake-") ? 117 : MEET.rows[0];
+// Where the dunes meet other land each plane is cut straight, `cut` units past the border, and the last of the sand
+// covers the cut (dune_ends in tools/build_ride.py): the rows of its picture, whose column 320 stands on the cut.
+const LAST = { w: 640, at: 320, valley: { rows: [50, 128], cut: 45 }, road: { rows: [116, 172], cut: 20 }, near: { rows: [146, 180], cut: 10 } };
+// The columns of valley-dunes where the last dune covers the ones behind it. Elsewhere a crest nearly along its own
+// would show over it as a second line. tools/build_ride.py prints them.
+const CLEAR = [9, 27, 68, 88, 134, 149, 180, 202, 269, 295, 327, 349, 385, 409, 424, 455, 481, 522, 555, 574, 599, 609, 687, 693, 699, 734, 766];
 const TICK = POSE_MS / 1000, STILL = -1;
 // The party rides a little forward and back in the view, up to DRIFT units either way over each DRIFT_WAY of road.
 const DRIFT = 20, DRIFT_WAY = 1500;
@@ -346,9 +353,10 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     if (start && start.x >= span + margin || end && end.x <= -margin) return;
     if ((!start || start.x <= -margin) && (!end || end.x >= span + margin))
       return lo > -Infinity || hi < Infinity ? clipped(lo, hi, top, bottom, draw) : draw(null);
-    for (let y = top; y < bottom; y += BAND)
-      clipped(Math.max(lo, start ? start.x + wave(start.id, y) : 0), Math.min(hi, end ? end.x + wave(end.id, y) : span), y,
-        Math.min(bottom, y + BAND), draw);
+    const at = (edge, y) => edge.x + (edge.straight ? 0 : wave(edge.id, y));
+    const band = [start, end].every((edge) => !edge || edge.straight) ? bottom - top : BAND;
+    for (let y = top; y < bottom; y += band)
+      clipped(Math.max(lo, start ? at(start, y) : 0), Math.min(hi, end ? at(end, y) : span), y, Math.min(bottom, y + band), draw);
   };
   // The night lies over the sky and the ridges as one veil. Everything nearer carries its own share of the dark, its
   // silhouette in the night's colour, so a light drawn at its own depth is hidden by whatever stands before it.
@@ -398,9 +406,24 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   // rows is the band of the picture the plane draws in: the dune crests rise to row 53 and the dunes road to 116.
   const edgeAt = (km, x = mid + km*unitsPerKm) => ({ x, id: Math.round((distance + km)*100) });
   const roadEdge = (km) => edgeAt(km, lead + km*roadPerKm);
-  const pieces = drying(mix);
+  const pieces = drying(mix), sandy = (p) => (p.step ?? p.land.terrain) === "dunes";
+  const dunesEnd = pieces.filter((p, i) => i && sandy(p) !== sandy(pieces[i-1])).map((p) => p.from);
+  const edges = { valley: edgeAt, road: roadEdge, near: (km) => edgeAt(km, rest + (drift + km*roadPerKm)*NEARER) };
+  const edgeOf = (layer) => (km) => {
+    const edge = edges[layer](km);
+    if (!dunesEnd.includes(km)) return edge;
+    const x = edge.x + LAST[layer].cut;
+    if (layer !== "valley") return { x, straight: true };
+    const column = (rest + (distance + km)*unitsPerKm + LAST.valley.cut) % 768, off = (c) => ((c - column + 1152) % 768) - 384;
+    return { x: x + off(CLEAR.reduce((a, b) => Math.abs(off(b)) < Math.abs(off(a)) ? b : a)), straight: true };
+  };
+  const lastSand = (layer, gap = [span, span]) => {
+    const [top, bottom] = LAST[layer].rows;
+    for (const km of dunesEnd) for (const [l, r] of [[0, gap[0]], [gap[1], span]])
+      clipped(l, r, top, bottom, (box) => tile(`ride/dune-end-${layer}`, snap(edgeOf(layer)(km).x) - LAST.at, top, LAST.w, bottom - top, 1, box));
+  };
   // gap, from one x to another, is left clear.
-  const plane = (layer, offset, rows, gap, edge = layer === "valley" ? edgeAt : roadEdge) => {
+  const plane = (layer, offset, rows, gap, edge = edgeOf(layer)) => {
     const look = (p) => p.step ?? (layer === "valley" || layer === "blend" ? p.land.valley : p.land.terrain), runs = [];
     for (const p of pieces) {
       if (runs.length && look(runs.at(-1)) === look(p)) runs.at(-1).to = p.to;
@@ -422,11 +445,11 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     const share = ([top, bottom]) => clamp((y - top) / (bottom - top));
     return (unitsPerKm + (roadPerKm - unitsPerKm)*share(MEET.rows)) * (1 + (NEARER - 1)*share(BANK.rows));
   };
-  const blend = ({ rows: [top, bottom], steps }, gap) => {
+  const blend = ({ rows: [top, bottom], steps, under }, gap) => {
     const tall = (bottom - top) / steps;
     for (let y = top; y < bottom; y += tall) {
       const pace = paceAt(y + tall/2), swing = drift * pace/roadPerKm;
-      plane("blend", snap(distance*pace - swing), [y, y + tall], gap, top === MEET.rows[0] ? (km) => edgeAt(km, rest + swing + km*pace) : roadEdge);
+      plane("blend", snap(distance*pace - swing), [y, y + tall + (y + tall < bottom ? 0 : under)], gap, top === MEET.rows[0] ? (km) => edgeAt(km, rest + swing + km*pace) : roadEdge);
     }
   };
   const landAt = (km) => (mix.find((m) => km < m.to) ?? mix.at(-1)).land;
@@ -495,6 +518,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     if (LIT_SITES.has(landmark.key)) light(file+"-lit", x, base-h, w, h, night);
   }
   plane("valley", scroll, [52, 180]);
+  lastSand("valley");
   blend(MEET);
   // The river lies on the ground, so each part of it passes at the pace of its row.
   if (crossing && !scene.river && !WATERSIDE.has(groundAt(crossing.delta))) {
@@ -524,7 +548,9 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   }
   paint("field");
   plane("road", travel, [112, 180]);
-  blend(BANK, scene.river && [scene.river.l - 14, scene.river.r + 14]);
+  const gap = scene.river ? [scene.river.l - 14, scene.river.r + 14] : undefined;
+  blend(BANK, gap);
+  lastSand("road");
   // Rows of trees, orchards and garden walls stand at the road's edge in settled country, outside the towns.
   if (!sea && !scene.hide.has("hamlets")) {
     const every = 360/roadPerKm, SIDE = { canal: [280, 40], orchard: [240, 72], garden: [220, 60] };
@@ -1094,7 +1120,8 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     leadTop = head.top[1];
   }
   paint("front");
-  plane("near", snap(travel * NEARER), [130, 180], scene.river && [scene.river.l - 14, scene.river.r + 14]);
+  plane("near", snap(travel * NEARER), [130, 180], gap);
+  lastSand("near", gap);
   branches();
   paint("near");
   if (!party && said.has(agent.address)) talk.unshift({ id: "ride-say", text: said.get(agent.address),

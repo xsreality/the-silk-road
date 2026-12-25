@@ -12,9 +12,41 @@ from PIL import Image, ImageDraw
 OUT = Path(__file__).resolve().parents[1] / "art" / "ride"
 OUT.mkdir(exist_ok=True)
 W, H = 768, 180
+# The column of a dune-end picture that stands on the border, as in ride.js.
+END = 320
 
 
 SEA = "14233e 153955 1d556d 2b7484 58999c 87bbb6 f1deaa"
+
+
+def bank(im, floor, crests, colors, wrap=True):
+    # A long shallow windward slope and a steep lee side. The dividing
+    # ridge curves down towards the viewer as the sand spills forward.
+    p = ImageDraw.Draw(im)
+    lit, gold, ochre, rust, edge = ["#"+v for v in colors.split()]
+    for peak, rise, left, right in crests:
+        for origin in (peak-W, peak, peak+W) if wrap else (peak,):
+            for i in range(max(0, origin-left), min(im.width, origin+right)):
+                dx = i-origin
+                u = abs(dx)/(left if dx < 0 else right)
+                y = floor - round(rise*(1-u)**1.55)
+                if y >= floor:
+                    continue
+                # A dune that stands alone tapers to a point at its foot.
+                foot = floor if wrap else floor-1
+                p.line((i,y,i,foot), gold)
+                # In cross section the shadow narrows to a sharp horn.
+                for j in range(y, foot+1):
+                    t = (j-floor+rise)/rise
+                    divide = origin + right*(.23*np.sin(4*t)-.19*t)
+                    shade = (i-divide)/right
+                    if shade > 0:
+                        ink = rust if shade < .21*(1-t) + .05 else ochre
+                    else:
+                        ink = lit if j-y < (floor-y)*.34 else gold
+                    p.point((i,j), ink)
+                if dx < 0:
+                    p.point((i,y), edge)
 
 
 def dunes():
@@ -22,33 +54,6 @@ def dunes():
     rng = random.Random(147)
     x = np.arange(W)
     angle = x * (2*np.pi / W)
-
-    def bank(im, floor, crests, colors):
-        # A long shallow windward slope and a steep lee side. The dividing
-        # ridge curves down towards the viewer as the sand spills forward.
-        p = ImageDraw.Draw(im)
-        lit, gold, ochre, rust, edge = ["#"+v for v in colors.split()]
-        for peak, rise, left, right in crests:
-            for origin in (peak-W, peak, peak+W):
-                for i in range(max(0, origin-left), min(W, origin+right)):
-                    dx = i-origin
-                    u = abs(dx)/(left if dx < 0 else right)
-                    y = floor - round(rise*(1-u)**1.55)
-                    if y >= floor:
-                        continue
-                    p.line((i,y,i,floor), gold)
-                    # In cross section the shadow narrows to a sharp horn.
-                    for j in range(y, floor+1):
-                        t = (j-floor+rise)/rise
-                        divide = origin + right*(.23*np.sin(4*t)-.19*t)
-                        shade = (i-divide)/right
-                        if shade > 0:
-                            ink = rust if shade < .21*(1-t) + .05 else ochre
-                        else:
-                            ink = lit if j-y < (floor-y)*.34 else gold
-                        p.point((i,j), ink)
-                    if dx < 0:
-                        p.point((i,y), edge)
 
     valley = Image.new("RGBA", (W,H))
     p = ImageDraw.Draw(valley)
@@ -87,6 +92,69 @@ def dunes():
             if np.sin(angle[i]*6+j*.4) > -.15:
                 p.point((i,round(y)), "#cf6f37")
     near.save(OUT/"near-dunes.png")
+
+
+def dune_ends():
+    """The last of the sand where the dunes meet other land, one picture for each plane, drawn over the cut in it:
+    a dune that slopes to the ground either way, sand that thins out over the road, and a low dune in the bank.
+    Each hides its whole plane at its column END."""
+    w = 2*END
+    rng = np.random.default_rng(311)
+    x = np.arange(w)
+    blur = lambda low, high, step: np.interp(x, np.arange(0, w+step, step), rng.uniform(low, high, len(range(0, w+step, step))))
+
+    def sheet(rows, reach, ink, grain, arch=0):
+        # Each row runs out in streaks of its own length, none so short that it shows as a dot.
+        out = np.zeros((H, w, 4), np.uint8)
+        tongue = np.convolve(rng.uniform(-95, 95, H + 8), np.ones(5)/5, "same")
+        for y in range(*rows):
+            on = 1.05 - np.abs(x-END)/(reach(y) + tongue[y]) + blur(-.4, .4, 14) > 0
+            on &= y >= rows[0] + arch*np.clip(np.abs(x-END)/190, 0, 1)
+            for run in np.split(x, np.nonzero(np.diff(on))[0] + 1):
+                if len(run) < 6:
+                    on[run] = np.abs(run[0]-END) < 60
+            out[y, on] = (*bytes.fromhex(ink(y)), 255)
+            out[y, on & (blur(0, 1, 16) > .86)] = (*bytes.fromhex(grain(y)), 255)
+        return Image.fromarray(out)
+
+    far = sheet((114, 128), lambda y: 125, lambda y: "efb477", lambda y: "e59c68")
+    bank(far, 115, [(END-196,24,104,62), (END+128,29,128,78)], "ffd491 f5bd78 e59c68 d48c65 ffe1a0", False)
+    bank(far, 116, [(END,64,220,120)], "ffda89 f7b660 dc874e b95c40 fff0ae", False)
+    bank(far, 116, [(END-118,24,150,84), (END+92,15,96,56), (END+206,9,84,46), (END-262,9,52,40)],
+         "ffcf75 f6aa50 d57539 a94d36 ffe49b", False)
+    far.crop((0, 50, w, 128)).save(OUT/"dune-end-valley.png")
+
+    road = sheet((116, 172), lambda y: 105 + (y-116)*1.6, lambda y: "ffcd76" if y < 121 else "f6b55e" if y < 138 else "ffca77",
+                 lambda y: "e99b4d" if y < 138 else "f5b25d", arch=13)
+    road.crop((0, 116, w, 172)).save(OUT/"dune-end-road.png")
+
+    near = Image.new("RGBA", (w, H))
+    bank(near, 190, [(END+124,22,130,84), (END-150,20,130,90), (END,41,205,132)],
+         "ffbf61 eb8c3d bf592f 8d3e35 ffd47a", False)
+    near.crop((0, 146, w, H)).save(OUT/"dune-end-near.png")
+    print("CLEAR in ride.js:", clear_columns(np.asarray(far)[..., 3] > 0))
+
+
+def clear_columns(last):
+    """The columns of valley-dunes to cut at, where no crest follows the last dune's own closely for long: neither as a
+    thin line over any part of it, nor as a second top."""
+    im = Image.open(OUT/"valley-dunes.png").convert("RGBA")
+    crest = (np.asarray(im.crop((1, 1, W+1, H+1)) if im.width > W else im)[..., 3] > 0).argmax(0)
+    top = np.where(last.any(0), last.argmax(0), H)
+
+    def longest(cut, side, rows, above):
+        k = side*np.arange(190)
+        over = top[END+k] - crest[(cut+k) % W]
+        near = (over > 0) & (over <= rows) & (top[END+k] < above)
+        return max(len(run) if near[run[0]] else 0 for run in np.split(np.arange(190), np.nonzero(np.diff(near))[0] + 1))
+
+    clear = np.array([all(longest(c, side, 4, 100) <= 14 and longest(c, side, 16, 80) <= 14 for side in (-1, 1)) for c in range(W)])
+    out = []
+    for run in np.split(np.arange(W), np.nonzero(np.diff(clear))[0] + 1):
+        if clear[run[0]] and len(run) >= 3:
+            n = max(1, round(len(run)/24))
+            out += [int(run[0] + (j+.5)*len(run)/n) for j in range(n)]
+    return out
 
 
 def sea():
@@ -211,6 +279,7 @@ if __name__ == "__main__":
     signals()
     ride_walk.build()
     dunes()
+    dune_ends()
     sea()
     for name in ride_scenery.SKIES:
         ride_scenery.sky(name)
