@@ -18,7 +18,7 @@ export const SAVE_EVERY = 30000;
 const finite = (x) => typeof x === "number" && Number.isFinite(x);
 const knownPath = (path) => Array.isArray(path) && path.length > 0 && path.every((id) => PLACE[id]);
 
-export function empty(now, { pace = "caravan", origin = null } = {}) {
+export function empty(now, { pace = "expedition", origin = null } = {}) {
   return { schema: SCHEMA, revision: 0, savedAt: now, dataset: DATASET, origin, settings: { pace, style: "expedition" },
     spaces: {}, expeditions: {}, discoveries: {}, letters: {}, cargo: {}, journal: [], legacy: {}, seen: [] };
 }

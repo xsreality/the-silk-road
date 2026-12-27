@@ -62,6 +62,8 @@ test("which way the machine lies follows the road", () => {
 const agent = (address, space, status = "working") => ({ ...SCENES.one.agents[0], address, changes: [[-20, status]], pane: `p-${address}`, space, space_name: space });
 async function ride({ agents, helpers = [], state = "connected", silent = 0 }) {
   SCENES.signals = { agents, helpers };
+  // Far enough on the road in a minute to be among the towers.
+  host.options = { pace: "caravan" };
   host.machines = [];
   const { view, cx } = await stage("signals", "band", { bench: { ride: true } });
   const lost = state !== "connected";

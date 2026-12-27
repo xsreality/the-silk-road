@@ -13,12 +13,12 @@ const find = (tree, id) => [...walk(tree)].find(el => el.elId === id);
 const images = tree => [...walk(tree)].filter(el => el.kind === "image");
 const mod = new URL("../../", import.meta.url);
 
-test("Caravan is four hours in both settings and the standalone ledger", () => {
+test("Expedition is the default, forty hours, in both settings and the standalone ledger", () => {
   const { options } = JSON.parse(readFileSync(new URL("../../layouts/silk-road.json", mod)));
-  assert.equal(options.pace.default, "caravan");
-  assert.ok(options.pace.choices.some(p => p.value === "caravan"));
-  assert.equal(empty(1).settings.pace, "caravan");
-  assert.ok(Math.abs(rateOf("caravan") * 14400000 - KM_PER_HOUR) < .001);
+  assert.equal(options.pace.default, "expedition");
+  assert.ok(options.pace.choices.some(p => p.value === "expedition"));
+  assert.equal(empty(1).settings.pace, "expedition");
+  assert.ok(Math.abs(rateOf("expedition") * 144000000 - KM_PER_HOUR) < .001);
 });
 
 test("every edge works in both directions, including sea lanes and the actual seasonal art", () => {
