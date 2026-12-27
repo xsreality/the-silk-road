@@ -364,6 +364,7 @@ function festival(scene, depth) {
   if (at(-6) > span + 160 || at(6) < -160 || !dry(scene, at(-6), at(6))) return;
   const decor = DECOR.find((d) => has(d));
   if (depth === "verge") {
+    if (decor) tile("ride/town-fete-poles", at(0) - 80, 4, 160, 132);
     if (has("stalls")) tile("ride/town-fete-stalls", at(2.5) - 60, 87, 120, 50);
     if (has("lamps")) {
       tile("ride/town-fete-lamps", at(-1) - 50, 124, 100, 14);

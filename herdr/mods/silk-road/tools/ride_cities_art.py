@@ -1075,9 +1075,13 @@ def loads():
     write(out[:, ::-1], "town-load-jar-l")
 
 
-def festoon(name, each, every, strings=((0, 46, 18), (40, 300, 26), (180, 320, 22)), cord=True):
+# Where the poles of a festival stand across its 160 units of street, in pixels. Every festoon hangs from one to the next.
+POLES = (4, 136, 316)
+
+
+def festoon(name, each, every, sags=(22, 30)):
     p = Pic(160, 44, 31)
-    for x0, x1, sag in strings:
+    for x0, x1, sag in zip(POLES, POLES[1:], sags):
         string_of(p, x0, x1, 2, sag * 2, lambda x, y: each(p, x, y), every)
     p.save(f"town-fete-{name}", snow=False, lit=name.startswith("lanterns"))
 
@@ -1098,10 +1102,18 @@ def fete():
             p.fill(np.hypot(p.xx - x - (k - 1.5) * 2, p.yy - y - 3 - k * 3) < 2.6, c)
         p.fill(np.hypot(p.xx - x, p.yy - y - 16) < 1.5, hexes("3a7a3a")[0])
 
-    festoon("bunting", pennant, 13, strings=((0, 120, 16), (60, 250, 24), (190, 320, 18)))
-    festoon("garland", garland, 9, strings=((0, 130, 20), (90, 260, 28), (200, 320, 16)))
-    festoon("lanterns", lambda p, x, y: lantern(p, x, y, r=6), 24, strings=((0, 150, 22), (120, 320, 30)))
-    festoon("lanterns-gold", lambda p, x, y: lantern(p, x, y, r=5, col="e8a030"), 22, strings=((0, 150, 22), (120, 320, 30)))
+    festoon("bunting", pennant, 13)
+    festoon("garland", garland, 9)
+    festoon("lanterns", lambda p, x, y: lantern(p, x, y, r=6), 24)
+    festoon("lanterns-gold", lambda p, x, y: lantern(p, x, y, r=5, col="e8a030"), 22)
+    p = Pic(160, 132, 35)
+    for x in POLES:
+        for dx, c in ((-2, 4), (-1, 3), (0, 3), (1, 1)):
+            p.fill(p.rect(x + dx, 6, x + dx + 1, p.H - 4), PAL["red"][c])
+        p.fill(p.rect(x - 2, 22, x + 2, 25) | p.rect(x - 2, 120, x + 2, 123), PAL["gold"][3])
+        p.fill(np.hypot(p.xx - x + 0.5, p.yy - 4) < 3.4, PAL["gold"][4])
+        box(p, x - 6, p.H, 12, 8, PAL["lime"], tex="stone", lv=3)
+    p.save("town-fete-poles", snow=False, lit=False)
     p = Pic(120, 50, 32)
     kinds = ["fruit", "silk", "bread", "pots", "spice"]
     for i, x in enumerate((8, 84, 160)):

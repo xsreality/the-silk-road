@@ -127,6 +127,7 @@ test("a festival on its day dresses its own town and no other", () => {
   const path = ["nicaea", "constantinople"];
   const there = ride(km(path, "constantinople", -2), { now: christmas, season: "winter" });
   assert.ok(has(there, /town-fete-garland/) && has(there, /town-fete-lamps/), "garlands and lamps in Constantinople");
+  assert.ok(has(there, /town-fete-poles/), "and poles for the garlands to hang from");
   const fete = festivalNear(routeFor({ path }), routeFor({ path }).km - 2, christmas);
   assert.equal(fete.stop.id, "constantinople");
   assert.ok(fete.names.includes("Christmas"));
