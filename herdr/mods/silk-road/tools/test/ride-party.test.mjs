@@ -156,3 +156,12 @@ test("a messenger rides off as a helper starts and back as it is done, further f
   assert.match(says(one({ status: "done", doneAt: NOW - ERRAND.back * .8 }))[0], /cleanup is done!/);
   assert.deepEqual(says(one({ status: "done", doneAt: NOW - ERRAND.back - 1 })), [], "back with the party");
 });
+
+test("the light of a night's camp is warm, and no drawing is left in the colour of the text", () => {
+  for (const stage of ["fire", "tents", "settled"]) {
+    const drawn = [...walk(draw({ stage, members: crew(3, "resting"), sky: NIGHT }))].filter((el) => el.kind === "svg");
+    const glows = drawn.filter((el) => el.src.endsWith("/glow.svg"));
+    assert.ok(glows.length && glows.every((el) => el.style.text_color === "#ffcf7a"), stage);
+    for (const el of drawn) assert.ok(el.style.text_color, `${el.src} at ${stage}`);
+  }
+});

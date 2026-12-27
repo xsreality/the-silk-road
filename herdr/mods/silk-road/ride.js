@@ -26,6 +26,9 @@ const marks = new Map(LANDMARKS.map((m) => [m.place, m]));
 const seasons = ["spring", "summer", "autumn", "winter"];
 const clamp = (x) => Math.min(1, Math.max(0, x));
 const NIGHT = "#0a1039";
+// svg() paints a drawing in one colour and is not one of the 128 pictures Herdr keeps; image() keeps all its colours.
+const PLAIN = { "glow.svg": "#ffcf7a", "firefly.svg": "#eaff8a", "bird-a.svg": "#2a2630", "bird-b.svg": "#2a2630" };
+const drawing = (src) => PLAIN[src] ? svg(`${ART}/${src}`).text_color(PLAIN[src]) : image(`${ART}/${src}`);
 // Pictures that let what is behind them show through.
 const SHEER = /^(ride\/(wx-|sky-fx-|dust|party-(breath|ripple|tracks))|smoke|petals)/;
 // The poses of a walker or an animal share one picture, since Herdr keeps only the 128 it drew last and shows a hole while it loads one
@@ -382,7 +385,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     const put = (el, alpha) => (box ? box.children : layers).push((whole ? el.absolute().left(L - ox).top(T - oy).w(W).h(H)
       : div().absolute().left(L + l - ox).top(T + t - oy).w(r - l).h(b - t).overflow_hidden()
         .child(el.absolute().left(-l).top(-t).w(W).h(H))).opacity(alpha));
-    const plain = (alpha) => put(pose ? cut(pose, 0, W, H) : vector ? svg(`${ART}/${src}`) : image(`${ART}/${src}.png`), alpha);
+    const plain = (alpha) => put(pose ? cut(pose, 0, W, H) : vector ? drawing(src) : image(`${ART}/${src}.png`), alpha);
     const shadow = (alpha) => put(pose ? cut(pose, 1, W, H) : vector ? svg(`${ART}/${src}`).text_color(NIGHT)
       : image(`${ART}/ride/shade/${src.replace("ride/", "")}.png`), alpha);
     const sheer = SHEER.test(src), left = opacity*(1 - dark);
@@ -1070,14 +1073,14 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     const u = cu, g = 148, warm = Math.max(night, glow*.5);
     if (warm > .05) {
       for (const [size, alpha] of [[300, .7], [150, 1]])
-        layers.push(svg(`${ART}/glow.svg`).absolute().left((fireX - size/2*u)*scale).top((g - 12 - size/2*u)*scale)
+        layers.push(drawing("glow.svg").absolute().left((fireX - size/2*u)*scale).top((g - 12 - size/2*u)*scale)
           .w(size*u*scale).h(size*u*scale).opacity(warm*alpha));
-      if (at >= 3) layers.push(svg(`${ART}/glow.svg`).absolute().left((lead + 110*u)*scale).top((g - 85*u)*scale).w(64*u*scale).h(64*u*scale).opacity(warm));
+      if (at >= 3) layers.push(drawing("glow.svg").absolute().left((lead + 110*u)*scale).top((g - 85*u)*scale).w(64*u*scale).h(64*u*scale).opacity(warm));
     }
     piece(`camp-fire-${Math.floor(clock*3) % 2}`, fireX - 14*u, g + 3);
     if (night > .5 && ["fields", "steppe"].includes(biome) && season !== "winter") for (let i = 0; i < 7; i++) {
       const roll = hash(`fly${i}:${Math.floor(clock/3)}`);
-      layers.push(svg(`${ART}/firefly.svg`).absolute().left((lead - 300*u + (roll % 560)*u)*scale)
+      layers.push(drawing("firefly.svg").absolute().left((lead - 300*u + (roll % 560)*u)*scale)
         .top((96 + (roll >>> 10) % 44)*scale).w(10*scale).h(10*scale).opacity(.5 + (roll % 5)/10));
     }
   };
@@ -1132,7 +1135,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   veil("#e87931", glow*.12);
   shade = 0;
   if (camped) lights();
-  for (const { x, y, r } of lamps) layers.push(svg(`${ART}/glow.svg`).absolute().left((x - r)*scale).top((y - r)*scale)
+  for (const { x, y, r } of lamps) layers.push(drawing("glow.svg").absolute().left((x - r)*scale).top((y - r)*scale)
     .w(2*r*scale).h(2*r*scale).opacity(Math.min(1, night*1.2)));
   paint("night");
   if (blocked && !sea) layers.push(image(`${ART}/brokenwheel.svg`).absolute().left((lead+32*unit)*scale).top((151-23*unit)*scale)
