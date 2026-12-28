@@ -264,15 +264,17 @@ function townsfolk(scene, town) {
 
 // The street between the gates, in tiles of TILE units in two variants.
 const TILE = 240;
+// Streets whose ground and garden wall run on from one tile to the next, so their pictures have a hem.
+const JOINED = new Set(["samarkand"]);
 function streets(scene, town, layer) {
   const { clipped, span } = scene, tile = layer === "lit" ? scene.light : scene.tile, { at, delta } = ground(scene, town);
   const land = scene.landAt(delta(0)), walls = ashore(scene, at(0), at(-town.wall), at(town.wall));
   if (!walls || walls[1] < 0 || walls[0] > span) return;
   const [l, r] = walls, suffix = layer === "lit" ? "-lit" : snowy(scene, land, town.stop) ? "-snow" : "";
-  const alpha = layer === "lit" ? scene.night : 1;
+  const alpha = layer === "lit" ? scene.night : 1, hem = JOINED.has(town.look) ? .5 : 0;
   clipped(l, r, 30, 137, (box) => {
     for (let x = l, i = 0; x < r; x += TILE, i++) if (x + TILE > 0 && x < span)
-      tile(`ride/town-${town.look}-street-${hash(`${town.stop.id}:${i}`) % 2 ? "b" : "a"}${suffix}`, x, 36, TILE, 100, alpha, box);
+      tile(`ride/town-${town.look}-street-${hash(`${town.stop.id}:${i}`) % 2 ? "b" : "a"}${suffix}`, x, 36, TILE, 100, alpha, box, hem);
   });
 }
 

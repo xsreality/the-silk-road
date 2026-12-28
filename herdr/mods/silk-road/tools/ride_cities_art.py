@@ -1,8 +1,9 @@
 """Ride Along's towns as pixel art: each city's skyline, its gate and a row of its street, the farms and orchards
-round it, and the dressings of a festival. Six cities have their own; other towns use their region's.
+round it, and the dressings of a festival. Five cities have their own, other towns use their region's,
+and Samarkand comes from tools/ride_towns.py.
 
 Run from the mod directory with tools/ride_cities_art.py [NAME ...], where a name is a city or region such as
-samarkand or china, or country or fete. Pictures are 2 pixels a unit and go to art/ride/town-*.png, with a -lit
+khotan or china, or country or fete. Pictures are 2 pixels a unit and go to art/ride/town-*.png, with a -lit
 picture of what shines at night and a -snow picture for winter."""
 import sys
 from pathlib import Path
@@ -1307,43 +1308,6 @@ def khotan():
     jade_river()
 
 
-def pishtaq(p, cx, base, w, h, haze=0.0):
-    """A great portal: a tall frame tiled in blue round a deep pointed arch, minarets at its corners."""
-    box(p, cx - w / 2, base, w, h, PAL["mud"], side=5, tex="brick", haze=haze)
-    frame = p.rect(cx - w / 2 + 3, base - h + 3, cx + w / 2 - 3, base)
-    p.fill(frame, PAL["lapis"][np.clip((2 + p.dither + ((p.xx // 3 + p.yy // 3) % 2) * 1.5).astype(int), 0, 5)], haze=haze)
-    arch(p, cx, base, w * 0.6, h * 0.8, "pointed", frame=PAL["turq"][4], depth=(hexes("1e2440")[0], hexes("3a4a6a")[0]), haze=haze)
-    for x in (cx - w / 2, cx + w / 2):
-        cylinder(p, x, base, 6, h + 10, PAL["mud"], bands=[(base - h + 4, 3, PAL["turq"])], haze=haze)
-
-
-def samarkand():
-    def back(p, B):
-        mosque(p, 150, B - 20, 96, PAL["turq"], haze=0.28)
-        mosque(p, 540, B - 20, 70, PAL["turq"], haze=0.3)
-        for x, h in ((96, 100), (204, 100), (610, 86)):
-            minaret(p, x, B - 20, 9, h, PAL["mud"], PAL["turq"], haze=0.28)
-
-    def front(p, B):
-        pishtaq(p, 70, B - 18, 50, 52, haze=0.12)
-        pishtaq(p, 600, B - 18, 44, 46, haze=0.12)
-        for x in range(30, 660, 16):
-            kind = "cypress" if (x // 16) % 3 else "broad"
-            stamp_tree(p, kind, 26 if kind == "cypress" else 20, x + p.rng.uniform(-3, 3), B - 2, int(p.rng.integers(1e6)))
-
-    skyline("samarkand", "samarkand", 71, back, front)
-
-    def crown(f, top):
-        for x in (130, 270):
-            cylinder(f, x, top + 2, 30, 18, PAL["turq"])
-            dome(f, x, top - 16, 18, 26, PAL["turq"], kind="melon", ribs=6, finial=True)
-    gate("samarkand", "persia", 73, crown=crown)
-
-    def chorsu(p, B):
-        dome(p, 240, B - 104, 34, 30, PAL["turq"], kind="melon", ribs=7, finial=True)
-    street("samarkand", "samarkand", 75, extra=chorsu)
-
-
 # The Tigris stands from row 92 of the view to its foot, with its water from FAR down, and TIGRIS units to a repeat.
 TIGRIS, FAR, WATER = 384, 42, ramp("3a5058 4a6670 5e7c80 7a9690 9cb0a4 c4ccbc", 6)
 
@@ -1537,7 +1501,7 @@ def constantinople():
     street("constantinople", "constantinople", 105, extra=portico)
 
 
-CITY_BUILDERS = {"changan": changan, "dunhuang": dunhuang, "khotan": khotan, "samarkand": samarkand, "baghdad": baghdad,
+CITY_BUILDERS = {"changan": changan, "dunhuang": dunhuang, "khotan": khotan, "baghdad": baghdad,
                  "constantinople": constantinople}
 
 

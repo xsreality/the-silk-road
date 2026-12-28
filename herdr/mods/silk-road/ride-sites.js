@@ -71,7 +71,7 @@ export const SITE_HEIGHT = {
   "persia": 0.7,
   "petra": 0.98,
   "prayag": 0.98,
-  "samarkand": 0.98,
+  "samarkand": 0.96,
   "sultanhan": 0.44,
   "sultaniyeh": 0.98,
   "suyab": 0.98,

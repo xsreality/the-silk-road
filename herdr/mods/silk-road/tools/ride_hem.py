@@ -11,7 +11,7 @@ from PIL import Image
 
 RIDE = Path(__file__).resolve().parents[1] / "art" / "ride"
 REPEATS = re.compile(r"^(valley-|road-|near-|blend-|sky-(day|dusk|night)$|sky-fx-(stars|milkyway|clouds|overcast|haze|dust)$|wx-(mist|rain|snow|sand|shimmer)"
-                     r"|lake-(water|ripples)-|lake-ice$|coast-surf-|town-tigris-(water|bridge|rail|bank))")
+                     r"|lake-(water|ripples)-|lake-ice$|coast-surf-|town-tigris-(water|bridge|rail|bank)|town-samarkand-street-)")
 # Falling rain and snow repeat down the view too.
 FALLS = re.compile(r"^wx-(rain|snow)")
 # The river's banks stand once each, against its water.

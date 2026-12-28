@@ -218,10 +218,19 @@ def cliff(relief, winter=False):
     return Image.fromarray(pixels)
 
 
+# Landmarks modelled in Blender by tools/ride_towns.py, whose pictures stay as they are.
+MODELLED = {"samarkand"}
+
+
 def build(keys=None):
     OUT.mkdir(exist_ok=True)
     lit, heights = [], {}
     for key in keys or MODELS:
+        if key in MODELLED:
+            near = Image.open(OUT/f"site-{key}-near.png")
+            lit.append(key)
+            heights[key] = round(1 - near.getbbox()[1]/near.height, 2)
+            continue
         base, winter, lamps = elevation(*MODELS[key]()[:2], key)
         if key == "bisotun":
             # The cliff samples the relief at one pixel per cube.

@@ -402,7 +402,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     plain(left);
   };
   const tile = (src, x, y, w, h, opacity = 1, box = null, hem = 0) => picture(src, x, y, w, h, opacity, box, shade, hem);
-  const light = (src, x, y, w, h, opacity = 1, box = null) => picture(src, x, y, w, h, opacity, box, 0);
+  const light = (src, x, y, w, h, opacity = 1, box = null, hem = 0) => picture(src, x, y, w, h, opacity, box, 0, hem);
   // A stretch laid with one picture over and over, k units to its pixel.
   // `solid` is for a picture that has other rows too but no gap in these, so a plain colour darkens it.
   const paved = (start, end, rows, src, offset, y = 0, h = 180, k = 1, w = 768*k, solid = false) => {
