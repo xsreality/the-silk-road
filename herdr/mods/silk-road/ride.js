@@ -29,6 +29,9 @@ const NIGHT = "#0a1039";
 // svg() paints a drawing in one colour and is not one of the 128 pictures Herdr keeps; image() keeps all its colours.
 const PLAIN = { "glow.svg": "#ffcf7a", "firefly.svg": "#eaff8a", "bird-a.svg": "#2a2630", "bird-b.svg": "#2a2630" };
 const drawing = (src) => PLAIN[src] ? svg(`${ART}/${src}`).text_color(PLAIN[src]) : image(`${ART}/${src}`);
+// The banner, as tools/ride_party_art.py paints it: how many pictures one ripple takes, their size, and where the pole
+// stands in one that streams east, in units.
+const FLAG = { waves: 8, w: 62.4, h: 55.2, pole: 3.6 };
 // Pictures that let what is behind them show through.
 const SHEER = /^(ride\/(wx-|sky-fx-|dust|party-(breath|ripple|tracks))|smoke|petals)/;
 // The poses of a walker or an animal share one picture, since Herdr keeps only the 128 it drew last and shows a hole while it loads one
@@ -635,12 +638,12 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   const wind = scene.weather.wind, lamps = [];
   const dusty = working && biome !== "snow" && biome !== "fields" && here.terrain !== "lagoon" && !scene.overRiver(partyAt);
   const cold = season === "winter" || biome === "snow" || biome === "alpine" || night > .5 && altitude > 1500;
-  // The banner, in the space's colour, streams away from the wind and beats faster in a strong one; in still air it
-  // trails behind. The rate goes in steps, as a rate that follows the wind jumps the beat. (px, py) is the hand or
+  // The banner, in the space's colour, streams away from the wind and ripples faster in a strong one; in still air it
+  // trails behind. The rate goes in steps, as a rate that follows the wind jumps the ripple. (px, py) is the hand or
   // the foot of the pole; k scales it.
   const flag = (px, py, k) => {
-    const right = wind > .4, beat = still ? 0 : Math.floor(clock * (Math.abs(wind) > .5 ? 1.8 : .9)) % 2;
-    tile(`ride/pennant-${banner != null ? `b${banner}-` : ""}${beat}${right ? "-r" : ""}`, right ? px - 2.4*k : px - 45.6*k, py - 53.2*k, 48*k, 54*k);
+    const east = wind > .4, wave = still ? 0 : Math.floor(clock * (Math.abs(wind) > .5 ? 7 : 4.5)) % FLAG.waves;
+    tile(`ride/pennant-b${banner ?? 0}-${wave}${east ? "" : "-l"}`, px - (east ? FLAG.pole : FLAG.w - FLAG.pole)*k, py - (FLAG.h - .8)*k, FLAG.w*k, FLAG.h*k);
   };
   // In the cold, breath shows at the mouth now and then.
   const breath = (x, y, i, k = unit) => {
@@ -1001,7 +1004,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     if (party) beast("wagon", lead + (at >= 2 ? 30 : 175)*u, at >= 2 ? g - 24 : g + 2, STILL, size * (at >= 2 ? .7 : 1));
     if (at >= 2) {
       const home = piece(felt ? "camp-yurt" : "camp-tent", lead + 140*u, g - 4);
-      if (kind !== "monk" && at >= 3) flag(lead + 140*u + home + 62.9*u, g - 5.4*u, 1.29*u);
+      if (kind !== "monk" && at >= 3) flag(lead + 140*u + home + 80*u, g - 5.4*u, 1.29*u);
     }
     if (at >= 3) piece("camp-lantern", lead + 126*u);
     const couched = kind === "horse" ? "camp-horse" : "camp-camel", standing = kind === "horse" ? "horse-pack" : "camel-pack";

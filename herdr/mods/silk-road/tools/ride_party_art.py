@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """The party's own details in Ride Along: banners in each space's colour, flying either way in the wind; golden dust;
 tracks in sand and snow; breath, torches, cargo, talk and letters; ripples at fords; and foreground branches.
-Run from the mod directory: tools/.venv/bin/python tools/ride_party_art.py. Writes art/ride/pennant-* and party-*."""
+Run from the mod directory: tools/.venv/bin/python tools/ride_party_art.py. Writes art/ride/party-*, and
+strip/pennant-*."""
 import numpy as np
 from PIL import Image
+from scipy.interpolate import PchipInterpolator
 
 from ride_scenery import OUT, TREES, TRUNK, bayer, hexes, noise, save
+from ride_strips import pack
 
 # The banner colours of main.js BANNERS, one to each space.
 BANNERS = ["c8452e", "2f6fb5", "3f8f4f", "d9a336", "8a4fb0", "d9712b", "2f9c98", "c04f86"]
@@ -19,22 +22,88 @@ def mirrored(px):
     return px[:, ::-1]
 
 
+# The device on the cloth: a wheel with a knob at the end of each of its eight spokes.
+WHEEL = np.array([[c == "#" for c in line] for line in """
+.......#.......
+.......#.......
+..##.#####.##..
+..###..#..###..
+...#...#...#...
+..#....#....#..
+..#...###...#..
+#######.#######
+..#...###...#..
+..#....#....#..
+...#...#...#...
+..###..#..###..
+..##.#####.##..
+.......#.......
+.......#.......""".split()])
+# The banner's pictures: how many, their size in pixels of 0.6 units, and where its pole stands. FLAG in ride.js follows them.
+WAVES, FLAG_W, FLAG_H, FLAG_X = 8, 104, 92, 6
+
+
 def pennants():
-    """The red field of the pennant takes each banner colour, keeping its folds; the pole and the gold device stay."""
-    for f in (0, 1):
-        base = load(f"pennant-{f}")
-        rgb = base[..., :3]
-        red = (rgb[..., 0] > rgb[..., 1] * 1.6) & (rgb[..., 0] > rgb[..., 2] * 1.25) & (base[..., 3] > 0)
-        pole = np.abs(rgb - hexes("532e28")[0]).sum(-1) < 40
-        field = red & ~pole
-        shade = rgb[..., 0] / hexes("ac2821")[0][0]
-        save(mirrored(base), f"pennant-{f}-r")
+    """The banner in each space's colour: a square field and a long tail, rippling away from the pole. The ripples run
+    down the cloth and grow towards its end, and come round again after WAVES pictures."""
+    fine, length, hoist = 6, 100, 25
+    u, v = np.meshgrid(np.linspace(0, 1, length * fine * 2), np.linspace(-1, 1, hoist * fine * 2))
+    # Half as wide as the field at the tail's root, then down to a point.
+    half = hoist / 2 * PchipInterpolator([0, 0.4, 0.64, 0.86, 1], [1, 0.88, 0.44, 0.26, 0.04])(u)
+    for f in range(WAVES):
+        turn = 2 * np.pi * (1.55 * u ** 0.9 - f / WAVES)
+        loose = np.clip(u / 0.9, 0, 1) ** 1.1
+        x = FLAG_X + 1.5 + u * (length - 8) + loose * 0.9 * np.sin(2 * turn)
+        y = 21 + 7 * u ** 1.4 + loose * 6.5 * np.sin(turn) + v * half
+        lit = np.cos(turn + v * 0.6 + 0.5) * np.clip(0.3 + u * 1.6, 0, 1) + 0.42 * np.cos(3 * turn + v * 1.5 + 1) - v * 0.2
+        wide, tall = FLAG_W * fine, FLAG_H * fine
+        col, row = (x * fine).astype(int).clip(0, wide - 1), (y * fine).astype(int).clip(0, tall - 1)
+        there = np.zeros((tall, wide))
+        there[row, col] = 1
+        maps = np.zeros((4, tall, wide))
+        for k, field in enumerate((u * (length - 8), v * half, lit, half)):
+            maps[k][row, col] = field
+        blocks = lambda a: a.reshape(FLAG_H, fine, FLAG_W, fine).sum((1, 3))
+        cover = blocks(there)
+        cloth = cover >= fine * fine * 0.45
+        along, across, light = (blocks(m) / np.maximum(cover, 1) for m in maps[:3])
+        tone = np.digitize(light, (-0.8, -0.3, 0.45, 0.95)) + 1
+        above, below = np.roll(cloth, 1, 0), np.roll(cloth, -1, 0)
+        tone[cloth & ~above] = np.minimum(tone[cloth & ~above] + 1, 5)
+        tone[cloth & ~below] = 0
+        hem = cloth & (np.abs(np.abs(across) - blocks(maps[3]) / np.maximum(cover, 1) + 2.4) < 0.55) & (along < 52)
+        cy, cx = np.unravel_index(np.argmin(np.where(cloth, np.hypot(along - 25, across), np.inf)), cloth.shape)
+        device = np.zeros_like(cloth)
+        device[cy - 7:cy + 8, cx - 7:cx + 8] = WHEEL
+        device &= cloth
         for k, colour in enumerate(BANNERS):
-            out = base.copy()
-            c = hexes(colour)[0]
-            out[field, :3] = np.clip(c * shade[field, None], 0, 255)
-            save(out, f"pennant-b{k}-{f}")
-            save(mirrored(out), f"pennant-b{k}-{f}-r")
+            c, night, sun = hexes(colour)[0], hexes("2a1238")[0], np.minimum(hexes(colour)[0] * 1.35 + 40, 255)
+            tones = np.array([c * dim + (night - c * dim) * t for dim, t in ((0.5, 0.35), (0.66, 0.18), (0.83, 0.08), (1, 0))]
+                             + [c + (sun - c) * t for t in (0.28, 0.56)])
+            gold = hexes("6a2430 7c2c34 8e3438" if k in (3, 5) else "c98a38 f0be58 ffe7a4")
+            px = np.zeros((FLAG_H, FLAG_W, 4))
+            staff(px)
+            px[cloth, :3] = tones[tone[cloth]]
+            px[hem, :3] = (tones[tone] * 0.4 + gold[1] * 0.6)[hem]
+            px[device, :3] = gold[np.digitize(light[device], (-0.3, 0.5))]
+            px[cloth, 3] = 255
+            save(px, f"pennant-b{k}-{f}")
+            save(mirrored(px), f"pennant-b{k}-{f}-l")
+
+
+def staff(px):
+    """The banner's pole, lit from one side, with a bronze spearhead and the rings that hold the cloth."""
+    def put(x, y, colour):
+        px[y, x] = [*hexes(colour)[0], 255]
+    for y in range(9, FLAG_H):
+        put(FLAG_X - 1, y, "a8764a" if y % 9 else "7a4e34")
+        put(FLAG_X, y, "5a3428" if y % 9 else "43241f")
+    for y, (l, r) in enumerate([(0, 0), (0, 0), (-1, 0), (-1, 1), (-2, 1), (-2, 1), (-1, 0), (-1, 0)]):
+        for x in range(l, r + 1):
+            put(FLAG_X + x, y, "fff0b8" if x == l else "d99a3c" if x < r or l == r else "8e5a28")
+    for y in (8, 33):
+        for x in (-2, -1, 0, 1):
+            put(FLAG_X + x, y, "f0be58" if x < 0 else "9c6428")
 
 
 def dust():
@@ -266,3 +335,4 @@ if __name__ == "__main__":
     for k in range(3):
         for season in ("spring", "summer", "autumn", "winter"):
             branch(k, season)
+    pack()

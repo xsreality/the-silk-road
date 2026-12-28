@@ -224,20 +224,6 @@ def details():
             a = x+rng.randrange(-w,w)
             p.line((a,y,a+rng.randrange(1,8),y), rng.choice(["#326975","#e9ce8d","#75aba7"]))
     im.save(OUT/"river.png")
-    for pose in range(2):
-        im = Image.new("RGBA", (62, 70))
-        p = ImageDraw.Draw(im)
-        p.line((58,69,60,3),"#532e28",2)
-        p.polygon([(60,0),(62,5),(58,5)],"#fbd283")
-        for x in range(60):
-            y = int(10 + np.sin(x*.15+pose*.8)*2 + (60-x)*.12)
-            h = int(3+x*.23)
-            p.line((x,y,x,y+h), "#ac2821" if x%21 < 13 else "#861a22")
-            p.point((x,y), "#f1914b")
-            p.point((x,y+h),"#601931")
-        p.polygon([(46,11),(51,16),(46,21),(41,16)], "#edaf49")
-        p.polygon([(46,14),(48,16),(46,18),(44,16)], "#8e211e")
-        im.save(OUT/f"pennant-{pose}.png")
     # Dust kicked up behind a walker: soft puffs of one sandy colour, kept clear of the picture's edges.
     yy, xx = np.mgrid[0:16, 0:52].astype(float)
     cloud = np.zeros((16, 52))

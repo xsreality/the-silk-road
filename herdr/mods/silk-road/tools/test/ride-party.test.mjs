@@ -38,10 +38,12 @@ test("each agent keeps one look of its own all journey, and every look is drawn"
 test("the banner flies in the space's colour, away from the wind", () => {
   for (const banner of [0, 3, 7]) {
     const flags = sources(draw({ banner })).filter((s) => /pennant-/.test(s));
-    assert.ok(flags.length && flags.every((s) => new RegExp(`pennant-b${banner}-[01](-r)?\\.png$`).test(s)), flags.join());
+    assert.ok(flags.length && flags.every((s) => new RegExp(`pennant-b${banner}-[0-7](-l)?\\.png$`).test(s)), flags.join());
     for (const f of flags) assert.ok(hasArt(f.replace("mods/silk-road/", "")), f);
   }
-  assert.ok(sources(draw()).some((s) => /pennant-[01](-r)?\.png$/.test(s)), "without a banner, the first colours");
+  assert.ok(sources(draw()).some((s) => /pennant-b0-[0-7](-l)?\.png$/.test(s)), "without a banner, the first colours");
+  const poses = new Set(Array.from({ length: 12 }, (_, i) => sources(draw({ now: NOW + i*200 })).find((s) => /pennant-/.test(s))));
+  assert.ok(poses.size >= 4, "it ripples");
 });
 
 test("the goods of the trades ride lashed on behind, and the keepsakes hang beside them", () => {
