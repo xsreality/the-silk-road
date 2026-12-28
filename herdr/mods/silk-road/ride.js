@@ -560,15 +560,14 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   lastSand("road");
   // Rows of trees, orchards and garden walls stand at the road's edge in settled country, outside the towns.
   if (!sea && !scene.hide.has("hamlets")) {
-    const every = 360/roadPerKm, SIDE = { canal: [280, 40], orchard: [240, 72], garden: [220, 60] };
+    const every = 360/roadPerKm, KINDS = ["canal", "orchard", "garden", "orchard"];
     for (let k = Math.floor((distance - 700/roadPerKm) / every); k*every < distance + 700/roadPerKm; k++) {
-      const roll = hash(`side:${k}`), ahead = k*every + (roll >>> 6) % 100/400*every - distance, ground = groundAt(ahead), persian = ground.startsWith("persia-");
-      if (roll % 10 < 3 || !persian && !["fields", "steppe"].includes(ground) || TOWNS.housing(landAt(ahead)) === "yurts") continue;
-      const x = roadX(ahead + partyAt), kinds = ["canal", "canal", "orchard", ...persian ? ["garden"] : []], kind = kinds[(roll >>> 14) % kinds.length];
+      const roll = hash(`side:${k}`), ahead = k*every + (roll >>> 6) % 100/400*every - distance, ground = groundAt(ahead);
+      if (roll % 10 < 3 || !ground.startsWith("persia-") && !["fields", "steppe"].includes(ground) || TOWNS.housing(landAt(ahead)) === "yurts") continue;
+      const x = roadX(ahead + partyAt);
       if (scene.towns.some((t) => Math.abs(t.g + ahead) < t.wall + 250/roadPerKm) || crossing && Math.abs(roadX(crossing.delta) - x) < 320
         || scene.river && x > scene.river.l - 150 && x < scene.river.r + 150) continue;
-      const [w, h] = SIDE[kind];
-      tile(`ride/town-${kind}-${season}`, x - w/2, 133 - h, w, h);
+      TOWNS.grove(scene, KINDS[(roll >>> 14) % 4], ahead, x, 133);
     }
   }
   paint("verge");

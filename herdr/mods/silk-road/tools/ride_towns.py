@@ -1,11 +1,11 @@
-"""Ride Along's towns, landmarks and farms: modelled and rendered in Blender (tools/ride_towns_blender.py,
-ride_sites_blender.py, ride_farms_blender.py) and shaded here into pixel art, each picture by day, in snow and what shines
+"""Ride Along's towns, landmarks, farms and orchards: modelled and rendered in Blender (tools/ride_towns_blender.py,
+ride_sites_blender.py, ride_farms_blender.py, ride_groves_blender.py) and shaded here into pixel art, each picture by day, in snow and what shines
 at night.
 
 Run from the mod directory with python3 tools/ride_towns.py [--passes DIR] [NAME ...], a name being a town's look or any
 picture, such as samarkand, samarkand-gate, site-samarkand or hamlet-persia-0; then run tools/ride_shade.py. With --passes,
 renders already in DIR are reused. It borrows the palettes and people of tools/ride_cities_art.py and writes
-art/ride/town-*, site-*, hamlet-*, village-* and ride-sites.js."""
+art/ride/town-*, site-*, hamlet-*, village-*, grove-* and ride-sites.js."""
 import json
 import math
 import re
@@ -20,6 +20,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ride_cities_art as T
+from ride_ridges import packed
 from ride_scenery import bayer, hexes, noise
 from ride_walk import blender
 
@@ -40,7 +41,10 @@ ROADSIDE = {"bisotun", "ctesiphon", "jianmen", "jiayuguan", "khyber", "loulan", 
 FARMS = ["adobe", "persia", "tarim", "stone", "terracotta", "tibet", "india", "tile", "rivers", "yurts"]
 PICTURES = ([f"{look}-{part}" for look in LOOKS for part in PARTS] + [f"site-{key}" for key in SITES]
             + [f"hamlet-{style}-{k}" for style in FARMS for k in range(3)] + [f"village-{style}" for style in FARMS])
-SMALL = ("site-", "hamlet-", "village-")
+GROVES = [f"grove-{region}-{kind}-{season}" for region in ("dry", "china", "palms", "india", "west", "tibet")
+          for kind in ("orchard", "canal", "garden") for season in ("spring", "summer", "autumn", "winter")]
+PICTURES += GROVES
+SMALL = ("site-", "hamlet-", "village-", "grove-")
 # Cool shadow, warm light, as on the walkers of ride_walk.py.
 TINT = np.array([[0.84, 0.80, 1.12], [0.90, 0.87, 1.08], [0.97, 0.95, 1.02], [1, 1, 1], [1.02, 1.0, 0.94], [1.03, 1.0, 0.93]])
 LAMP = np.array([255, 190, 104.0])
@@ -224,7 +228,7 @@ def shade(d, spec, haze):
     return out[0], out[1], glow
 
 
-HAZES = {"skyline-back": (.28, .46, 90, 190), "skyline-front": (.06, .26, 30, 140), "site": (.04, .16, 60, 220), "hamlet": (.03, .10, 20, 90), "village": (.03, .22, 20, 140)}
+HAZES = {"skyline-back": (.28, .46, 90, 190), "skyline-front": (.06, .26, 30, 140), "site": (.04, .16, 60, 220), "hamlet": (.03, .10, 20, 90), "village": (.03, .22, 20, 140), "grove": (0, .12, 30, 110)}
 # Who stands in the street: (x, foot, height, which of the town's LOCALS, facing left).
 PEOPLE = {"street-a": [(196, 1, 70, 0, False), (208, 0, 66, 1, True), (398, 0, 68, 2, True)], "street-b": [(118, 1, 70, 1, False), (200, 0, 68, 2, True), (290, 1, 70, 0, False)]}
 
@@ -245,6 +249,20 @@ def site(a, key, suffix):
         near.unlink()
 
 
+def grove(a, name, suffix):
+    """What is planted by the road comes whole, and at half the size for the fields; snow lies on it in winter only."""
+    if suffix == "-lit" or suffix and not name.endswith("winter"):
+        return
+    name = name.replace("winter", "snow") if suffix else name
+    solid = a[..., 3:] > 0
+    small = [Image.fromarray((x * solid).round().clip(0, 255).astype(np.uint8)).reduce(2) for x in (a[..., :3], np.repeat(solid * 255, 3, 2))]
+    cover = np.asarray(small[1], float)[..., :1]
+    half = np.concatenate([np.asarray(small[0], float) * 255 / np.maximum(cover, 1), (cover > 110) * 255], 2)
+    for px, end in ((a, ""), (half, "-far")):
+        im, clear = packed(px)
+        im.save(T.OUT / f"{name}{end}.png", transparency=clear, optimize=True)
+
+
 def index():
     """ride-sites.js: which landmarks shine at night, and how much of its picture each fills."""
     glows = {k: T.OUT / f"site-{k}-lit.png" for k in sorted(SITES)}
@@ -259,7 +277,7 @@ def index():
 
 
 def render(where, names):
-    kind = "sites" if names[0].startswith("site-") else "farms" if names[0].startswith(("hamlet-", "village-")) else "towns"
+    kind = "sites" if names[0].startswith("site-") else "groves" if names[0].startswith("grove-") else "farms" if names[0].startswith(("hamlet-", "village-")) else "towns"
     run = subprocess.run([blender(), "-b", "--factory-startup", "-t", "3", "--python-exit-code", "1", "-P",
                           str(Path(__file__).with_name(f"ride_{kind}_blender.py")), "--", str(where), *names],
                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
@@ -271,7 +289,7 @@ def paint(passes, picture):
     spec = json.loads((passes / f"{picture}.json").read_text())
     for d in [p for p in (passes / f"{picture}{end}.npz" for end in ("", "-back", "-front")) if p.exists()]:
         look, part = re.fullmatch(r"(site|[a-z]+)-(.+)", d.stem).groups()
-        day, cold, glow = shade(d, spec, HAZES.get(look if look in ("site", "hamlet", "village") else part))
+        day, cold, glow = shade(d, spec, HAZES.get(look if look in ("site", "hamlet", "village", "grove") else part))
         for x, foot, h, who, flip in PEOPLE.get(part, []):
             sprite = T.folk(T.LOCALS[look][who % len(T.LOCALS[look])], "still", h, flip)
             top, left = day.shape[0] - foot - h, x - sprite.shape[1] // 2
@@ -282,6 +300,8 @@ def paint(passes, picture):
         for a, suffix in ((day, ""), (cold, "-snow"), (glow, "-lit")):
             if look == "site":
                 site(a, part, suffix)
+            elif look == "grove":
+                grove(a, d.stem, suffix)
             elif look in ("hamlet", "village"):
                 write(a, f"{d.stem}{suffix}")
             else:
@@ -295,7 +315,7 @@ def build(names=None, passes=None):
         missing = [n for n in names if not (where / f"{n}.json").exists()]
         # Four at a time: the landmarks and farms are small, so several share a run.
         jobs = [[n] for n in missing if not n.startswith(SMALL)]
-        for small in ([n for n in missing if n.startswith("site-")], [n for n in missing if n.startswith(SMALL[1:])]):
+        for small in ([n for n in missing if n.startswith(kind)] for kind in ("site-", SMALL[1:3], "grove-")):
             jobs += [small[i::4] for i in range(4) if small[i::4]]
         with ThreadPoolExecutor(4) as pool:
             list(pool.map(lambda job: render(where, job), jobs))

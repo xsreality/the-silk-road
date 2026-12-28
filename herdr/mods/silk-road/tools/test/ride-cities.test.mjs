@@ -45,7 +45,7 @@ test("a town comes in stages by distance, and goes in the same stages reversed",
 test("what is drawn follows the stage: farms, then traffic and the skyline, the gate, the streets, and back", () => {
   const path = ["bukhara", "samarkand"];
   const far = ride(km(path, "samarkand", -70));
-  assert.ok(has(far, /ride\/town-(orchard|canal|garden)-summer|ride\/hamlet-/), "farms and orchards");
+  assert.ok(has(far, /ride\/grove-\w+-(orchard|canal|garden)-summer|ride\/hamlet-/), "farms and orchards");
   assert.ok(!has(far, /town-samarkand-(gate|street)/));
   const road = ride(km(path, "samarkand", -44));
   assert.ok(has(road, /ride\/town-load-(skin|bundle|jar)/) || images(road).filter((el) => /walk-(guide|wagon|camel|horse|monk)/.test(el.src)).length > 2,
@@ -183,7 +183,7 @@ test("before Baghdad the party rides a bridge of boats for a minute and a half, 
     if (rider[0] > l && rider[1] < r) aboard++;
     if (!bank("l") && !bank("r")) wide++;
     const inner = [l + 170*scale, r - 170*scale];
-    for (const [x0, x1] of lefts(tree, /ride\/town-(orchard|canal|garden)|life-(child|birds|cart)|near-persia/).filter(([a, b]) => b - a < 700))
+    for (const [x0, x1] of lefts(tree, /ride\/grove-|life-(child|birds|cart)|near-persia/).filter(([a, b]) => b - a < 700))
       assert.ok(x1 < inner[0] || x0 > inner[1], `${s} s: on land`);
     const order = sources(tree), first = (re) => order.findIndex((x) => re.test(x));
     if (has(tree, /tigris-rail/)) assert.ok(first(/tigris-bridge/) < order.findLastIndex((x) => /walk-camel-lead|rider-v/.test(x)) && first(/tigris-rail/) > first(/tigris-bridge/));
@@ -208,7 +208,8 @@ test("every town picture exists, by day, by night and under snow", () => {
   const looks = [...CITIES, "china", "tarim", "tibet", "persia", "india", "syria", "anatolia"];
   const files = looks.flatMap((l) => [
     ...["skyline-back", "skyline", "gate", "gate-front", "street-a", "street-b"].flatMap((p) => [p, `${p}-lit`, `${p}-snow`])].map((p) => `art/ride/town-${l}-${p}.png`));
-  for (const season of ["spring", "summer", "autumn", "winter"]) for (const k of ["orchard", "canal", "garden"]) files.push(`art/ride/town-${k}-${season}.png`);
+  for (const region of ["dry", "china", "palms", "india", "west", "tibet"]) for (const k of ["orchard", "canal", "garden"])
+    for (const season of ["spring", "summer", "autumn", "winter", "snow"]) files.push(`art/ride/grove-${region}-${k}-${season}.png`, `art/ride/grove-${region}-${k}-${season}-far.png`);
   for (const f of files) assert.ok(hasArt(f), f);
   for (const [path, id, g, opts] of [[["luoyang", "changan"], "changan", -3, { sky: NIGHT, season: "winter" }],
     [["kermanshah", "baghdad"], "baghdad", -36, {}], [["yarkand", "khotan"], "khotan", -36, {}],

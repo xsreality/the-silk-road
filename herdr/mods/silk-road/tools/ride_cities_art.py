@@ -1,8 +1,8 @@
-"""What stands round Ride Along's towns, as pixel art: the farms and orchards, the loads carried on the road, the
+"""What stands round Ride Along's towns, as pixel art: the loads carried on the road, the
 dressings of a festival, the Tigris with its bridge of boats, and Khotan's river. It also holds the palettes and the
 people that tools/ride_towns.py builds the towns with.
 
-Run from the mod directory with tools/ride_cities_art.py [NAME ...], a name being country, loads, fete, tigris or jade.
+Run from the mod directory with tools/ride_cities_art.py [NAME ...], a name being loads, fete, tigris or jade.
 Pictures are 2 pixels a unit and go to art/ride/town-*.png, with a -lit picture of what shines at night."""
 import sys
 from pathlib import Path
@@ -407,93 +407,12 @@ def string_of(p, x0, x1, y, sag, each, every):
         each(int(x), int(round(y + sag * 4 * t * (1 - t))))
 
 
-SEASONS = ["spring", "summer", "autumn", "winter"]
-LEAVES = {"spring": None, "summer": None, "autumn": "autumn", "winter": "bare"}
-
-
-def blossom(sprite, seed):
-    """Spring: white and pink flowers over a fruit tree's leaves."""
-    s = sprite.copy()
-    rng = np.random.default_rng(seed)
-    leaf = s[..., 3] > 0
-    pick = leaf & (rng.random(leaf.shape) < 0.35)
-    s[pick, :3] = hexes("f4dce4 e8a8c0 fff4f4")[rng.integers(3, size=pick.sum())]
-    return s
-
-
-def fruit_tree(h, seed, season):
-    t = tree("broad", h, seed, LEAVES[season])
-    if season == "spring":
-        return blossom(t, seed)
-    if season in ("summer", "autumn"):
-        rng = np.random.default_rng(seed + 1)
-        leaf = t[..., 3] > 0
-        pick = leaf & (rng.random(leaf.shape) < (0.05 if season == "summer" else 0.09))
-        t[pick, :3] = hexes("d8402a e8a030")[rng.integers(2, size=pick.sum())]
-    return t
-
-
 def ends(p, x0, x1, run, seed):
     """How far a thing from x0 to x1 has come up from nothing at each column: 0 at its ends, 1 from `run` pixels in, in
     small uneven steps."""
     t = np.clip((np.minimum(np.arange(p.W) - x0, x1 - 1 - np.arange(p.W)) + 1) / run, 0, 1)
     uneven = np.repeat(np.random.default_rng(seed).uniform(-0.14, 0.14, p.W // 3 + 1), 3)[:p.W]
     return np.where(t >= 1, 1, np.clip(np.sqrt(t) + uneven * (t > 0), 0, 1))
-
-
-def mud_wall(p, x0, x1, base, h, gate_at=None, leaves=None):
-    """An old wall, crumbled down to the ground at both ends, with bushes grown over the rubble."""
-    wall = Pic(p.W // K, p.H // K)
-    box(wall, x0, base, x1 - x0, h, PAL["mud"], tex="adobe", lv=4)
-    top = base - np.round((h + 1) * ends(p, x0, x1, 34, x1))
-    p.fill((wall.px[..., 3] > 0) & (p.yy >= top), wall.px[..., :3])
-    p.fill((p.yy >= top) & (p.yy < top + 2) & (p.yy < base) & (p.xx >= x0) & (p.xx < x1), PAL["mud"][5])
-    if gate_at is not None:
-        arch(p, gate_at, base, 8, h + 2, "round", fill=PAL["wood"][1], frame=PAL["mud"][2])
-    for i, (x, size) in enumerate([(x0 + 5, 7), (x0 + 17, 9), (x1 - 8, 8), (x1 - 21, 6)]):
-        p.stamp(tree("bush", size, x1 + i, leaves), x, base + i % 2)
-
-
-def country():
-    """The farmland round a town in each season: an orchard behind its wall, a canal lined with poplars, a walled
-    garden with its cypresses and a pavilion."""
-    for season in SEASONS:
-        leaves = LEAVES[season]
-        p = Pic(120, 36, 11)
-        for row, (foot, n, hgt, haze) in enumerate([(50, 11, 24, 0.25), (60, 10, 28, 0.12), (68, 9, 30, 0.0)]):
-            for i in range(n):
-                x = 14 + i * (212 / n) + row * 7 + p.rng.uniform(-2, 2)
-                p.stamp(fruit_tree(int(hgt + p.rng.uniform(-3, 3)), int(p.rng.integers(1e6)), season), x, foot, haze=haze)
-        mud_wall(p, 4, 236, 71, 10, gate_at=170, leaves=leaves)
-        p.save(f"town-orchard-{season}", snow=False, lit=False)
-        p = Pic(140, 20, 12)
-        # The ditch narrows to nothing at both ends, among reeds.
-        wide = ends(p, 2, p.W - 2, 40, 12)
-        north, south = 32 - np.round(4 * wide), 32 + np.round(4 * wide)
-        p.fill((p.yy >= north) & (p.yy < 32), PAL["mud"][4])
-        p.fill((p.yy >= 32) & (p.yy < south), PAL["mud"][2])
-        water = (p.yy >= north + 2) & (p.yy < south - 2)
-        p.fill(water, PAL["water"][np.clip((3 + p.grain + p.dither * 0.8).astype(int), 0, 5)] if season != "winter" else hexes("c8d4e4")[0])
-        for i, x in enumerate((5, 13, 22, p.W - 25, p.W - 15, p.W - 6)):
-            p.stamp(tree("bush", 5 + i * 5 % 4, 60 + i, leaves), x, 34 + i % 2)
-        for i in range(14):
-            x = 12 + i * 19.4 + p.rng.uniform(-2, 2)
-            p.stamp(tree("poplar", int(p.rng.uniform(26, 34)), int(p.rng.integers(1e6)), leaves), x, 30)
-        for i in range(6):
-            x = 12 + i * 46 + p.rng.uniform(-6, 6)
-            p.stamp(tree("bush", int(p.rng.uniform(5, 8)), int(p.rng.integers(1e6)), leaves), x, 39)
-        p.save(f"town-canal-{season}", snow=False, lit=False)
-        p = Pic(110, 30, 13)
-        for i in range(7):
-            x = 20 + i * 30 + p.rng.uniform(-4, 4)
-            kind = "cypress" if i % 2 else "broad"
-            p.stamp(tree(kind, int(p.rng.uniform(30, 42) if kind == "cypress" else p.rng.uniform(22, 28)), int(p.rng.integers(1e6)),
-                         None if kind == "cypress" else leaves), x, 50)
-        box(p, 96, 50, 26, 16, PAL["white"], side=4, lv=4)
-        dome(p, 109, 34, 9, 10, PAL["turq"], kind="pointed", finial=True)
-        arch(p, 109, 50, 8, 11, "pointed", frame=PAL["white"][5])
-        mud_wall(p, 4, 216, 58, 12, gate_at=60, leaves=leaves)
-        p.save(f"town-garden-{season}", snow=False, lit=False)
 
 
 def loads():
@@ -737,7 +656,7 @@ def tigris():
 
 
 def build(names):
-    for name, make in (("country", country), ("loads", loads), ("fete", fete), ("tigris", tigris), ("jade", jade_river)):
+    for name, make in (("loads", loads), ("fete", fete), ("tigris", tigris), ("jade", jade_river)):
         if not names or name in names:
             make()
 

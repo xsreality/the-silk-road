@@ -182,16 +182,24 @@ const HOUSES = { china: "tile", tibet: "tibet", india: "india", syria: "stone", 
 const GRASSLAND = new Set(["suyab", "karakol", "naryn", "xining"]);
 export const pastoral = (place) => GRASSLAND.has(place.id);
 export const housing = (land) => pastoral(land.next) || pastoral(land.prev) ? "yurts" : HOUSES[land.next.land] ?? "adobe";
+// What is planted beside the road, by the way a land builds, at its full size in units; snow lies on it where the ground
+// is white.
+const GROVES = { tile: "china", rivers: "palms", india: "india", stone: "west", terracotta: "west", tibet: "tibet" };
+export const PLANTED = { orchard: [240, 80], canal: [280, 64], garden: [220, 80] };
+const white = (scene, d) => /^snow$|-winter$/.test(scene.groundAt(d));
+export function grove(scene, kind, d, x, foot, size = 1, far = "") {
+  const [w, h] = PLANTED[kind], region = GROVES[housing(scene.landAt(d))] ?? "dry";
+  scene.tile(`ride/grove-${region}-${kind}-${white(scene, d) ? "snow" : scene.season}${far}`, x - w/2*size, foot - h*size, w*size, h*size);
+}
 // Draws a farm in the manner of its land, standing at x, foot; its roofs are white where the ground is, and its windows
 // shine after dark.
 export function farm(scene, style, k, d, x, foot, size, wide = 120, high = 60, kind = "hamlet") {
   const file = `ride/${kind}-${style}${kind === "hamlet" ? `-${k}` : ""}`, box = [x - wide/2*size, foot - high*size, wide*size, high*size];
-  scene.tile(/^snow$|-winter$/.test(scene.groundAt(d)) ? `${file}-snow` : file, ...box);
+  scene.tile(white(scene, d) ? `${file}-snow` : file, ...box);
   scene.light(`${file}-lit`, ...box, scene.night);
 }
-const SIZES = { orchard: [120, 36], canal: [140, 20], garden: [110, 30] };
 function country(scene, town) {
-  const { tile, span, season } = scene, { delta, km } = fields(scene, town);
+  const { span } = scene, { delta, km } = fields(scene, town);
   for (let k = Math.floor(km(-160) / STEP); k * STEP < km(span + 160); k++) {
     const c = k*STEP, out = Math.abs(c) - town.wall - 1;
     if (out < 0 || Math.abs(c) > REACH || riverAt(scene, town, c) || !owns(scene, town, c)) continue;
@@ -207,8 +215,7 @@ function country(scene, town) {
       farm(scene, housing(scene.landAt(d)), (roll >>> 22) % 3, d, x, foot, size*1.2);
       continue;
     }
-    const [w, h] = SIZES[kind];
-    tile(`ride/town-${kind}-${season}`, x - w/2*size, foot - h*size, w*size, h*size);
+    grove(scene, kind, d, x, foot, size/2, "-far");
   }
 }
 
