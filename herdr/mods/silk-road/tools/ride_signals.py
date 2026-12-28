@@ -29,7 +29,7 @@ SW, SH, SN = 108, 216, 8
 def tower():
     model = beacon.relay()
     vol, mats, marks = model
-    day, winter, lamps = elevation(vol, mats, "relay")
+    day, winter, lamps = elevation(vol, mats)
     x0, y0, x1, y1 = Image.fromarray(day).getbbox()
     k = TALL * PX / (y1 - y0)
     size = (round((x1 - x0) * k), TALL * PX)

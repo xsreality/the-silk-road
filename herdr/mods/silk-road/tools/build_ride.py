@@ -241,11 +241,11 @@ def details():
 if __name__ == "__main__":
     import ride_coast
     import ride_lake
-    import ride_landmarks
     import ride_scenery
     import ride_shade
+    import ride_towns
     import ride_walk
-    ride_landmarks.build()
+    ride_towns.build()
     details()
     signals()
     ride_walk.build()

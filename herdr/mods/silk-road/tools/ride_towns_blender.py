@@ -1,437 +1,12 @@
-"""Models Samarkand's street, gate, skyline and landmark and renders their passes for tools/ride_towns.py to turn into
-pixel art.
+"""Models the streets, gates and skylines of Ride Along's towns from the parts of tools/ride_parts.py.
 
-Runs inside Blender: blender -b --factory-startup -P tools/ride_towns_blender.py -- OUT [PICTURE ...]. One unit is one pixel:
-x right, y away from the viewer, z up. Each picture
-becomes OUT/NAME.npz, or one for its back and one for its front, with its materials in OUT/NAME.json."""
-import json
-import math
-import random
+Runs inside Blender: blender -b --factory-startup -P tools/ride_towns_blender.py -- OUT PICTURE ..., a picture being
+samarkand-street-a, samarkand-gate and so on."""
 import sys
 from pathlib import Path
 
-import bmesh
-import bpy
-import numpy as np
-from mathutils import Matrix, Vector, noise
-
-TILT = math.radians(12)
-SUN = Vector((-0.60, -0.60, 0.56)).normalized()
-MATS, SPECS = {}, []
-
-
-def mat(pal, tex="plain", lift=0.0, **more):
-    """A material: a palette's name or a hex colour, a texture, and how many steps lighter it is than its light."""
-    spec = dict(pal=pal, tex=tex, lift=lift, **more)
-    key = json.dumps(spec, sort_keys=True)
-    if key not in MATS:
-        MATS[key] = len(SPECS)
-        SPECS.append(spec)
-    return MATS[key]
-
-
-MUD, MUD2, BRICK = mat("mud", "adobe"), mat("mud", "adobe", -0.6), mat("mud", "brick")
-TRIM, ROOF, WOOD, DARKWOOD = mat("mud", "plain", 0.8), mat("mud", "adobe", 0.3), mat("wood", "grain"), mat("wood", "grain", -1)
-LATTICE = mat("wood", "lattice", -0.3)
-LAPIS, TURQ, GIRIH, SCRIPT = mat("lapis", "tile", -0.4), mat("turq", "plain", -0.3), mat("lapis", "girih", -0.7), mat("lapis", "script", -0.9)
-MELON, GOLD, PANE, DEEP = mat("turq", "glaze", -0.7), mat("gold", "plain", 0.6), mat("#2a1c22", "pane"), mat("#3a2622", "deep")
-PAVING, LEAF, CYPRESS, TRUNK = mat("sand", "paving", -0.5), mat("palm", "leaf"), mat("#2c5a34", "leaf"), mat("wood", "grain", -0.6)
-BIGSCRIPT = mat("lapis", "script", -0.9, size=2)
-BLOSSOM = mat("#d890a8", "leaf", 0.5)
-WHITE, CLAY, LAMP = mat("white", "adobe"), mat("terra", "plain"), mat("#ffd36b", "lamp")
-
-
-class Scene:
-    def __init__(self, w, h, seed):
-        bpy.ops.wm.read_factory_settings(use_empty=True)
-        self.w, self.h, self.rng, self.group = w, h, random.Random(seed), ""
-        self.at = self.base = Matrix()
-        self.lamps = []
-
-    def stand(self, x, y, z=0.0, yaw=0.0):
-        """What follows is placed from (x, y, z), turned by `yaw` degrees."""
-        self.at = self.base @ Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(yaw), 4, "Z")
-
-    def add(self, verts, faces, m, uv=None, smooth=False, lit=0.0, cut=None):
-        me = bpy.data.meshes.new("m")
-        me.from_pydata([tuple(v) for v in verts], [], faces)
-        me.update()
-        layer = me.uv_layers.new(name="UV").data
-        for p in me.polygons:
-            n = p.normal
-            for li in p.loop_indices:
-                i = me.loops[li].vertex_index
-                v = me.vertices[i].co
-                layer[li].uv = uv[i] if uv else ((v.x, v.z) if abs(n.y) >= max(abs(n.x), abs(n.z)) else (v.y, v.z) if abs(n.x) > abs(n.z) else (v.x, v.y))
-            p.use_smooth = smooth
-        o = bpy.data.objects.new("o", me)
-        bpy.context.scene.collection.objects.link(o)
-        o.matrix_world = self.at
-        o.color = (m / 255, self.rng.random(), lit, 1)
-        o["group"] = self.group
-        if cut:
-            self.cut(o, cut)
-        return o
-
-    def cut(self, o, cutters):
-        """Takes the prisms `cutters` (outlines in x and z, from y0 to y1) out of an object."""
-        bm = bmesh.new()
-        for outline, y0, y1 in cutters:
-            n = len(outline)
-            vs = [bm.verts.new((x, y, z)) for y in (y0, y1) for x, z in outline]
-            bm.faces.new(vs[:n])
-            bm.faces.new(vs[n:][::-1])
-            for i in range(n):
-                j = (i + 1) % n
-                bm.faces.new((vs[i], vs[i + n], vs[j + n], vs[j]))
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-        me = bpy.data.meshes.new("cutter")
-        bm.to_mesh(me)
-        bm.free()
-        me.uv_layers.new(name="UV")
-        c = bpy.data.objects.new("cutter", me)
-        bpy.context.scene.collection.objects.link(c)
-        c.matrix_world = o.matrix_world
-        mod = o.modifiers.new("cut", "BOOLEAN")
-        mod.operation, mod.solver, mod.object = "DIFFERENCE", "EXACT", c
-        bpy.context.view_layer.update()
-        done = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
-        o.modifiers.clear()
-        o.data = done
-        bpy.data.objects.remove(c)
-
-    def box(self, x0, x1, y0, y1, z0, z1, m, **k):
-        v = [(x, y, z) for z in (z0, z1) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
-        return self.add(v, [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], m, **k)
-
-    def prism(self, outline, y0, y1, m, **k):
-        """An outline in x and z, counter-clockwise as seen from the viewer, from y0 (near) to y1."""
-        n = len(outline)
-        v = [(x, y, z) for y in (y0, y1) for x, z in outline]
-        f = [tuple(range(n)), tuple(range(2 * n - 1, n - 1, -1))] + [(i + n, (i + 1) % n + n, (i + 1) % n, i) for i in range(n)]
-        return self.add(v, f, m, **k)
-
-    def ring(self, inner, outer, y0, y1, m, **k):
-        """The band between two outlines with as many points each, open at the foot."""
-        n = len(inner)
-        v = [(x, y, z) for line in (inner, outer) for y in (y0, y1) for x, z in line]
-        f = []
-        for i in range(n - 1):
-            j = i + 1
-            f += [(i, j, 2 * n + j, 2 * n + i), (i, i + n, j + n, j), (2 * n + i, 2 * n + j, 3 * n + j, 3 * n + i)]
-        return self.add(v, f, m, **k)
-
-    def turned(self, cx, cy, profile, m, n=36, ribs=0, deep=0.08, smooth=True, **k):
-        """A profile of (radius, z) turned round an upright axis, fluted when it has ribs."""
-        v, uv = [], []
-        for r, z in profile:
-            for i in range(n):
-                a = 2 * math.pi * i / n
-                q = r * (1 - deep + deep * abs(math.sin(ribs * a / 2)) ** 0.7 * 1.6) if ribs else r
-                v.append((cx + q * math.cos(a), cy + q * math.sin(a), z))
-                uv.append((a * max(p[0] for p in profile), z))
-        f = [(j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i) for j in range(len(profile) - 1) for i in range(n)]
-        if profile[-1][0] > 0.5:
-            v += v[-n:]
-            uv += uv[-n:]
-            f.append(tuple(len(profile) * n + i for i in range(n)))
-        else:
-            f.append(tuple((len(profile) - 1) * n + i for i in range(n)))
-        return self.add(v, f, m, uv=uv, smooth=smooth, **k)
-
-    def cyl(self, cx, cy, r, z0, z1, m, top=None, n=28, **k):
-        return self.turned(cx, cy, [(r, z0), (r if top is None else top, z1)], m, n=n, **k)
-
-    def rod(self, a, b, r, m, n=8, **k):
-        a, b = Vector(a), Vector(b)
-        q = (b - a).to_track_quat("Z", "Y")
-        v = [p + q @ Vector((r * math.cos(t), r * math.sin(t), 0)) for p in (a, b) for t in [2 * math.pi * i / n for i in range(n)]]
-        length = (b - a).length
-        uv = [(r * 2 * math.pi * i / n, z) for z in (0, length) for i in range(n)]
-        f = [(i, (i + 1) % n, (i + 1) % n + n, i + n) for i in range(n)] + [tuple(range(n, 2 * n)), tuple(range(n - 1, -1, -1))]
-        return self.add(v, f, m, uv=uv, smooth=True, **k)
-
-    def ball(self, x, y, z, r, m, squash=1.0, bump=0.0, sub=2, seed=0.0, **k):
-        bm = bmesh.new()
-        bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=1)
-        v = []
-        for p in bm.verts:
-            q = r * (1 + bump * noise.noise(p.co * 2.6 + Vector((seed, 0, 0))) + bump * 0.7 * noise.noise(p.co * 6 + Vector((0, seed, 0))))
-            v.append((x + p.co.x * q, y + p.co.y * q, z + p.co.z * q * squash))
-        bm.verts.index_update()
-        f = [tuple(w.index for w in face.verts) for face in bm.faces]
-        bm.free()
-        return self.add(v, f, m, smooth=True, **k)
-
-    def lamp(self, x, y, z, reach):
-        self.lamps.append((self.at @ Vector((x, y, z)), reach))
-
-
-def arch(w, h, x=0.0, z=0.0, rise=0.55, n=9):
-    """A pointed arch's outline: foot left, over the top, foot right; `rise` is how much of its height is the curve."""
-    half, up = w / 2, h * rise if w < h * 1.6 else h * 0.8
-    spring = h - up
-    pts = []
-    for i in range(n + 1):
-        a = math.pi / 2 * i / n
-        out, high = math.cos(a), 0.84 * math.sin(a) ** 0.92 + 0.16 * (1 - math.cos(a))
-        pts.append((out, high))
-    left = [(x - half, z)] + [(x - half * o, z + spring + up * u) for o, u in pts]
-    right = [(x + half * o, z + spring + up * u) for o, u in pts[-2::-1]] + [(x + half, z)]
-    return left + right
-
-
-def ccw(line):
-    return line[::-1]
-
-
-def grown(line, by):
-    """An arch's outline `by` wider all round, on the same foot."""
-    xs = [p[0] for p in line]
-    cx, z0, z1 = (min(xs) + max(xs)) / 2, line[0][1], max(p[1] for p in line)
-    half = max(xs) - cx
-    return [(cx + (x - cx) * (half + by) / half, z0 + (z - z0) * (z1 - z0 + by) / (z1 - z0)) for x, z in line]
-
-
-def dome(s, cx, cy, z, r, m=MELON, ribs=18, drum=0.0, tall=1.15, finial=True, band=TURQ):
-    if drum:
-        s.cyl(cx, cy, r * 0.93, z, z + drum, BRICK if r > 9 else MUD)
-        s.cyl(cx, cy, r * 0.97, z + drum * 0.35, z + drum * 0.8, GIRIH if r > 16 else band)
-        s.cyl(cx, cy, r * 1.02, z + drum - max(1.2, r * 0.05), z + drum, TRIM)
-        z += drum
-    prof = []
-    for i in range(15):
-        t = i / 14
-        a = t * math.pi / 2
-        prof.append((r * (math.cos(a) ** 0.85 * (1 + 0.10 * math.sin(a * 2)) if i < 14 else 0.02), z + r * tall * (0.9 * math.sin(a) + 0.1 * t ** 3)))
-    s.turned(cx, cy, prof, m, n=72 if ribs else 32, ribs=ribs, deep=0.07)
-    if finial:
-        top, k = z + r * tall, max(1.0, r * 0.05)
-        s.cyl(cx, cy, k * 0.6, top - 1, top + r * 0.3, GOLD, n=8)
-        s.ball(cx, cy, top + r * 0.12, k * 1.5, GOLD, sub=1)
-
-
-def minaret(s, cx, cy, z, h, r):
-    s.cyl(cx, cy, r * 1.15, z, z + h * 0.8, BRICK, top=r * 0.85)
-    for a, b, m in ((0.18, 0.23, LAPIS), (0.4, 0.45, TURQ), (0.62, 0.68, LAPIS)):
-        s.cyl(cx, cy, r * (1.18 - 0.36 * a), z + h * a, z + h * b, m)
-    s.cyl(cx, cy, r * 0.9, z + h * 0.8, z + h * 0.85, TRIM, top=r * 1.4)
-    s.cyl(cx, cy, r * 0.75, z + h * 0.85, z + h * 0.94, MUD)
-    dome(s, cx, cy, z + h * 0.92, r * 0.95, ribs=0, tall=1.3, finial=False)
-
-
-def parapet(s, x0, x1, y0, y1, z, high, thick, m, crenels=0):
-    s.box(x0, x1, y0, y0 + thick, z, z + high, m)
-    s.box(x0, x1, y1 - thick, y1, z, z + high, m)
-    s.box(x0, x0 + thick, y0, y1, z, z + high, m)
-    s.box(x1 - thick, x1, y0, y1, z, z + high, m)
-    if crenels:
-        n = max(2, round((x1 - x0) / (crenels * 2)))
-        step = (x1 - x0) / n
-        for i in range(n):
-            x = x0 + (i + 0.5) * step
-            for y in (y0, y1 - thick):
-                s.prism(ccw(arch(crenels, crenels * 1.25, x, z + high)), y, y + thick, m)
-
-
-def house(s, x, w, d, h, y=26, yaw=0.0, z=0.0, foot=6, m=MUD, windows=(), door=None, beams=True, crenels=0, lit=0.55, side=True, k=1.0):
-    """A mud house with its front's middle at (x, y). `windows` are rows of (height of the sill, how many, width, height)."""
-    s.stand(x, y, z, yaw)
-    cutters, panes = [], []
-    for sill, n, ww, wh in windows:
-        step = (w - 8 * k) / n
-        for i in range(n):
-            wx = -w / 2 + 4 * k + (i + 0.5) * step
-            line = arch(ww, wh, wx, sill)
-            cutters.append((line, -2, 5 * k))
-            panes.append((line, 4.4 * k, PANE))
-            s.ring(line, grown(line, 1.6 * k), -0.9 * k, 0.5, TRIM)
-            s.box(wx - ww / 2 - 2 * k, wx + ww / 2 + 2 * k, -2 * k, 0.5, sill - 1.6 * k, sill, TRIM)
-    if door:
-        dx, dw, dh = door
-        line = arch(dw, dh, dx, 0.2)
-        cutters.append((arch(dw, dh, dx, -1), -2, 14 * k))
-        panes.append((line, 13 * k, DEEP))
-        s.ring(line, grown(line, 2.6 * k), -1.4 * k, 0.5, TRIM)
-        s.lamp(dx, 6 * k, dh * 0.62, 30 * k)
-    s.box(-w / 2, w / 2, 0, d, -foot, h, m, cut=cutters or None)
-    for line, back, pm in panes:
-        s.prism(ccw(grown(line, 0.5)), back, back + 0.8, pm, lit=1.0 if pm == DEEP or s.rng.random() < lit else 0.0)
-    parapet(s, -w / 2 - 0.8 * k, w / 2 + 0.8 * k, -0.8 * k, d + 0.8 * k, h, 5 * k, 2.4 * k, m, crenels)
-    s.box(-w / 2 - 1.6 * k, w / 2 + 1.6 * k, -1.6 * k, 0, h + 4 * k, h + 5.6 * k, TRIM)
-    s.box(-w / 2, w / 2, 0, d, h - 0.5, h + 0.4, ROOF)
-    if beams:
-        for i in range(int(w / (9 * k))):
-            bx = -w / 2 + 5 * k + i * 9 * k
-            s.rod((bx, -3 * k, h - 4 * k), (bx, 1, h - 4 * k), 1.3 * k, DARKWOOD, n=6)
-    s.at = s.base
-
-
-def pishtaq(s, x, y, w, h, d, z=0.0, yaw=0.0, k=1.0, opening=0.62, deep=0.7, towers=True, foot=4):
-    """A tiled portal: a tall frame round a deep pointed niche, with a slim column at each corner."""
-    s.stand(x, y, z, yaw)
-    ow, oh = w * opening, h * 0.76
-    line = arch(ow, oh, 0, -1, rise=0.5)
-    s.box(-w / 2, w / 2, 0, d, -foot - z * 1.6, h, BRICK, cut=[(line, -3, d * deep)])
-    s.prism(ccw(grown(line, 1)), d * deep - 0.5, d * deep, LAPIS)
-    door = arch(ow * 0.42, oh * 0.42, 0, 0)
-    s.prism(ccw(door), d * deep - 1.6 * k, d * deep, DEEP, lit=1.0)
-    s.ring(door, grown(door, 1.8 * k), d * deep - 2.2 * k, d * deep, TURQ)
-    for i in range(3):
-        hood = arch(ow * (0.96 - 0.17 * i), oh * (0.96 - 0.13 * i), 0, 0, rise=0.5)
-        outer = grown(arch(ow * (0.96 - 0.17 * i), oh * (0.96 - 0.13 * i), 0, 0, rise=0.5), ow * 0.085)
-        top = [j for j, q in enumerate(hood) if q[1] >= oh * 0.44]
-        s.ring([hood[j] for j in top], [outer[j] for j in top], d * deep * (0.3 + 0.22 * i), d * deep * (0.5 + 0.22 * i), (TURQ, GIRIH, TURQ)[i])
-    # The tiled face stands a little proud of the brick: spandrels, border and an inscription over them.
-    e, f = w / 2 - 2.4 * k, h - 2.4 * k
-    hole = arch(ow, oh, 0, 0, rise=0.5)
-    s.prism([(-e, 0), *hole, (e, 0), (e, f), (-e, f)], -1.2 * k, 0.4, GIRIH)
-    s.ring(hole, grown(hole, 2.2 * k), -2.6 * k, 0, TURQ)
-    band = max(3 * k, h * 0.085)
-    s.box(-e, e, -2 * k, 0, f - band, f, SCRIPT)
-    for sx in (-1, 1):
-        s.box(min(sx * e, sx * (e - band * 0.6)), max(sx * e, sx * (e - band * 0.6)), -2 * k, 0, 0, f - band, SCRIPT)
-    s.box(-w / 2 - 1 * k, w / 2 + 1 * k, -2.6 * k, d + 1, h - 1, h + 1.6 * k, TRIM)
-    if towers:
-        for sx in (-1, 1):
-            tx, r = sx * (w / 2 + 1.6 * k), max(1.6, w * 0.055)
-            s.cyl(tx, 0, r, -4, h * 1.06, BRICK)
-            for a in (0.3, 0.55, 0.8):
-                s.cyl(tx, 0, r * 1.06, h * a, h * (a + 0.07), TURQ if a == 0.55 else LAPIS)
-            dome(s, tx, 0, h * 1.06, r * 1.15, ribs=0, tall=1.4, finial=False)
-    s.lamp(0, d * deep * 0.45, oh * 0.4, ow * 0.9)
-    s.at = s.base
-
-
-def cloth(s, x0, x1, y0, y1, z0, z1, colours, sag=4.0, stripe=7):
-    """A striped awning from the wall (y0, z0) out to its poles (y1, z1), sagging, with a scalloped hem."""
-    m = mat(colours[0], "stripes", 0.7, other=colours[1], stripe=stripe)
-    nx, ny = 24, 6
-    v, uv = [], []
-    for j in range(ny + 1):
-        t = j / ny
-        for i in range(nx + 1):
-            u = i / nx
-            v.append((x0 + (x1 - x0) * u, y0 + (y1 - y0) * t, z0 + (z1 - z0) * t - sag * math.sin(math.pi * t) * 0.6 - sag * 0.5 * math.sin(math.pi * u) * t))
-            uv.append(((x1 - x0) * u, t * 20))
-    for i in range(nx + 1):
-        u = i / nx
-        p = v[ny * (nx + 1) + i]
-        v.append((p[0], p[1] - 0.5, p[2] - 4 - 2.4 * abs(math.sin(math.pi * u * (x1 - x0) / stripe))))
-        uv.append(((x1 - x0) * u, 24))
-    f = [(j * (nx + 1) + i + 1, j * (nx + 1) + i, (j + 1) * (nx + 1) + i, (j + 1) * (nx + 1) + i + 1) for j in range(ny + 1) for i in range(nx)]
-    s.add(v, f, m, uv=uv)
-
-
-FRUIT = ["#d84a2a", "#f0a030", "#e8d040", "#88a838", "#a02a48"]
-SPICE = ["#c8402a", "#e0a030", "#8a4a22", "#d8c060", "#b05a1a"]
-SILK = ["#c8323a", "#3a5ab0", "#e0b030", "#3a9a6a", "#a04aa0", "#e8dcc0"]
-
-
-def goods(s, x0, x1, y, z, kind, deep=14):
-    rng = s.rng
-    if kind in ("fruit", "melon", "bread"):
-        cols, r = {"fruit": (FRUIT, 2.6), "melon": (["#c8c050", "#88a040", "#e0c868", "#6a8a30"], 4.2), "bread": (["#c88a48", "#dca860", "#b87840"], 3.6)}[kind]
-        x = x0
-        while x + 14 < x1 + 1:
-            c = mat(rng.choice(cols), "plain", 0.5)
-            s.box(x, x + 13, y, y + deep, z, z + 3, WOOD)
-            for row in range(3):
-                for i in range(int(12 / (r * 2)) + (row == 0)):
-                    s.ball(x + 2.5 + i * r * 1.9 + rng.random(), y + 3 + row * 3.4, z + 3 + row * r * 0.9, r, c, squash=0.55 if kind == "bread" else 1, sub=1 if r < 3 else 2)
-            x += 15
-    elif kind == "spice":
-        x = x0 + 6
-        while x + 5 < x1:
-            s.turned(x, y + 7, [(5, z), (6, z + 4), (5.4, z + 8), (6.2, z + 9)], mat("#c8b088", "plain", 0.3), n=14)
-            s.turned(x, y + 7, [(5.4, z + 8.6), (3, z + 12), (0.1, z + 15)], mat(rng.choice(SPICE), "plain", 0.6), n=14)
-            x += 14
-    elif kind == "silk":
-        x = x0 + 2.4
-        while x < x1 - 2:
-            tall = rng.uniform(14, 24)
-            s.rod((x, y + 3, z), (x + rng.uniform(-1.4, 1.4), y + 11, z + tall), 2.6, mat(rng.choice(SILK), "cloth", 0.5), n=10)
-            x += 5.6
-    elif kind == "pots":
-        x = x0 + 6
-        while x + 4 < x1:
-            r = rng.uniform(4, 6)
-            c = mat(rng.choice(["#b8643a", "#c87a48", "#3a7a9a", "#4aa8a0"]), "plain", 0.3)
-            s.turned(x, y + 7, [(r * .5, z), (r, z + r * .9), (r * .95, z + r * 1.3), (r * .4, z + r * 2), (r * .55, z + r * 2.4)], c, n=16)
-            x += r * 2 + 1.5
-    elif kind == "carpet":
-        x = x0
-        while x + 17 < x1 + 1:
-            s.box(x, x + 17, y + 12, y + 13, z + 2, z + 40, mat(rng.choice(["#9a2e26", "#6a2440", "#2a3a72", "#8a5a22"]), "rug", 0.6, w=17, h=38, x=round(x, 2), z=round(z + 2, 2)))
-            s.rod((x, y + 5, z + 2.5), (x + 16, y + 5, z + 2.5), 3, mat(rng.choice(["#9a2e26", "#2a3a72", "#a8702a"]), "cloth", 0.4), n=10)
-            x += 20
-
-
-def stall(s, x, w, y, kind, colours, h=48, deep=22, table=17):
-    """A booth: a counter and goods under a striped awning on poles. y is the front of its counter."""
-    x0, x1 = x - w / 2, x + w / 2
-    s.box(x0, x1, y, y + deep * 0.7, 0, table, WOOD)
-    s.box(x0 - 1, x1 + 1, y - 1.2, y + deep * 0.7 + 1, table, table + 1.8, mat("wood", "grain", 0.8))
-    hang = mat(colours[0], "cloth", 0.2)
-    s.box(x0 + 1, x1 - 1, y - 1, y, table - 9, table, hang)
-    goods(s, x0 + 1, x1 - 1, y, table + 1.8, kind)
-    for px in (x0 - 1, x1 + 1):
-        s.rod((px, y - 3, 0), (px, y - 3, h), 1.1, DARKWOOD, n=6)
-    cloth(s, x0 - 4, x1 + 4, y + deep, y - 4, h + 13, h, colours)
-    s.rod((x + w * 0.2, y + 2, h - 1), (x + w * 0.2, y + 2, h - 6), 0.4, DARKWOOD, n=4)
-    s.ball(x + w * 0.2, y + 2, h - 8, 2.4, LAMP, lit=1.0, sub=1)
-    s.lamp(x + w * 0.2, y - 5, h - 10, 26)
-
-
-def aivan(s, x, w, y, h, deep=24, z=0.0):
-    """A porch of slim carved columns under a flat painted ceiling."""
-    s.box(x - w / 2, x + w / 2, y - deep, y + 1, z + h, z + h + 4, WOOD)
-    s.box(x - w / 2 - 1, x + w / 2 + 1, y - deep - 1, y + 1, z + h + 4, z + h + 6, TRIM)
-    n = max(2, round(w / 26) + 1)
-    for i in range(n):
-        px = x - w / 2 + 3 + i * (w - 6) / (n - 1)
-        s.turned(px, y - deep + 3, [(2.6, z), (2.6, z + 3), (1.3, z + 5), (2.1, z + h * .3), (1.5, z + h * .8), (3.4, z + h)], WOOD, n=10)
-
-
-def balcony(s, x, w, y, z, h=20, deep=9):
-    s.box(x - w / 2, x + w / 2, y - deep, y + 1, z, z + 2, WOOD)
-    s.box(x - w / 2, x + w / 2, y - deep, y - deep + 1.2, z + 2, z + h, LATTICE, lit=0.6)
-    s.box(x - w / 2, x - w / 2 + 1.2, y - deep, y, z + 2, z + h, LATTICE)
-    s.box(x - w / 2 - 1.5, x + w / 2 + 1.5, y - deep - 2, y + 1, z + h, z + h + 2, DARKWOOD)
-    for bx in (x - w / 2 + 3, x + w / 2 - 3):
-        s.rod((bx, y, z - 8), (bx, y - deep + 1, z), 1, DARKWOOD, n=6)
-
-
-def cypress(s, x, y, h, z=0.0):
-    r, sd = h * 0.13, s.rng.random() * 50
-    s.cyl(x, y, max(0.6, h * 0.02), z, z + h * 0.15, TRUNK, n=6)
-    n = max(4, int(h / 7))
-    for i in range(n):
-        t = i / (n - 1)
-        rr = r * (math.sin(math.pi * min(1, 0.22 + t * 0.78)) ** 0.8 + 0.12)
-        s.ball(x + s.rng.uniform(-.06, .06) * r, y, z + h * (0.14 + 0.78 * t), rr, CYPRESS, squash=1.5, bump=0.35, sub=2, seed=sd + i)
-
-
-def tree(s, x, y, h, z=0.0, leaf=LEAF):
-    rng = s.rng
-    s.rod((x, y, z), (x + h * 0.04, y, z + h * 0.55), max(0.7, h * 0.035), TRUNK, n=7)
-    for i in range(9):
-        a, q = rng.uniform(0, 6.28), rng.uniform(0.05, 0.26) * h
-        s.ball(x + math.cos(a) * q, y + math.sin(a) * q * 0.8, z + h * rng.uniform(0.52, 0.86), h * rng.uniform(0.12, 0.19), leaf, bump=0.45, sub=2, seed=rng.random() * 50)
-
-
-def jar(s, x, y, r):
-    s.turned(x, y, [(r * .5, 0), (r, r * 1.1), (r * .9, r * 1.7), (r * .42, r * 2.3), (r * .55, r * 2.6)], CLAY, n=16)
-
-
-def lane(s, w):
-    """The street's edge and the garden wall behind it, the same at both ends so that the tiles join."""
-    s.box(-60, w + 60, 0, 150, -4, 0, PAVING)
-    s.box(-60, w + 60, 84, 92, 0, 62, MUD2)
-    s.box(-60, w + 60, 82.5, 93, 62, 65, TRIM)
-
-
-RED, BLUE, TEAL, OCHRE = ("#9c2c26", "#ead9ac"), ("#34509a", "#e4d8b8"), ("#23788a", "#e8dfc4"), ("#c47a26", "#f0e0b4")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ride_parts import *
 
 
 def street_a(s):
@@ -452,7 +27,7 @@ def street_a(s):
     s.at = s.base
     # The rug seller's low shop.
     house(s, 146, 76, 56, 72, y=36, yaw=-5, m=MUD2, windows=[(50, 4, 7, 12)], door=(0, 50, 42))
-    stall(s, 146, 62, 12, "carpet", RED, h=50)
+    stall(s, 146, 62, 12, "carpet", REDS, h=50)
     # A small madrasa's portal and its melon dome.
     house(s, 246, 104, 70, 74, y=48, yaw=0, m=BRICK, windows=[(44, 7, 7, 14)], beams=False)
     dome(s, 246, 92, 78, 34, drum=14)
@@ -462,12 +37,12 @@ def street_a(s):
     s.stand(346, 42, 0, -9)
     aivan(s, 4, 74, 0, 47, deep=20)
     s.at = s.base
-    stall(s, 368, 34, 8, "bread", OCHRE, h=40, deep=16)
+    stall(s, 368, 34, 8, "bread", OCHRES, h=40, deep=16)
     jar(s, 318, 12, 7)
     jar(s, 330, 8, 5)
     # A cloth merchant's house, turned to the shade.
     house(s, 430, 64, 62, 94, y=36, yaw=-15, windows=[(62, 3, 9, 17)], door=(0, 32, 44))
-    stall(s, 424, 50, 9, "silk", TEAL, h=46)
+    stall(s, 424, 50, 9, "silk", TEALS, h=46)
     tree(s, 292, 16, 62)
     jar(s, 100, 10, 6)
 
@@ -488,8 +63,8 @@ def street_b(s):
         dome(s, x, 58, 74, 14, ribs=12, drum=5)
     dome(s, 118, 82, 74, 38, drum=12)
     s.box(56, 180, 36.4, 38, 61, 68, SCRIPT)
-    stall(s, 70, 40, 12, "fruit", BLUE, h=44)
-    stall(s, 166, 40, 12, "spice", OCHRE, h=44)
+    stall(s, 70, 40, 12, "fruit", BLUES, h=44)
+    stall(s, 166, 40, 12, "spice", OCHRES, h=44)
     # A stepped house: a low wing before a taller one.
     house(s, 240, 62, 40, 104, y=66, yaw=10, windows=[(78, 3, 8, 14)])
     house(s, 232, 70, 34, 60, y=28, yaw=6, m=MUD2, windows=[], door=(16, 24, 40))
@@ -498,8 +73,8 @@ def street_b(s):
     s.at = s.base
     # The potters' row under one long awning.
     house(s, 334, 100, 56, 86, y=38, yaw=-6, windows=[(60, 6, 8, 15)], door=(0, 60, 44))
-    stall(s, 312, 48, 12, "pots", TEAL, h=48)
-    stall(s, 364, 44, 12, "melon", RED, h=48)
+    stall(s, 312, 48, 12, "pots", TEALS, h=48)
+    stall(s, 364, 44, 12, "melon", REDS, h=48)
     house(s, 436, 66, 60, 104, y=40, yaw=14, windows=[(72, 3, 9, 17)], door=(4, 28, 44))
     s.stand(436, 40, 0, 14)
     balcony(s, 4, 40, 0, 54, h=14)
@@ -634,189 +209,986 @@ def skyline(s):
                 tree(s, x, y, s.rng.uniform(13, 21), 0, BLOSSOM if pick > .9 else LEAF)
 
 
-def madrasah(s, x, y, yaw, w, h, portal, domes=(), minarets=(), z=0.0, deep=.8):
-    """A school of the Registan with its front's middle at (x, y): two storeys of arched cells either side of a great
-    portal of (width, height). `domes` are (place along the front, depth, radius), `minarets` (place, height)."""
-    s.stand(x, y, z, yaw)
-    s.base = s.at
-    pw, ph = portal
-    cutters, cells = [], []
-    side = (w - pw) / 2
-    n = max(1, int(side / 17))
-    for k in (-1, 1):
-        for i in range(n):
-            cx = k * (pw / 2 + (i + 0.5) * side / n)
-            for sill in (3, h * 0.47):
-                cw, ch = min(11, side / n - 4), h * 0.34
-                cutters.append((arch(cw, ch, cx, sill), -3, 7))
-                cells.append((cx, sill, cw, ch))
-    cutters.append(([(-pw / 2, -30), (pw / 2, -30), (pw / 2, h + 9), (-pw / 2, h + 9)][::-1], -3, 27))
-    s.box(-w / 2, w / 2, 0, 46, -20, h, BRICK, cut=cutters)
-    for cx, sill, cw, ch in cells:
-        line = arch(cw, ch, cx, sill)
-        s.prism(ccw(grown(line, .5)), 6, 7, LAPIS)
-        inner = arch(cw * .55, ch * .62, cx, sill)
-        s.prism(ccw(inner), 5, 6, DEEP, lit=float(s.rng.random() < .7))
-        s.ring(line, grown(line, 1.7), -1, .4, TURQ)
-    for a, b in ((-w / 2, -pw / 2), (pw / 2, w / 2)):
-        s.box(a, b, -1.4, 0, h - 8, h - 1, SCRIPT)
-        s.box(a, b, -1.4, 0, h * .42, h * .42 + 2, LAPIS)
-        s.box(a - 1, b + 1, -2, 48, h - 1, h + 1.5, TRIM)
-    for dx, dy, r in domes:
-        dome(s, dx, dy, h, r, drum=r * (1.75 if r > 20 else 1.45), ribs=16, tall=1.25)
-    for dx, tall in minarets:
-        r = 7.5
-        s.cyl(dx, 6, r * 1.25, -20, 6, mat("marble", "stone", -.2))
-        s.cyl(dx, 6, r, 6, tall * .88, GIRIH, top=r * .8)
-        for a in (.3, .55, .8):
-            s.cyl(dx, 6, r * (1.05 - .2 * a), tall * a, tall * a + 4, BRICK)
-        s.cyl(dx, 6, r * .82, tall * .88, tall * .96, TURQ, top=r * 1.35)
-        s.cyl(dx, 6, r * 1.4, tall * .96, tall, TRIM)
-    pishtaq(s, 0, -12, pw, ph, 40, opening=.6, deep=deep, foot=20)
-    s.base = Matrix()
-    s.at = s.base
+def hall(s, x, y, z, r, wall, **k):
+    """A dome over a small square hall."""
+    pierced(s, x - r * 1.25, x + r * 1.25, y - r * .9, y + r, -4, z, wall, [opening("round", r * .3, r * .5, x + d * r * .7, z - r * .8) for d in (-1, 0, 1)], deep=2, frame=.6)
+    dome(s, x, y, z, r, **k)
 
 
-def registan(s):
-    """The three schools round the square: Tilya-Kori across its far side, Ulugh Beg's and Sher-Dor at its sides."""
-    s.box(20, 364, 0, 200, -4, 0, PAVING)
-    madrasah(s, 192, 142, 0, 172, 64, (64, 122), domes=[(-60, 24, 27)], minarets=[(-90, 96), (90, 96)])
-    madrasah(s, 74, 74, 40, 92, 62, (50, 122), domes=[(-40, 32, 15), (40, 32, 15)], minarets=[(54, 142), (-54, 142)], deep=.45)
-    madrasah(s, 310, 74, -40, 92, 62, (50, 122), domes=[(-40, 32, 15), (40, 32, 15)], minarets=[(-54, 142), (54, 142)], deep=.45)
+def home(s, look, x, w, h, y=34, yaw=0.0, z=0.0, rows=None, door=None, d=58, m=None, k=1.0, **more):
+    """A house in the town's manner, with one row of windows under its eaves unless `rows` says otherwise."""
+    m = s.rng.choice(look.house) if m is None else m
+    if k == 1.0:
+        h, yaw = h + s.rng.uniform(-9, 9), yaw + s.rng.uniform(-4, 4)
+    if rows is None:
+        n = max(2, int(w / (19 * k)))
+        rows = [(h - 30 * k, n, 8.5 * k, 16 * k)]
+    house(s, x, w, d, h, y=y, yaw=yaw, z=z, m=m, windows=rows, door=door, k=k, **{**look.dress(), **more})
 
 
-PICTURES = {"site": (384, 192, 77, registan), "street-a": (480, 200, 75, street_a), "street-b": (480, 200, 76, street_b), "gate": (400, 360, 73, gate), "skyline": (680, 220, 71, skyline)}
+def grow(s, look, x, y, h, z=0.0):
+    kind = s.rng.choice(look.trees)
+    GROW[kind](s, x, y, h * (.62 if kind == "tree" else 1), z)
 
 
-# Passes. Each paints every surface with one shader and saves plain numbers.
-
-def shader(name, wire):
-    m = bpy.data.materials.new(name)
-    m.use_nodes = True
-    nt = m.node_tree
-    for n in list(nt.nodes):
-        nt.nodes.remove(n)
-    out, em = nt.nodes.new("ShaderNodeOutputMaterial"), nt.nodes.new("ShaderNodeEmission")
-    nt.links.new(em.outputs[0], out.inputs[0])
-    nt.links.new(wire(nt), em.inputs[0])
-    return m
+def behind(s, look, spots):
+    """The houses up the slope behind the street: (x, width, height, yaw)."""
+    for i, (x, w, h, yaw) in enumerate(spots):
+        home(s, look, x, w, h, y=132 + i % 2 * 8, yaw=yaw, z=32, d=40, k=.8, rows=[(h - 24, max(2, int(w / 16)), 6, 11)])
 
 
-def split(nt, node, socket):
-    n = nt.nodes.new(node)
-    return n.outputs[socket]
+def first(s, look, feature):
+    """The first stretch of a street: a feature in the middle, houses and stalls at either hand."""
+    goods, awn = s.rng.sample(look.goods, len(look.goods)), s.rng.sample(look.awnings, len(look.awnings))
+    lane(s, s.w, look.paving, look.garden, look.cope)
+    behind(s, look, [(62, 66, 56, 9), (150, 56, 68, -12), (334, 72, 60, -8), (424, 58, 50, 12)])
+    for x, h in ((20, 90), (196, 104), (378, 96)):
+        grow(s, look, x, 116, h, 14)
+    home(s, look, 62, 78, 98, yaw=12, door=(12, 26, 42))
+    home(s, look, 146, 74, 74, y=38, yaw=-5, door=(0, 48, 42))
+    stall(s, 146, 60, 12, goods[0], awn[0], h=50)
+    feature(s, look)
+    home(s, look, 346, 82, 82, y=42, yaw=-9, door=(-8, 40, 44))
+    stall(s, 362, 40, 10, goods[1], awn[1], h=44, deep=18)
+    jar(s, 320, 12, 7)
+    jar(s, 331, 8, 5)
+    home(s, look, 430, 62, 94, y=36, yaw=-14, door=(0, 32, 44))
+    stall(s, 424, 48, 9, goods[2], awn[2], h=46)
+    jar(s, 100, 10, 6)
 
 
-def uv(nt):
-    n = nt.nodes.new("ShaderNodeUVMap")
-    n.uv_map = "UV"
-    return n.outputs[0]
+def second(s, look, feature):
+    """The second stretch: a feature at its left, then a stepped house, two stalls together and a tall house."""
+    goods, awn = s.rng.sample(look.goods, len(look.goods)), s.rng.sample(look.awnings, len(look.awnings))
+    lane(s, s.w, look.paving, look.garden, look.cope)
+    behind(s, look, [(48, 60, 60, -10), (128, 64, 54, 7), (300, 60, 72, 12), (440, 56, 58, -9)])
+    for x, h in ((92, 96), (252, 90), (404, 92)):
+        grow(s, look, x, 112, h, 12)
+    feature(s, look)
+    home(s, look, 240, 62, 100, y=66, yaw=10, d=40)
+    home(s, look, 232, 68, 58, y=28, yaw=6, d=34, rows=[], door=(14, 24, 40))
+    home(s, look, 334, 98, 84, y=38, yaw=-6, door=(0, 60, 44))
+    stall(s, 312, 46, 12, goods[0], awn[0], h=48)
+    stall(s, 363, 44, 12, goods[1], awn[1], h=48)
+    home(s, look, 436, 62, 102, y=40, yaw=13, door=(4, 28, 44))
+    jar(s, 412, 14, 7)
+    jar(s, 268, 14, 6)
 
 
-def occlusion(nt):
-    n = nt.nodes.new("ShaderNodeAmbientOcclusion")
-    n.samples = 48
-    n.inputs["Distance"].default_value = 34
-    return n.outputs["AO"]
+def portal(s, look, crown, hole="pointed", ring=None, face=None, width=(70, 330), top=238, base=None, plain=False, towers=None, niche=None, door=DARKWOOD):
+    """A town gate: the far wall and its towers behind the party, and before it the front the road runs under.
+    `crown(s, near, mid, top)` builds what stands over the front, `face(s, near, x0, x1, top)` what is on it."""
+    k = math.sin(TILT)
+    near, far = 44 / k, 92 / k
+    ring = look.trim if ring is None else ring
+    m, base = look.wall, mat("lime", "stone", .2) if base is None else base
+    niche = m if niche is None else niche
+    s.group = "back"
+    line = opening(hole, 120, 128, 200, 0)
+    s.box(80, 320, far, far + 60, -4, 184, m, cut=[(opening(hole, 120, 129, 200, -2), far - 4, far + 26)])
+    s.prism(ccw(opening(hole, 122, 129, 200, -1)), far + 25, far + 26, niche)
+    s.ring(line, grown(line, 5), far - 2, far, ring)
+    leaf = opening(hole, 50, 74, 200, 0)
+    s.prism(ccw(leaf), far + 23, far + 25, door)
+    s.ring(leaf, grown(leaf, 4), far + 21, far + 25, ring)
+    for x in (126, 274):
+        s.rod((x, far, 92), (x, far - 9, 97), 1.4, DARKWOOD, n=6)
+        s.ball(x, far - 9, 101, 4, LAMP, lit=1.0, squash=1.5)
+        s.lamp(x, far - 16, 100, 60)
+    if towers:
+        towers(s, far)
+    else:
+        for x in (50, 350):
+            tower(s, x, far + 20, 36, 176, m, square=look.square, kind=look.crenel, band=look.band, size=8)
+            for dx, z in ((-10, 118), (12, 118), (1, 78)):
+                y = far + 20 - (36 * .95 if look.square else math.sqrt(36 ** 2 - dx ** 2))
+                slit = opening(look.shape, 8, 16, x + dx, z)
+                s.prism(ccw(slit), y - .8, y + 6, PANE, lit=float(s.rng.random() < .7))
+                s.ring(slit, grown(slit, 1.8), y - 1.8, y + 4, look.trim)
+    s.group = "front"
+    x0, x1 = width
+    deep = 46
+    big = dict(n=16) if hole != "rect" else {}
+    if hole == "pointed":
+        inner, cutter = arch(176, 212, 200, 0, rise=.30, n=16), arch(176, 213, 200, -8, rise=.30, n=16)
+    elif hole == "round":
+        inner = [(200 - 88 * math.cos(math.pi * i / 32), 142 + 68 * math.sin(math.pi * i / 32)) for i in range(33)]
+        inner = [(112, 0), *inner, (288, 0)]
+        cutter = [(112, -8), *inner[1:-1], (288, -8)]
+    else:
+        inner, cutter = [(112, 0), (120, 206), (280, 206), (288, 0)], [(112, -8), (120, 207), (280, 207), (288, -8)]
+    s.box(x0, x1, near, near + deep, -6, top, m, cut=[(cutter, near - 5, near + deep + 5)])
+    if face:
+        face(s, near, x0, x1, top, inner)
+    s.ring(inner, grown(inner, 6), near - 5, near, ring)
+    if base != -1:
+        for a, b in ((x0 - 3, 112), (288, x1 + 3)):
+            s.box(a, b, near - 6, near + deep + 4, -6, 12, base)
+    s.box(x0 - 3, x1 + 3, near - 5, near + deep + 3, top - 4, top + .6, look.trim)
+    if not plain:
+        crenels(s, x0, x1, near - 3, top, look.trim if look.crenel == "round" else m, 8, 5, look.crenel)
+    crown(s, near, near + (far - near) / 2, top)
+    s.lamp(200, near - 40, 60, 60)
 
 
-def white():
-    m = bpy.data.materials.new("white")
-    m.use_nodes = True
-    nt = m.node_tree
-    for n in list(nt.nodes):
-        nt.nodes.remove(n)
-    out, d = nt.nodes.new("ShaderNodeOutputMaterial"), nt.nodes.new("ShaderNodeBsdfDiffuse")
-    d.inputs[0].default_value = (1, 1, 1, 1)
-    nt.links.new(d.outputs[0], out.inputs[0])
-    return m
+def townscape(s, look, back, front, gate=None, tall=1.0, wall=27, garden=True, side=(14, 666), clear_back=(), clear_front=()):
+    """A town over its wall as the road first shows it, its landmark's place left open in the middle of the front."""
+    def row(x0, x1, y, z, heights, wide, gap=(250, 430), slope=0.0, clear=(), foot=6):
+        x = x0
+        while x < x1:
+            w, h = s.rng.uniform(*wide), s.rng.uniform(*heights) * tall
+            c = x + w / 2
+            if not (gap and gap[0] < c < gap[1]) and not any(a < c < b for a, b in clear):
+                up = z + slope * (1 - abs(c - 340) / 340)
+                high = h + 12
+                rows = [(high - 9, max(1, int(w / 7)), *look.small)] + ([(high - 19, max(1, int(w / 9)), *look.small)] if h > 20 else [])
+                home(s, look, c, w, high, y=y + s.rng.uniform(-3, 6), yaw=s.rng.uniform(-20, 20), z=up - 12, d=s.rng.uniform(16, 26), foot=foot, rows=rows, k=.32, beams=False, lit=.33)
+            x += w + s.rng.uniform(-1, 3) + (3 if look.tile is not None else 0)
+
+    s.group = "back"
+    row(22, 658, 104, 2, (13, 27), (15, 28), gap=None, slope=14, clear=clear_back, foot=40)
+    row(60, 620, 140, 16, (13, 27), (14, 26), gap=None, slope=18, clear=clear_back, foot=50)
+    row(130, 550, 172, 34, (11, 23), (14, 24), gap=None, slope=16, foot=50)
+    for i in range(15):
+        x = 34 + i * 43 + s.rng.uniform(-9, 9)
+        if not any(a - 8 < x < b + 8 for a, b in clear_back):
+            grow(s, look, x, 98, s.rng.uniform(30, 44))
+    back(s, look)
+    s.group = "front"
+    row(34, 646, 84, 2, (12, 24), (15, 27), slope=8, clear=clear_front)
+    row(60, 620, 116, 12, (13, 25), (14, 25), slope=14, clear=clear_front)
+    for x in (70, 160, 206, 236, 446, 500, 620):
+        grow(s, look, x, 72, s.rng.uniform(26, 36))
+    front(s, look)
+    x0, x1 = side
+    if wall:
+        s.box(x0, x1, 44, 54, -4, wall, look.wall, cut=[(opening(look.gate, 20, 22, 340, -5), 40, 58)])
+        crenels(s, x0, x1, 44, wall, look.trim if look.crenel == "round" else look.wall, 4, 2.5, look.crenel)
+        for x in (18, 92, 168, 244, 312, 368, 436, 512, 588, 662):
+            if x0 <= x + 12 and x - 12 <= x1:
+                big = x in (312, 368)
+                tower(s, x, 46, 12 if big else 10, wall + (15 if big else 7), look.wall, square=look.square, kind=look.crenel, band=look.band, size=3)
+        leaf = opening(look.gate, 20, 24, 340, 0)
+        s.prism(ccw(leaf), 50, 53, DEEP, lit=1.0)
+        s.ring(leaf, grown(leaf, 3), 42, 45, look.trim)
+        if gate:
+            gate(s, look)
+    if garden:
+        ground(s, x0 - 12, x1 + 12, 4, 44, look.earth)
+        for i in range(44):
+            x = x0 - 2 + i * (x1 - x0) / 43 + s.rng.uniform(-4, 4)
+            if abs(x - 340) > 26:
+                grow(s, look, x, s.rng.uniform(10, 32), s.rng.uniform(17, 27))
 
 
-def setup(s):
-    c = bpy.context.scene
-    c.render.engine = "CYCLES"
-    c.cycles.device = "CPU"
-    c.cycles.samples = 1
-    c.cycles.use_denoising = False
-    c.cycles.pixel_filter_type = "BOX"
-    c.cycles.filter_width = 0.01
-    c.cycles.max_bounces = 0
-    c.render.film_transparent = True
-    c.render.image_settings.file_format = "OPEN_EXR"
-    c.render.image_settings.color_depth = "32"
-    c.render.image_settings.color_mode = "RGBA"
-    c.world = bpy.data.worlds.new("w")
-    c.world.color = (0, 0, 0)
-    c.render.resolution_x, c.render.resolution_y = s.w, s.h
-    look, up = Vector((0, math.cos(TILT), -math.sin(TILT))), Vector((0, math.sin(TILT), math.cos(TILT)))
-    cam = bpy.data.cameras.new("cam")
-    cam.type, cam.ortho_scale, cam.clip_start, cam.clip_end = "ORTHO", max(s.w, s.h), 1, 6000
-    o = bpy.data.objects.new("cam", cam)
-    c.collection.objects.link(o)
-    o.matrix_world = Matrix.Translation(Vector((s.w / 2, 0, 0)) + up * s.h / 2 - look * 2000) @ Matrix((Vector((1, 0, 0)), up, -look)).transposed().to_4x4()
-    c.camera = o
+# China: white plaster and dark timber under sweeping slate roofs.
+TIMBER = mat("white", "timber", -.5, bay=16, rise=26)
+TIMBER2 = mat("#d8c8a8", "timber", -.4, bay=13, rise=22)
+SCREEN = mat("#5a3424", "lattice", .2)
+BLUEBRICK = mat("brick", "brick", -.2)
+CHINA = Look(house=[TIMBER, TIMBER, TIMBER2], trim=mat("wood", "plain", -.6), shape="rect", pane=SCREEN, tile=SLATE, over=9, curl=4.5, beams=False,
+             paving=mat("brick", "paving", -.4), garden=PLASTER, cope=SLATE, trees=["poplar", "tree", "pine"], goods=["silk", "fruit", "pots", "bread", "spice"],
+             awnings=[("#8a2a22", "#d8a060"), ("#2a3a5a", "#8a9ab0"), ("#6a5a3a", "#d8c890")], wall=BLUEBRICK, square=True, crenel="square", gate="round")
 
 
-def snap(path):
-    c = bpy.context.scene
-    c.render.filepath = str(path)
-    bpy.ops.render.render(write_still=True)
-    im = bpy.data.images.load(str(path))
-    w, h = im.size
-    a = np.empty(w * h * 4, np.float32)
-    im.pixels.foreach_get(a)
-    bpy.data.images.remove(im)
-    path.unlink()
-    return a.reshape(h, w, 4)[::-1]
+def paifang(s, x, y, w, h, m=RED, tile=SLATE, k=1.0, sign=True):
+    """An archway over the street: four red posts, painted beams and three small roofs."""
+    for i, (dx, high) in enumerate(((-.5, .74), (-.24, 1), (.24, 1), (.5, .74))):
+        s.cyl(x + dx * w, y, 2.6 * k, 0, h * high, m, n=12)
+        s.box(x + dx * w - 4 * k, x + dx * w + 4 * k, y - 5 * k, y + 5 * k, 0, 7 * k, LIME)
+    for a, b, z in ((-.5, -.24, .74), (-.24, .24, 1), (.24, .5, .74)):
+        s.box(x + a * w, x + b * w, y - 1.6 * k, y + 1.6 * k, h * z - 9 * k, h * z, GREEN)
+        s.box(x + a * w, x + b * w, y - 2 * k, y + 2 * k, h * z - 3 * k, h * z, GOLD)
+        roof(s, x + a * w, x + b * w, y - 4 * k, y + 4 * k, h * z + 1, 9 * k, tile, over=6 * k, curl=4 * k, ridge=.8)
+    if sign:
+        s.box(x - w * .1, x + w * .1, y - 3.4 * k, y - 2 * k, h - 20 * k, h - 9 * k, mat("#23408a", "sign", x=int(x)))
 
 
-def shoot(s, out, name):
-    c = bpy.context.scene
-    layer = bpy.context.view_layer
-    for g in sorted({o["group"] for o in c.objects if o.type == "MESH"}):
-        # The other part of the scene stays to cast its shadows, unseen.
-        for o in c.objects:
-            if o.type == "MESH":
-                o.visible_camera = o["group"] == g
-        got = {}
-        for key, wire in (("id", lambda nt: split(nt, "ShaderNodeObjectInfo", "Color")), ("uv", uv), ("normal", lambda nt: split(nt, "ShaderNodeNewGeometry", "Normal")),
-                          ("pos", lambda nt: split(nt, "ShaderNodeNewGeometry", "Position")), ("ao", occlusion)):
-            layer.material_override = shader(key, wire)
-            got[key] = snap(out / f"{name}.exr")
-        layer.material_override = white()
-        sun = bpy.data.lights.new("sun", "SUN")
-        sun.angle, sun.energy = 0, math.pi
-        so = bpy.data.objects.new("sun", sun)
-        c.collection.objects.link(so)
-        so.rotation_euler = (-SUN).to_track_quat("-Z", "Y").to_euler()
-        got["sun"] = snap(out / f"{name}.exr")
-        bpy.data.objects.remove(so)
-        lights = []
-        for at, reach in s.lamps:
-            l = bpy.data.lights.new("lamp", "POINT")
-            l.energy, l.shadow_soft_size = 4 * math.pi ** 2 * (reach * 0.55) ** 2, 0
-            lo = bpy.data.objects.new("lamp", l)
-            lo.location = at
-            c.collection.objects.link(lo)
-            lights.append(lo)
-        c.cycles.samples = 64
-        got["lamps"] = snap(out / f"{name}.exr")
-        c.cycles.samples = 1
-        for lo in lights:
-            bpy.data.objects.remove(lo)
-        np.savez_compressed(out / f"{name}{'-' + g if g else ''}.npz", **got)
+def hang(s, x0, x1, y, z, sag=8, every=24, size=5.5):
+    bunting(s, (x0, y, z), (x1, y, z), sag, [LANTERN], every=every, size=size, lamp=True)
 
+
+def temple_gate(s, look):
+    pavilion(s, 246, 60, 92, 50, 48, z=8, tiers=2, over=11, curl=9, k=1.1)
+    s.box(196, 296, 44, 112, 0, 8, LIME)
+    paifang(s, 246, 26, 92, 82)
+    hang(s, 206, 286, 20, 62, sag=2, every=20, size=5)
+
+
+def wine_house(s, look):
+    pavilion(s, 116, 40, 116, 60, 48, z=5, tiers=2, over=10, curl=9, shrink=.8)
+    stall(s, 76, 38, 12, "fruit", look.awnings[0], h=42)
+    stall(s, 158, 38, 12, "pots", look.awnings[1], h=42)
+    hang(s, 64, 172, 26, 58, sag=5, every=19, size=6)
+
+
+def tile_crown(tiers, w=224, lanterns=True, h=34, z=0.0, tall=26):
+    def crown(s, near, mid, top):
+        pavilion(s, 200, near + 6, w, 60, h, z=top + z, tiers=tiers, over=14, curl=10, shrink=.76, tall=tall)
+        if lanterns:
+            for x in (128, 272):
+                lantern(s, x, near - 9, 176, 11)
+            for x in (98, 302):
+                lantern(s, x, near - 9, top - 14, 9)
+    return crown
+
+
+def name_board(s, near, x0, x1, top, inner):
+    s.box(170, 230, near - 7, near, top - 26, top - 7, mat("#23408a", "sign", x=200))
+    s.box(168, 232, near - 6, near - 1, top - 28, top - 5, GOLD)
+
+
+def china_back(s, look):
+    pagoda(s, 158, 128, 26, 7, 13, z=8, over=3, curl=2)
+    pavilion(s, 540, 100, 66, 26, 20, z=16, tiers=2, k=.45, over=12, curl=8)
+
+
+def china_front(s, look):
+    pavilion(s, 112, 72, 54, 24, 18, z=16, tiers=2, k=.45, over=12, curl=8)
+    pavilion(s, 566, 74, 46, 24, 17, z=14, tiers=1, k=.45, over=12, curl=8)
+
+
+def china_gate(s, look):
+    pavilion(s, 340, 40, 60, 18, 13, z=30, tiers=2, k=.4, over=13, curl=9)
+
+
+CHANGAN = Look(**{**CHINA.__dict__, "goods": ["silk", "pots", "books", "fruit", "bread"]})
+
+
+def signs(s, xs, y=22, z=60):
+    for x in xs:
+        s.box(x - 4, x + 4, y, y + 1.4, z, z + 40, mat("#8a1a1a", "sign", .3, x=int(x)))
+        s.box(x - 5, x + 5, y - .4, y + 1.8, z + 40, z + 42, GOLD)
+
+
+def bell_tower(s, look):
+    s.box(196, 296, 40, 100, 0, 40, BLUEBRICK, cut=[(opening("round", 34, 30, 246, -1), 36, 104)])
+    line = opening("round", 34, 30, 246, 0)
+    s.prism(ccw(line), 70, 72, DEEP, lit=1.0)
+    s.ring(line, grown(line, 3), 38, 41, LIME)
+    pavilion(s, 246, 46, 84, 46, 26, z=42, tiers=2, over=11, curl=9, tall=18)
+    hang(s, 206, 286, 34, 46, sag=3, every=20, size=5)
+    signs(s, (204, 288), 34, 0)
+
+
+def grand_house(s, look):
+    pavilion(s, 116, 38, 124, 62, 38, z=5, tiers=3, over=10, curl=8, shrink=.78, tall=20)
+    signs(s, (60, 172), 28, 38)
+    hang(s, 66, 166, 24, 50, sag=6, every=16, size=6)
+    stall(s, 80, 36, 12, "silk", look.awnings[0], h=36)
+    stall(s, 154, 36, 12, "books", look.awnings[1], h=36)
+
+
+def changan_towers(s, far):
+    for x in (50, 350):
+        tower(s, x, far + 24, 36, 128, BLUEBRICK, square=True, size=8)
+        pavilion(s, x, far + 2, 62, 44, 26, z=138, tiers=1, over=10, curl=8, tall=22)
+
+
+def changan_back(s, look):
+    pagoda(s, 540, 128, 18, 11, 9, z=8, over=2, curl=1.4, shrink=.93)
+    pavilion(s, 156, 104, 96, 34, 24, z=20, tiers=2, k=.5, over=13, curl=9)
+    pavilion(s, 610, 104, 50, 26, 18, z=16, tiers=1, k=.45, over=12, curl=8)
+
+
+def changan_front(s, look):
+    for x in (108, 572):
+        s.box(x - 30, x + 30, 66, 96, 0, 34, BLUEBRICK)
+        pavilion(s, x, 68, 54, 24, 15, z=35, tiers=2, k=.45, over=12, curl=8)
+
+
+def changan_gate(s, look):
+    china_gate(s, look)
+    hang(s, 200, 300, 34, 24, sag=3, every=14, size=2.4)
+    hang(s, 380, 480, 34, 24, sag=3, every=14, size=2.4)
+
+
+# Dunhuang: the same roofs over mud walls, painted caves in the cliff and dunes beyond.
+DUNHUANG = Look(**{**CHINA.__dict__, "house": [MUD, MUD, MUD2], "garden": MUD2, "cope": TRIM, "paving": PAVING, "wall": mat("mud", "adobe", -.1), "trees": ["poplar", "poplar", "tree"],
+                   "goods": ["books", "melon", "fruit", "silk", "pots"], "awnings": [("#c8a060", "#f0dcb0"), ("#8a3a2a", "#e0c080"), ("#3a5a6a", "#d8d0b0")], "over": 7, "curl": 4,
+                   "earth": mat("dune", "sand", -.8)})
+CLIFF, DUNE = mat("cliff", "strata", -.3), mat("dune", "sand", -.9)
+
+
+def cave_temple(s, look):
+    """A painted hall built against a cave mouth."""
+    cliff(s, 188, 304, 74, lambda t: 118 * min(1, t * 6, (1 - t) * 6), m=CLIFF, batter=.12, rough=4)
+    for i in range(3):
+        pavilion(s, 246, 52 + i * 5, 80 - i * 18, 26, 22 - i * 3, z=4 + i * 32, over=8, curl=6, tall=9, k=.8)
+    for x in (204, 290):
+        line = opening("round", 11, 16, x, 60)
+        s.prism(ccw(line), 66, 76, PANE, lit=1.0)
+        s.ring(line, grown(line, 2), 65, 74, TRIM)
+
+
+def scripture_hall(s, look):
+    house(s, 116, 124, 62, 62, y=40, m=MUD, windows=[], door=(0, 40, 48), shape="round", tile=SLATE, curl=7, over=10, tall=30, beams=False)
+    for i, c in enumerate(("#2f8a8a", "#a83a2a", "#d8a040", "#2f5a8a")):
+        x = 66 + (i % 2) * 14 + (i // 2) * 72
+        s.box(x, x + 13, 38.4, 40, 18, 46, mat(c, "rug", .4, w=13, h=28, x=x, z=18))
+    stupa(s, 190, 38, 13, spire="rings", tall=1.1)
+    stall(s, 62, 34, 10, "books", look.awnings[1], h=40)
+
+
+def dunhuang_back(s, look):
+    cliff(s, 20, 292, 90, lambda t: 96 * min(1, t * 8, (1 - t) * 5) * (1 + .06 * math.sin(t * 14)), m=CLIFF, batter=.15, rough=5, back=60)
+    for r in range(4):
+        for i in range(15):
+            x = 40 + i * 16 + r * 5
+            if s.rng.random() < .75 and x < 262 and not 150 < x < 200:
+                line = opening("round", 6, 9, x, 36 + r * 14)
+                y = 86 + (36 + r * 14) * .15
+                s.prism(ccw(line), y - 5, y + 8, PANE, lit=float(s.rng.random() < .3))
+        s.box(40, 262, 88 + (36 + r * 14) * .15 - 7, 90 + (36 + r * 14) * .15, 34 + r * 14, 35 + r * 14, DARKWOOD)
+    for i in range(5):
+        pavilion(s, 175, 74 + i * 3, 52 - i * 7, 18, 11, z=26 + i * 15, k=.45, over=10, curl=6, tall=5)
+    for x, y, r, h in ((500, 150, 96, 74), (590, 130, 80, 56), (440, 160, 70, 50)):
+        mound(s, x, y, r, 50, h, DUNE, rough=.05, power=.75, seed=x)
+
+
+def dunhuang_front(s, look):
+    stupa(s, 566, 84, 15, spire="rings", z=12)
+
+
+# The Tarim oases and the Pamirs: mud and poplar wood, vines and small domes.
+TARIM = Look(house=[MUD, MUD, mat("#d8b48a", "adobe")], shape="round", trees=["poplar", "poplar", "tree"], goods=["melon", "fruit", "bread", "carpet", "pots"],
+             awnings=[("#c8a060", "#f0dcb0"), ("#8a3a2a", "#d8c0a0"), ("#3a6a6a", "#d0c8a8")], wall=mat("mud", "adobe", .1), crenel="square", gate="round")
+MUDDOME = mat("mud", "adobe", .2)
+
+
+def vines(s, x0, x1, y0, y1, z):
+    """A trellis over the street's edge, heavy with leaves."""
+    for x in (x0, (x0 + x1) / 2, x1):
+        s.rod((x, y0, 0), (x, y0, z), 1.4, DARKWOOD, n=6)
+    for y in (y0, (y0 + y1) / 2, y1):
+        s.rod((x0 - 3, y, z), (x1 + 3, y, z), 1, DARKWOOD, n=6)
+    for i in range(int((x1 - x0) / 5)):
+        s.ball(x0 + i * 5 + s.rng.uniform(-2, 2), s.rng.uniform(y0, y1), z + s.rng.uniform(0, 3), s.rng.uniform(4, 6.5), LEAF, squash=.55, bump=.6, seed=i)
+        if i % 2:
+            s.ball(x0 + i * 5, y0 - 1, z - s.rng.uniform(4, 7), 2.2, mat("#6a3a78", "plain", .4), squash=1.5, sub=1)
+
+
+def tarim_mosque(s, look):
+    house(s, 246, 104, 60, 60, y=52, m=MUD, beams=False, windows=[], crenels=5)
+    dome(s, 246, 84, 60, 30, m=MUDDOME, ribs=0, drum=10, band=TRIM)
+    pierced(s, 212, 280, 30, 58, 0, 84, MUD, [opening("pointed", 38, 60, 246, 0)], deep=18, back=DEEP, frame=3)
+    for x in (209, 283):
+        s.cyl(x, 34, 6, -2, 104, MUD, top=4)
+        for z in (30, 56, 80):
+            s.cyl(x, 34, 6 - z * .02, z, z + 4, TRIM)
+        dome(s, x, 34, 104, 5, m=MUDDOME, ribs=0, tall=1.3)
+    s.lamp(246, 24, 34, 40)
+
+
+def trellis_inn(s, look):
+    house(s, 116, 122, 60, 78, y=46, m=MUD, windows=[(54, 6, 8, 14)], door=(0, 36, 46), shape="round")
+    aivan(s, 116, 118, 46, 50, deep=20)
+    vines(s, 58, 104, 6, 26, 46)
+    stall(s, 158, 40, 12, "melon", look.awnings[1], h=42)
+
+
+def mud_crown(s, near, mid, top):
+    for x in (104, 296):
+        tower(s, x, near + 24, 26, top + 24, mat("mud", "adobe", .1), square=True, size=7, z=top - 30)
+    s.box(136, 264, near + 4, near + 40, top, top + 5, WOOD)
+    for i in range(7):
+        s.cyl(142 + i * 19.4, near + 7, 1.8, top + 5, top + 32, DARKWOOD, n=8)
+    s.box(140, 260, near + 26, near + 30, top, top + 32, MUD2)
+    s.box(132, 268, near, near + 44, top + 32, top + 37, WOOD)
+    flag(s, 104, near + 24, top + 34, 34, mat("#c83a2a", "plain", .4), flip=1)
+    flag(s, 296, near + 24, top + 34, 34, mat("#2f6fb5", "plain", .4), flip=1)
+
+
+def beams_face(s, near, x0, x1, top, inner):
+    for z in (top - 16,):
+        for i in range(16):
+            x = x0 + 10 + i * (x1 - x0 - 20) / 15
+            s.rod((x, near - 8, z), (x, near + 2, z), 2, DARKWOOD, n=7)
+
+
+def tarim_back(s, look):
+    dome(s, 158, 124, 44, 20, m=mat("turq", "glaze", -.7), ribs=0, drum=9)
+    house(s, 158, 44, 26, 32, y=108, z=14, m=MUD, beams=False, windows=[(18, 4, 3, 7)], foot=40, k=.4)
+    for x, h in ((478, 76), (606, 64)):
+        s.cyl(x, 126, 5, 0, h + 14, MUD, top=3.4)
+        dome(s, x, 126, h + 14, 4, m=MUDDOME, ribs=0, finial=False)
+
+
+def tarim_front(s, look):
+    for x, r in ((112, 13), (130, 8), (566, 11)):
+        hall(s, x, 92, 30, r, MUD, m=MUDDOME, ribs=0, drum=6, band=TRIM)
+
+
+KHOTAN = Look(**{**TARIM.__dict__, "goods": ["jade", "jade", "carpet", "books", "melon"]})
+
+
+def rawak(s, look):
+    s.box(194, 298, 36, 110, 0, 14, MUD)
+    stupa(s, 246, 74, 38, z=14, m=MUDDOME, base=MUD, tall=1.05, ring=mat("#a83a2a", "plain"))
+    for i in range(6):
+        x = 202 + i * 17.6
+        if abs(x - 246) > 12:
+            line = opening("round", 11, 26, x, 1)
+            s.prism(ccw(line), 34, 37, mat("#a83a2a", "plain", -.6))
+            buddha(s, x, 33, 2, 24, WHITE, GOLD, standing=True)
+    for i in range(7):
+        s.box(238 + 0, 254, 34 - i * 3, 40, 0, 14 - i * 2, TRIM)
+    bunting(s, (204, 40, 84), (246, 60, 118), 6, PRAYER, every=6)
+    bunting(s, (246, 60, 118), (290, 40, 84), 6, PRAYER, every=6)
+
+
+PRAYER = [mat(c, "plain", .4) for c in ("#2f5fae", "#f0ece0", "#c83a2a", "#3a8a4a", "#e8b830")]
+
+
+def jade_hall(s, look):
+    house(s, 116, 124, 60, 80, y=48, m=MUD, windows=[(56, 6, 8, 14)], door=(0, 40, 46), shape="round")
+    aivan(s, 116, 120, 48, 50, deep=20)
+    for x in (72, 160):
+        stall(s, x, 42, 10, "jade", look.awnings[2 if x > 100 else 1], h=42)
+
+
+def stupa_crown(s, near, mid, top):
+    for x in (104, 296):
+        stupa(s, x, near + 24, 20, z=top + 4, m=WHITE, base=MUD, steps=1, spire="rings")
+    s.box(148, 252, near + 6, near + 40, top, top + 22, MUD)
+    crenels(s, 148, 252, near + 4, top + 22, MUD, 7, 4)
+    bunting(s, (120, near + 10, top + 50), (280, near + 10, top + 50), 16, PRAYER, every=9, size=7)
+
+
+def khotan_back(s, look):
+    stupa(s, 158, 126, 26, z=8, m=MUDDOME, base=MUD, tall=1.05)
+    stupa(s, 540, 126, 19, z=10, m=WHITE, base=MUD, spire="rings")
+
+
+def khotan_front(s, look):
+    stupa(s, 112, 86, 14, z=8, m=WHITE, base=MUD, spire="rings")
+    hall(s, 566, 92, 30, 12, MUD, m=MUDDOME, ribs=0, drum=6, band=TRIM)
+
+
+# Tibet: whitewashed walls leaning inward, a dark red frieze, black-framed windows and gold on the roofs.
+BLACK = mat("#3a2a2c", "plain")
+TIBET = Look(house=[PLASTER, PLASTER, mat("#e4d4b4", "adobe", -.2)], trim=BLACK, shape="batter", frieze=MAROON, paving=mat("lime", "paving", -.6), garden=PLASTER, cope=MAROON,
+             trees=["poplar", "pine"], goods=["pots", "bread", "carpet", "spice", "books"], awnings=[("#8a2a22", "#e0c060"), ("#2a4a7a", "#e8e0c8"), ("#c8a030", "#8a2a22")],
+             wall=PLASTER, square=True, crenel="square", gate="rect", beams=False)
+GILT = mat("gold", "rooftile", -.6)
+
+
+def chorten(s, look):
+    s.box(196, 296, 40, 108, 0, 10, PLASTER)
+    stupa(s, 246, 74, 34, z=10, spire="rings", ring=GOLD, tall=1.0)
+    for x in (206, 286):
+        s.turned(x, 34, [(3, 0), (3, 4), (6, 5), (6, 21), (3, 22), (1, 27)], GOLD, n=14)
+    bunting(s, (200, 40, 70), (246, 64, 138), 8, PRAYER, every=7)
+    bunting(s, (246, 64, 138), (294, 40, 70), 8, PRAYER, every=7)
+
+
+def monastery(s, look):
+    house(s, 116, 126, 66, 78, y=44, m=PLASTER, windows=[(48, 5, 10, 18)], door=(0, 34, 44), **{**TIBET.dress(), "frieze": MAROON})
+    s.box(76, 156, 56, 96, 80, 106, MAROON)
+    roof(s, 78, 154, 58, 94, 106, 18, GILT, over=9, curl=7, ridge=.6, fascia=REDDARK)
+    for x in (60, 172):
+        s.turned(x, 46, [(4, 84), (4, 98), (2, 99), (.4, 106)], GOLD, n=12)
+    for i in range(9):
+        x = 60 + i * 6
+        if x < 92 or x > 140:
+            s.cyl(x, 40, 2.4, 14, 24, GOLD, n=10)
+    for i in range(6):
+        s.cyl(142 + i * 6, 40, 2.4, 14, 24, GOLD, n=10)
+    s.box(134, 176, 39, 43, 10, 13, WOOD)
+    s.box(56, 98, 39, 43, 10, 13, WOOD)
+
+
+def tibet_crown(s, near, mid, top):
+    s.box(70, 330, near - 2, near + 46, top, top + 18, MAROON)
+    s.box(68, 332, near - 4, near + 48, top + 18, top + 22, PLASTER)
+    s.box(140, 260, near + 8, near + 44, top + 22, top + 36, MAROON)
+    roof(s, 144, 256, near + 8, near + 44, top + 36, 18, GILT, over=11, curl=8, ridge=.6)
+    for x in (90, 310):
+        s.turned(x, near + 10, [(6, top + 22), (6, top + 42), (3, top + 43), (4, top + 47), (.4, top + 55)], GOLD, n=14)
+    bunting(s, (90, near + 4, top + 50), (150, near + 4, top + 38), 6, PRAYER, every=9, size=7)
+    bunting(s, (250, near + 4, top + 38), (310, near + 4, top + 50), 6, PRAYER, every=9, size=7)
+
+
+def tibet_face(s, near, x0, x1, top, inner):
+    s.box(104, 296, near - 7, near, 207, 215, WOOD)
+    for i in range(14):
+        s.box(110 + i * 13.3, 116 + i * 13.3, near - 10, near, 215, 221, REDDARK)
+    for x in (91, 309):
+        line = opening("batter", 18, 32, x, 120)
+        s.prism(ccw(line), near - 1.4, near, PANE, lit=1.0)
+        s.ring(line, grown(line, 4), near - 2.4, near, BLACK)
+
+
+def tibet_back(s, look):
+    house(s, 158, 78, 26, 50, y=100, z=18, windows=[(34, 8, 3, 7), (18, 8, 3, 7)], foot=40, k=.4, m=PLASTER, **{**TIBET.dress()})
+    s.box(134, 182, 108, 126, 68, 88, MAROON)
+    roof(s, 136, 180, 108, 126, 88, 8, GILT, over=5, curl=4, ridge=.6)
+    stupa(s, 540, 126, 18, z=12, spire="rings", ring=GOLD)
+
+
+def tibet_front(s, look):
+    stupa(s, 112, 86, 14, z=8, spire="rings", ring=GOLD)
+    stupa(s, 566, 86, 11, z=8, spire="rings", ring=GOLD)
+    bunting(s, (112, 84, 62), (206, 84, 34), 6, PRAYER, every=5, size=3)
+
+
+# Persia: brick and mud, wind towers and turquoise.
+PERSIA = Look(trees=["cypress", "tree", "poplar"], goods=["carpet", "melon", "spice", "bread", "pots"], awnings=[TEALS, REDS, BLUES])
+
+
+def windcatcher(s, x, y, z, w, h, m=MUD):
+    s.box(x - w / 2, x + w / 2, y, y + w * .8, z, z + h, m)
+    for i in range(4):
+        a = x - w / 2 + w * (.1 + .22 * i)
+        s.box(a, a + w * .14, y - .7, y + 1, z + h * .5, z + h * .92, PANE)
+    s.box(x - w / 2 - 1, x + w / 2 + 1, y - 1.4, y + w * .8 + 1, z + h, z + h + 2, TRIM)
+
+
+def persian_school(s, look):
+    house(s, 246, 104, 60, 66, y=48, m=BRICK, windows=[(40, 7, 7, 14)], beams=False)
+    dome(s, 246, 92, 66, 28, drum=14, ribs=0, m=mat("turq", "glaze", -.8))
+    pishtaq(s, 246, 28, 60, 96, 26, towers=False)
+    for x in (206, 286):
+        minaret(s, x, 60, 60, 74, 6)
+
+
+def bazaar(s, look):
+    house(s, 116, 128, 80, 58, y=38, m=BRICK, beams=False, windows=[], door=(0, 46, 50))
+    for i in range(4):
+        dome(s, 70 + i * 31, 66, 60, 14, m=mat("mud", "brick", .1), ribs=0, drum=4, band=TRIM)
+    windcatcher(s, 164, 84, 50, 22, 72)
+    stall(s, 70, 40, 12, "carpet", look.awnings[1], h=44)
+    stall(s, 164, 40, 12, "spice", look.awnings[0], h=44)
+
+
+def persian_face(s, near, x0, x1, top, inner):
+    s.prism([(x0 + 10, 20), *[p if p[1] > 20 else (p[0], 20) for p in inner], (x1 - 10, 20), (x1 - 10, top - 8), (x0 + 10, top - 8)], near - 2, near + 1, mat("mud", "tile", .3))
+    s.box(x0 + 10, x1 - 10, near - 3.4, near, top - 21, top - 7, BIGSCRIPT)
+    for a, b in ((x0 + 10, x0 + 18), (x1 - 18, x1 - 10)):
+        s.box(a, b, near - 3.4, near, 20, top - 21, TURQ)
+
+
+def persian_crown(s, near, mid, top):
+    for x in (96, 304):
+        s.cyl(x, near + 24, 17, top, top + 14, BRICK)
+        s.cyl(x, near + 24, 17.6, top + 4, top + 10, TURQ)
+        dome(s, x, near + 24, top + 14, 19, ribs=14, tall=1.15)
+    for i in range(5):
+        x = 148 + i * 26
+        pierced(s, x - 11, x + 11, near + 10, near + 40, top, top + 26, BRICK, [arch(13, 19, x, top + 2)], deep=6, back=PANE, frame=1.6, trim=TURQ, lit=.8)
+    s.box(134, 266, near + 7, near + 42, top + 26, top + 29, TRIM)
+
+
+def persian_back(s, look):
+    minaret(s, 92, 126, 10, 92, 4)
+    minaret(s, 478, 126, 20, 86, 4)
+    dome(s, 158, 133, 50, 22, drum=12, ribs=0, m=mat("turq", "glaze", -.8))
+    pishtaq(s, 158, 98, 34, 52, 12, z=16, k=.5)
+    for x in (532, 556, 600):
+        windcatcher(s, x, 118, 20, 11, 48)
+
+
+def persian_front(s, look):
+    hall(s, 112, 92, 34, 14, BRICK, drum=8, ribs=0, m=mat("turq", "glaze", -.8))
+    windcatcher(s, 140, 92, 16, 11, 40)
+    for i in range(5):
+        dome(s, 536 + i * 14, 84, 22, 7, m=mat("mud", "brick", .1), ribs=0, drum=2, band=TRIM, finial=False)
+
+
+# Baghdad: brick, palms and the caliph's green dome.
+BAGHDAD = Look(trees=["palm", "palm", "palm", "cypress"], goods=["books", "spice", "silk", "pots", "fruit"], awnings=[("#347050", "#e8e0c8"), ("#8a2a22", "#e8d8b0"), ("#2a3a6a", "#d8c8a0")])
+GREENDOME = mat("jade", "glaze", -.4)
+
+
+def caliph_mosque(s, look):
+    house(s, 246, 106, 56, 62, y=56, m=BRICK, beams=False, windows=[(36, 7, 8, 16)], crenels=5)
+    dome(s, 246, 84, 62, 32, m=GREENDOME, ribs=0, drum=14, band=GREEN, tall=1.25)
+    pierced(s, 216, 276, 28, 56, 0, 78, BRICK, [arch(36, 58, 246, 0)], deep=20, back=DEEP, frame=3, trim=mat("jade", "plain", .4))
+    s.box(214, 278, 26, 29, 78, 82, TRIM)
+    s.lamp(246, 20, 32, 40)
+
+
+def wisdom(s, look):
+    """The House of Wisdom: two storeys of arches, books in the lower and scholars' lamps in the upper."""
+    holes = [arch(17, 34, 64 + i * 26, 4) for i in range(5)] + [arch(15, 26, 64 + i * 26, 50) for i in range(5)]
+    pierced(s, 48, 184, 42, 104, 0, 84, BRICK, holes, deep=12, back=DEEP, frame=2.2, trim=TRIM)
+    s.box(46, 186, 40, 44, 42, 46, mat("jade", "plain", .3))
+    s.box(46, 186, 40, 106, 84, 88, TRIM)
+    crenels(s, 48, 184, 40, 88, TRIM, 6, 3, "round")
+    dome(s, 116, 76, 86, 20, m=GREENDOME, ribs=0, drum=8, band=GREEN)
+    stall(s, 72, 42, 12, "books", look.awnings[0], h=38)
+    stall(s, 160, 42, 12, "books", look.awnings[2], h=38)
+    palm(s, 196, 24, 118)
+
+
+def green_crown(s, near, mid, top):
+    pierced(s, 132, 268, near + 6, near + 60, top, top + 22, BRICK, [arch(15, 15, 146 + i * 21.6, top + 3) for i in range(6)], deep=7, frame=1.8, lit=.8)
+    s.box(130, 270, near + 3, near + 62, top + 22, top + 25, TRIM)
+    dome(s, 200, near + 34, top + 24, 40, m=GREENDOME, ribs=0, drum=0, tall=1.05)
+
+
+def baghdad_face(s, near, x0, x1, top, inner):
+    s.box(x0 + 8, x1 - 8, near - 3, near, top - 22, top - 7, mat("jade", "script", -.6, size=2))
+    for a, b in ((x0 + 6, x0 + 20), (x1 - 20, x1 - 6)):
+        for z in (40, 84, 128, 172):
+            line = arch(12, 32, (a + b) / 2, z)
+            s.prism(ccw(line), near - 1.4, near, mat("mud", "brick", -1))
+            s.ring(line, grown(line, 2), near - 2.6, near, TRIM)
+
+
+def baghdad_back(s, look):
+    dome(s, 158, 130, 52, 24, m=GREENDOME, ribs=0, drum=12, band=GREEN, tall=1.25)
+    house(s, 158, 52, 34, 40, y=108, z=14, m=BRICK, beams=False, windows=[(24, 6, 3, 7)], foot=40, k=.4)
+    # The spiral minaret.
+    for i in range(6):
+        s.cyl(562, 128, 17 - i * 2.4, 8 + i * 13, 21 + i * 13, BRICK, top=16.4 - i * 2.4)
+        s.cyl(562, 128, 17.6 - i * 2.4, 19 + i * 13, 21 + i * 13, TRIM)
+    minaret(s, 222, 126, 16, 92, 4)
+
+
+def baghdad_front(s, look):
+    hall(s, 112, 92, 34, 14, BRICK, m=GREENDOME, ribs=0, drum=8, band=GREEN)
+    hall(s, 570, 92, 30, 11, BRICK, m=GREENDOME, ribs=0, drum=7, band=GREEN)
+
+
+# Syria and Egypt: pale limestone, stone domes, stripes and palms.
+SYRIA = Look(house=[LIME, LIME, mat("#d8c4a0", "stone")], trim=mat("lime", "plain", .5), shape="round", trees=["palm", "cypress", "tree"], goods=["spice", "pots", "silk", "fruit", "books"],
+             awnings=[("#3a5a8a", "#e8e0c8"), ("#8a2a22", "#e8d8b0"), ("#6a7a3a", "#e8d8b0")], wall=LIME, square=True, crenel="square", gate="round", beams=False, garden=LIME, cope=mat("lime", "plain", .5),
+             paving=mat("lime", "paving", -.6), deck=mat("lime", "adobe"))
+ABLAQ = mat("lime", "ablaq", .2, other="#6a5a54", course=4)
+STONEDOME = mat("lime", "adobe", .3)
+
+
+def khan(s, look):
+    s.box(196, 296, 52, 108, 0, 74, LIME)
+    pierced(s, 208, 284, 32, 50, 0, 90, ABLAQ, [arch(38, 62, 246, 0)], deep=14, back=DEEP, frame=3, trim=mat("lime", "plain", .7))
+    for i in range(3):
+        line = opening("round", 8, 13, 224 + i * 22, 70)
+        s.prism(ccw(line), 31, 34, PANE, lit=1.0)
+    s.box(204, 288, 30, 52, 90, 94, SYRIA.trim)
+    crenels(s, 204, 288, 30, 94, LIME, 6, 3)
+    dome(s, 246, 76, 74, 26, m=STONEDOME, ribs=0, drum=10, band=ABLAQ)
+    s.lamp(246, 24, 36, 40)
+
+
+def arcade(s, look):
+    holes = [opening("round", 20, 44, 66 + i * 25, 2) for i in range(5)]
+    pierced(s, 50, 182, 40, 100, 0, 60, LIME, holes, deep=14, back=DEEP, frame=2.4, trim=ABLAQ)
+    s.box(48, 184, 38, 102, 60, 64, SYRIA.trim)
+    for i in range(3):
+        dome(s, 78 + i * 38, 70, 62, 16, m=STONEDOME, ribs=0, drum=5, band=SYRIA.trim)
+    loft(s, 182, 84, [(12, 40), (11, 128)], SQUARE, LIME)
+    s.box(168, 196, 70, 98, 128, 132, SYRIA.trim)
+    pierced(s, 173, 191, 75, 93, 132, 148, LIME, [opening("round", 8, 11, 182, 134)], deep=4, frame=1.2, lit=1)
+    dome(s, 182, 84, 148, 8, m=STONEDOME, ribs=0)
+    stall(s, 78, 44, 12, "spice", look.awnings[1], h=38)
+    stall(s, 152, 44, 12, "fruit", look.awnings[0], h=38)
+
+
+def stone_crown(s, near, mid, top):
+    s.box(150, 250, near + 8, near + 44, top, top + 24, LIME)
+    crenels(s, 150, 250, near + 6, top + 24, LIME, 8, 4)
+    for i in range(3):
+        line = opening("round", 9, 15, 174 + i * 26, top + 5)
+        s.prism(ccw(line), near + 6.6, near + 9, PANE, lit=1.0)
+        s.ring(line, grown(line, 2), near + 5.6, near + 9, SYRIA.trim)
+    for i in range(8):
+        x = 90 + i * 31.4
+        s.box(x - 6, x + 6, near - 9, near, top - 16, top, LIME)
+        s.box(x - 4, x + 4, near - 9.4, near - 8, top - 16, top - 10, DEEP)
+    flag(s, 200, near + 26, top + 24, 40, mat("#3f8f4f", "plain", .4))
+
+
+def stone_face(s, near, x0, x1, top, inner):
+    for x in (91, 309):
+        s.cyl(x, near - 1, 11, 96, 98, SYRIA.trim)
+        s.prism(ccw(opening("round", 18, 34, x, 130)), near - 1.2, near, mat("lime", "stone", -1.4))
+        s.ring(opening("round", 18, 34, x, 130), opening("round", 24, 38, x, 129), near - 2.6, near, ABLAQ)
+
+
+def syria_back(s, look):
+    loft(s, 150, 126, [(7, 0), (6.4, 100)], SQUARE, LIME)
+    s.box(141, 159, 117, 135, 100, 103, SYRIA.trim)
+    s.cyl(150, 126, 5, 103, 112, LIME)
+    dome(s, 150, 126, 112, 5, m=STONEDOME, ribs=0)
+    for i in range(9):
+        column(s, 492 + i * 13, 112, 20, 56, 2.4, LIME)
+    s.box(486, 602, 109, 116, 76, 82, SYRIA.trim)
+    hall(s, 208, 128, 48, 15, LIME, m=STONEDOME, ribs=0, drum=8, band=SYRIA.trim)
+
+
+def syria_front(s, look):
+    hall(s, 112, 92, 34, 14, LIME, m=STONEDOME, ribs=0, drum=8, band=SYRIA.trim)
+    hall(s, 140, 92, 28, 8, LIME, m=STONEDOME, ribs=0, drum=5, band=SYRIA.trim)
+    hall(s, 566, 92, 30, 12, LIME, m=STONEDOME, ribs=0, drum=7, band=SYRIA.trim)
+
+
+# India: red sandstone, curved temple towers, kiosks on the roofs.
+INDIA = Look(house=[SANDSTONE, SANDSTONE, mat("#e0a878", "adobe"), PLASTER], trim=mat("sand", "plain", .6), trees=["tree", "tree", "palm"], goods=["spice", "fruit", "silk", "pots", "spice"],
+             awnings=[("#d8802a", "#f0d060"), ("#b82a48", "#f0c0a0"), ("#3a8a5a", "#f0e0b0")], wall=SANDSTONE, crenel="round", garden=SANDSTONE, cope=mat("sand", "plain", .6), beams=False,
+             paving=mat("sand", "paving", -.3), deck=mat("sand", "adobe"))
+CARVED = mat("sand", "ribs", 0)
+
+
+def nagara(s, look):
+    s.box(194, 298, 36, 110, 0, 12, SANDSTONE)
+    shikhara(s, 246, 78, 58, 132, z=12)
+    for x in (212, 280):
+        shikhara(s, x, 84, 24, 72, z=12)
+    pierced(s, 222, 270, 30, 60, 12, 50, SANDSTONE, [arch(20, 30, 246, 12)], deep=12, back=DEEP, frame=2.4, trim=INDIA.trim)
+    for i in range(5):
+        s.box(220 + i * 5, 272 - i * 5, 30 + i * 4, 60, 50 + i * 5, 55 + i * 5, CARVED)
+    for i in range(4):
+        s.box(232, 260, 27 - i * 3, 32, 0, 12 - i * 3, INDIA.trim)
+    flag(s, 246, 78, 146, 22, mat("#e8802a", "plain", .5))
+    s.lamp(246, 28, 30, 34)
+
+
+def haveli(s, look):
+    house(s, 116, 126, 60, 88, y=44, m=SANDSTONE, windows=[(58, 5, 9, 17)], door=(0, 34, 50), **INDIA.dress())
+    for x in (78, 154):
+        s.box(x - 13, x + 13, 32, 46, 48, 51, INDIA.trim)
+        for dx in (-11, 0, 11):
+            s.cyl(x + dx, 34, 1.2, 51, 70, INDIA.trim, n=8)
+        s.box(x - 13, x + 13, 33, 34.4, 51, 58, LATTICE, lit=1.0)
+        dome(s, x, 39, 70, 13, m=SANDSTONE, ribs=0, tall=.7)
+    for x in (66, 116, 166):
+        chhatri(s, x, 58, 94, 11)
+    stall(s, 72, 40, 12, "spice", look.awnings[0], h=38)
+    stall(s, 162, 40, 12, "silk", look.awnings[1], h=38)
+
+
+def india_crown(s, near, mid, top):
+    for x, r in ((96, 17), (148, 13), (200, 20), (252, 13), (304, 17)):
+        chhatri(s, x, near + 24, top + 4, r, top=PLASTER if x == 200 else None)
+
+
+def india_face(s, near, x0, x1, top, inner):
+    s.box(x0 + 6, x1 - 6, near - 3, near, top - 20, top - 8, CARVED)
+    for x in (91, 309):
+        for z in (54, 130):
+            s.box(x - 12, x + 12, near - 10, near, z, z + 4, INDIA.trim)
+            line = arch(14, 26, x, z + 6)
+            s.prism(ccw(line), near - 1.4, near, PANE, lit=1.0)
+            s.ring(line, grown(line, 3), near - 3, near, INDIA.trim)
+            s.box(x - 14, x + 14, near - 11, near, z + 36, z + 39, INDIA.trim)
+    for x in (120, 280):
+        s.ball(x, near - 4, 190, 8, INDIA.trim, squash=.9)
+
+
+def india_back(s, look):
+    shikhara(s, 158, 128, 40, 100, z=6)
+    shikhara(s, 186, 128, 22, 60, z=10)
+    stupa(s, 548, 128, 24, z=8, ring=mat("#a83a2a", "plain"))
+    for x in (480, 610):
+        chhatri(s, x, 120, 54, 8)
+
+
+def india_front(s, look):
+    shikhara(s, 112, 86, 28, 62, z=0)
+    chhatri(s, 566, 92, 34, 9)
+    chhatri(s, 596, 92, 30, 7)
+
+
+# Anatolia: stone houses under red tiles, Seljuk cones and small churches.
+ANATOLIA = Look(house=[LIME, PLASTER, mat("#d8c4a0", "stone"), TIMBER2], trim=mat("marble", "plain", .5), shape="round", tile=TERRA, over=7, trees=["cypress", "cypress", "tree", "pine"],
+                goods=["silk", "fruit", "pots", "bread", "carpet"], awnings=[("#8a2a22", "#e8d8b0"), ("#2a4a6a", "#e8e0c8"), ("#6a3a6a", "#e0c8b0")], wall=MARBLE, square=True, crenel="square",
+                gate="round", beams=False, garden=LIME, cope=TERRA, paving=mat("marble", "paving", -.7))
+CONE = mat("lead", "ribbed", -.3)
+
+
+def cone(s, x, y, z, r, h, drum=0.0, m=LIME, top=CONE, plan=OCTAGON):
+    loft(s, x, y, [(r, z), (r, z + drum)], plan, m)
+    loft(s, x, y, [(r * 1.12, z + drum), (r * 1.12, z + drum + 1.5), (.02, z + drum + h)], plan, top)
+    s.ball(x, y, z + drum + h, max(.8, r * .08), GOLD, sub=1)
+
+
+def seljuk(s, look):
+    s.box(200, 292, 46, 106, 0, 62, LIME)
+    cone(s, 268, 78, 62, 20, 36, drum=16)
+    loft(s, 218, 72, [(8, 40), (7, 112)], OCTAGON, REDBRICK)
+    s.cyl(218, 72, 11, 112, 116, ANATOLIA.trim)
+    cone(s, 218, 72, 116, 6, 18, drum=10)
+    pierced(s, 220, 272, 32, 50, 0, 80, mat("marble", "ribs", .1), [arch(26, 50, 246, 0)], deep=12, back=DEEP, frame=5, trim=mat("marble", "tile", .3))
+    s.box(217, 275, 30, 52, 80, 84, ANATOLIA.trim)
+    s.lamp(246, 24, 30, 36)
+
+
+def fountain_square(s, look):
+    home(s, look, 80, 62, 80, y=54, yaw=6, door=(0, 26, 42))
+    home(s, look, 152, 62, 92, y=58, yaw=-7, door=(8, 26, 42))
+    s.cyl(116, 20, 17, 0, 8, MARBLE, n=8)
+    s.cyl(116, 20, 14.6, 8, 8.6, WATER, n=8)
+    column(s, 116, 20, 0, 30, 3, MARBLE)
+    s.cyl(116, 20, 7, 24, 27, MARBLE, top=9)
+    tree(s, 176, 22, 84)
+    stall(s, 66, 40, 10, "fruit", look.awnings[0], h=44)
+
+
+def tiled_towers(m, tile=TERRA, square=True, h=150):
+    def towers(s, far):
+        for x in (50, 350):
+            loft(s, x, far + 24, [(36, -6), (34, h)], SQUARE if square else OCTAGON, m)
+            for dx, z in ((-12, h - 38), (12, h - 38), (0, h - 80)):
+                line = opening("round", 9, 18, x + dx, z)
+                y = far + 24 - 35
+                s.prism(ccw(line), y - 1.6, y + 6, PANE, lit=float(s.rng.random() < .7))
+                s.ring(line, grown(line, 2), y - 2.6, y + 4, ANATOLIA.trim)
+            roof(s, x - 34, x + 34, far - 10, far + 58, h, 30, tile, over=5, ridge=.02)
+    return towers
+
+
+def anatolia_crown(s, near, mid, top):
+    s.box(142, 258, near + 6, near + 44, top, top + 26, MARBLE)
+    for i in range(5):
+        line = opening("round", 9, 16, 158 + i * 21, top + 5)
+        s.prism(ccw(line), near + 4.6, near + 7, PANE, lit=1.0)
+        s.ring(line, grown(line, 2), near + 3.6, near + 7, ANATOLIA.trim)
+    roof(s, 142, 258, near + 6, near + 44, top + 26, 24, TERRA, over=7, ridge=.7)
+
+
+def banded(s, near, x0, x1, top, inner):
+    for z in range(30, int(top) - 10, 34):
+        for a, b in ((x0 - 1, 104), (296, x1 + 1)):
+            s.box(a, b, near - 1.4, near, z, z + 9, REDBRICK)
+
+
+def anatolia_back(s, look):
+    dome(s, 158, 130, 46, 20, m=LEADROOF, ribs=0, drum=12, band=REDBRICK, tall=.85)
+    house(s, 158, 54, 30, 32, y=108, z=14, m=LIME, windows=[(18, 6, 3, 7)], foot=40, k=.4, beams=False, shape="round", trim=ANATOLIA.trim)
+    cone(s, 540, 128, 10, 14, 32, drum=54)
+    loft(s, 600, 126, [(8, 0), (7.6, 84)], SQUARE, MARBLE)
+    crenels(s, 592, 608, 118, 84, MARBLE, 3, 2)
+
+
+def anatolia_front(s, look):
+    cone(s, 112, 92, 24, 11, 22, drum=12)
+    hall(s, 566, 92, 32, 12, LIME, m=LEADROOF, ribs=0, drum=8, band=REDBRICK, tall=.85)
+
+
+# Constantinople: marble porticoes, banded walls, lead domes and the harbour.
+CONSTANTINOPLE = Look(**{**ANATOLIA.__dict__, "house": [LIME, PLASTER, REDBRICK, mat("#d8b8a0", "stone")], "goods": ["silk", "silk", "pots", "fruit", "bread"], "trees": ["cypress", "tree"],
+                         "awnings": [("#6a1a3a", "#d8b060"), ("#2a3a6a", "#e8e0c8"), ("#8a2a22", "#e8d8b0")]})
+BANDS = mat("marble", "ablaq", .1, other="#a4523c", course=5)
+
+
+def church(s, look):
+    s.box(200, 292, 52, 108, 0, 54, BANDS)
+    for x in (212, 280):
+        dome(s, x, 66, 54, 12, m=LEADROOF, ribs=0, drum=8, band=REDBRICK, tall=.85)
+    s.cyl(246, 78, 24, 54, 74, BANDS)
+    for i in range(7):
+        a = math.pi * (1.12 + .76 * i / 6)
+        x, y = 246 + 24 * math.cos(a), 78 + 24 * math.sin(a)
+        s.box(x - 2, x + 2, y - 1, y + 2, 58, 70, PANE, lit=1.0)
+    dome(s, 246, 78, 74, 26, m=LEADROOF, ribs=0, tall=.85)
+    pierced(s, 218, 274, 36, 58, 0, 52, BANDS, [opening("round", 24, 40, 246, 0)], deep=12, back=DEEP, frame=3, trim=GOLD)
+    gable(s, 216, 276, 36, 58, 52, 16, TERRA, over=3, front=True, wall=mat("gold", "tile", -.4))
+    s.lamp(246, 28, 28, 36)
+
+
+def portico(s, look):
+    house(s, 116, 126, 50, 92, y=56, m=LIME, windows=[(68, 7, 8, 15)], **{**ANATOLIA.dress(), "tall": 20})
+    s.box(50, 182, 55, 57, 0, 48, mat("redbrick", "plain", -.8))
+    for x in (70, 116, 162):
+        line = opening("round", 24, 36, x, 0)
+        s.prism(ccw(line), 53, 56, DEEP, lit=1.0)
+        s.lamp(x, 42, 30, 26)
+    for i in range(7):
+        column(s, 54 + i * 20.7, 26, 0, 54, 3.2, MARBLE)
+    s.box(48, 184, 21, 58, 54, 60, MARBLE)
+    gable(s, 48, 184, 21, 58, 60, 9, TERRA, over=2)
+    goods(s, 62, 88, 32, 14, "silk")
+    s.box(60, 90, 32, 46, 0, 14, WOOD)
+    goods(s, 142, 170, 32, 14, "pots")
+    s.box(140, 172, 32, 46, 0, 14, WOOD)
+
+
+def golden_towers(s, far):
+    for x in (50, 350):
+        tower(s, x, far + 24, 38, 186, MARBLE, square=True, size=9)
+        for z in (40, 86, 132):
+            loft(s, x, far + 24, [(38.6 - z * .015, z), (38.4 - z * .015, z + 10)], SQUARE, REDBRICK)
+        line = opening("round", 18, 40, x, 60)
+        s.prism(ccw(line), far - 16, far - 12, GOLD)
+        s.ring(line, grown(line, 4), far - 17, far - 12, ANATOLIA.trim)
+
+
+def golden_crown(s, near, mid, top):
+    s.box(150, 250, near + 6, near + 40, top, top + 18, MARBLE)
+    s.box(158, 242, near + 3, near + 7, top + 3, top + 14, GOLD)
+    # An emperor's chariot drawn by four, all gilded.
+    for i in range(4):
+        x = 172 + i * 12
+        s.ball(x, near + 20, top + 32, 6, GOLD, squash=.7)
+        s.ball(x + 6, near + 18, top + 39, 3.2, GOLD)
+        for dx in (-3, 3):
+            s.rod((x + dx, near + 20, top + 18), (x + dx, near + 20, top + 30), 1, GOLD, n=5)
+    s.turned(226, near + 20, [(6, top + 18), (7, top + 30), (4, top + 36), (5, top + 46), (3, top + 50), (3.4, top + 54), (.5, top + 58)], GOLD, n=14)
+
+
+def harbour(s, look):
+    dome(s, 158, 132, 46, 26, m=LEADROOF, ribs=0, drum=12, band=REDBRICK, tall=.8)
+    s.box(126, 190, 104, 150, -30, 46, BANDS)
+    for x in (134, 182):
+        dome(s, x, 112, 44, 9, m=LEADROOF, ribs=0, drum=5, band=REDBRICK, tall=.8)
+    column(s, 540, 126, 6, 100, 5, MARBLE)
+    s.turned(540, 126, [(3, 106), (4, 112), (2.6, 118), (.6, 122)], GOLD, n=10)
+    for i in range(12):
+        x = 420 + i * 15
+        pierced(s, x - 7.5, x + 7.5, 116, 122, -20, 54, LIME, [opening("round", 9, 20, x, 30), opening("round", 9, 18, x, 8)], deep=2, frame=0, clear=True)
+
+
+def harbour_front(s, look):
+    hall(s, 112, 92, 34, 13, BANDS, m=LEADROOF, ribs=0, drum=8, band=REDBRICK, tall=.85)
+    ground(s, 474, 680, -4, 44, WATER, z=2)
+    for x, y, n in ((510, 26, 34), (560, 14, 44), (612, 28, 34), (652, 16, 38)):
+        boat(s, x, y, n, mat("#ece0c4" if n < 40 else "#b84a3a", "cloth", .4), z=3)
+    s.box(474, 670, 40, 46, -4, 8, LIME)
+
+
+def sea_walls(s, look):
+    # The great double wall on the landward side.
+    s.box(14, 468, 26, 31, -4, 15, MARBLE)
+    crenels(s, 14, 468, 26, 15, MARBLE, 3.5, 2)
+    for i in range(12):
+        tower(s, 34 + i * 38, 28, 6, 19, MARBLE, square=True, size=2.4)
+    for z in (8, 17):
+        s.box(14, 666, 43.4, 44, z, z + 2.4, REDBRICK)
+
+
+def persia_gate(s, look):
+    pishtaq(s, 340, 36, 38, 44, 14, k=.5)
+
+
+SIZES = {"street-a": (480, 200), "street-b": (480, 200), "gate": (400, 360), "skyline": (680, 220)}
+
+
+def town(look, seed, a, b, gate_, back, front, **scape):
+    return {"street-a": (seed, lambda s: first(s, look, a)), "street-b": (seed + 1, lambda s: second(s, look, b)), "gate": (seed + 2, lambda s: portal(s, look, **gate_)),
+            "skyline": (seed + 3, lambda s: townscape(s, look, back, front, **scape))}
+
+
+SIDES = dict(clear_back=[(132, 184), (518, 562)], clear_front=[(84, 142), (540, 594)])
+TOWNS = {
+    "samarkand": {"street-a": (75, street_a), "street-b": (76, street_b), "gate": (73, gate), "skyline": (71, skyline)},
+    "china": town(CHINA, 141, temple_gate, wine_house, dict(crown=tile_crown(1), hole="round", face=name_board), china_back, china_front, gate=china_gate, **SIDES),
+    "changan": town(CHANGAN, 151, bell_tower, grand_house, dict(crown=tile_crown(2, h=17, tall=17), hole="round", face=name_board, towers=changan_towers), changan_back, changan_front, gate=changan_gate,
+                    clear_back=[(104, 208), (518, 562), (584, 640)], clear_front=[(76, 142), (540, 604)]),
+    "dunhuang": town(DUNHUANG, 161, cave_temple, scripture_hall, dict(crown=tile_crown(1, w=170, lanterns=False, h=28), hole="round"), dunhuang_back, dunhuang_front, gate=china_gate,
+                     clear_back=[(20, 300)], clear_front=[(546, 590)]),
+    "tarim": town(TARIM, 171, tarim_mosque, trellis_inn, dict(crown=mud_crown, hole="round", face=beams_face), tarim_back, tarim_front, **SIDES),
+    "khotan": town(KHOTAN, 181, rawak, jade_hall, dict(crown=stupa_crown, hole="round", face=beams_face), khotan_back, khotan_front, **SIDES),
+    "tibet": town(TIBET, 191, chorten, monastery, dict(crown=tibet_crown, hole="rect", face=tibet_face, plain=True, ring=REDDARK, niche=MAROON), tibet_back, tibet_front,
+                  clear_back=[(114, 202), (518, 562)], clear_front=[(90, 134), (548, 586)]),
+    "persia": town(PERSIA, 201, persian_school, bazaar, dict(crown=persian_crown, ring=TURQ, face=persian_face), persian_back, persian_front, gate=persia_gate, **SIDES),
+    "baghdad": town(BAGHDAD, 211, caliph_mosque, wisdom, dict(crown=green_crown, ring=mat("jade", "plain", .4), face=baghdad_face), baghdad_back, baghdad_front, gate=persia_gate, **SIDES),
+    "syria": town(SYRIA, 221, khan, arcade, dict(crown=stone_crown, hole="round", ring=ABLAQ, face=stone_face), syria_back, syria_front, **SIDES),
+    "india": town(INDIA, 231, nagara, haveli, dict(crown=india_crown, face=india_face), india_back, india_front, **SIDES),
+    "anatolia": town(ANATOLIA, 241, seljuk, fountain_square, dict(crown=anatolia_crown, hole="round", ring=BANDS, face=banded, plain=True, towers=tiled_towers(MARBLE)), anatolia_back, anatolia_front, **SIDES),
+    "constantinople": town(CONSTANTINOPLE, 251, church, portico, dict(crown=golden_crown, hole="round", ring=GOLD, face=banded, towers=golden_towers, door=GOLD), harbour, harbour_front, gate=sea_walls,
+                           clear_back=[(120, 196), (412, 600)], clear_front=[(84, 142), (474, 680)], side=(14, 666)),
+}
 
 if __name__ == "__main__":
-    args = sys.argv[sys.argv.index("--") + 1:]
-    out = Path(args[0])
-    out.mkdir(parents=True, exist_ok=True)
-    for name in args[1:] or PICTURES:
-        w, h, seed, build = PICTURES[name]
-        s = Scene(w, h, seed)
-        build(s)
-        setup(s)
-        shoot(s, out, name)
-        # Each run lists its own materials, as their numbers depend on what was built.
-        (out / f"{name}.json").write_text(json.dumps(SPECS))
-        print("shot", name, len(bpy.data.objects))
+    run({f"{look}-{part}": (*SIZES[part], *made) for look, parts in TOWNS.items() for part, made in parts.items()})
