@@ -2,8 +2,8 @@
 road's verge, and the verge turning into the dark bank in front. ride.js draws it in thin rows, each a little faster than
 the one above, so it holds only low streaks: anything tall would be torn.
 
-Run from the mod directory with python3 tools/ride_blend.py after ride_scenery.py, build_ride.py, ride_coast.py or
-ride_lake.py, then ride_hem.py."""
+Run from the mod directory with python3 tools/ride_blend.py after ride_scenery.py, ride_valleys.py, build_ride.py,
+ride_coast.py or ride_lake.py, then ride_hem.py."""
 import numpy as np
 from PIL import Image
 
@@ -23,11 +23,16 @@ def road_of(valley):
         return valley.rsplit("-", 1)[0]
     if valley.startswith("lake-"):
         return "lake-ice" if valley.endswith("-ice") else "lake"
-    return valley
+    return valley.split("-")[0]
 
 
 def load(name):
     im = Image.open(RIDE / f"{name}.png").convert("RGBA")
+    if im.width > 2 * W:
+        # A modelled valley has bare soil, clear of its streams and plants, from row 120 down.
+        a = np.asarray(im.crop((2, 2, 2 * W + 2, 2 * H + 2)).resize((W, H), Image.Resampling.NEAREST)).copy()
+        a[MEET[0] - 2:MEET[1] + 1] = a[140:140 + MEET[1] + 3 - MEET[0]]
+        return a
     return np.asarray(im.crop((1, 1, W + 1, H + 1)) if im.width > W else im)
 
 

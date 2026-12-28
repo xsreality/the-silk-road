@@ -1,4 +1,5 @@
-"""Ride Along's scenery as pixel art: the sky, and the valley, road and near ground of each kind of land.
+"""Ride Along's scenery as pixel art: the sky, the road and near ground of each kind of land, and the valleys of
+farmland and Persia; tools/ride_valleys.py makes the open country.
 
 Run from the mod directory with python3 tools/ride_scenery.py [sky|ground] [NAME ...], where a name is a
 kind of ground such as fields or persia-spring."""
@@ -188,17 +189,17 @@ for season, (f, g, leaves) in {
                                        trees=[("cypress", 5), ("poplar", 4), ("broad", 2)], leaves=leaves,
                                        density=0.8, rocks=0.5)
 # Between green land and the dunes the ground dries in steps: dusty scrub, bare gravel, then gravel under drifting sand.
-# soil is the bare ground where it differs from the grass; tufts and hilltrees scale the grass and the trees on the hills.
+# soil is the bare ground where it differs from the grass; tufts scales the grass.
 GROUNDS.update({
     "dust": dict(fields="a8946c b49e74 9e8a64 c0a87c b09a70", grass="44382a 6e5c3e 9a8250 c4a868 e6cc8e",
                  soil="5e4c3a 84694e a68a62 c2a676 dcc28e", road="74583e 967454 b4946a ceb084 e4c89a f4e0b4",
                  trees=[("bush", 6), ("poplar", 1)], leaves="autumn", density=0.22, rocks=0.8, tufts=0.7),
     "barren": dict(fields="a88a68 b4966e 9c805e c0a27a 94785a", grass="463a30 6a5a44 927c5a b89e72 d8be8e",
                    soil="5a4434 806248 a2825c bc9c72 d4b88a", road="6e5442 8e7058 ae8e6c c8a884 dec29c f0dab6",
-                   trees=[("bush", 1)], leaves="bare", density=0.06, rocks=1.4, tufts=0.3, hilltrees=0, hillrise=13),
+                   trees=[("bush", 1)], leaves="bare", density=0.06, rocks=1.4, tufts=0.3),
     "sand": dict(fields="c8a478 d4b080 bc9870 dcb888 c09c74", grass="4e3c2c 7a6040 a68650 cca668 eccc8c",
                  soil="9a6c44 c08850 dca462 f0bc78 fcd498", road="a87444 c48c52 dca466 eeba7c f8cf92 ffe2aa",
-                 trees=[("bush", 1)], leaves="bare", density=0.03, rocks=0.6, tufts=0.25, drifts=True),
+                 trees=[("bush", 1)], leaves="bare", density=0.03, rocks=0.6, tufts=0.25),
 })
 DUNE = hexes("a94d36 d57539 f6aa50 ffcf75 ffe49b")
 HAZE_LAND = hexes("b6aec4")[0]
@@ -218,7 +219,7 @@ def valley(cfg, seed, top=103, hills=False):
     fields, grass = hexes(cfg["fields"]), ramp(cfg.get("soil", cfg["grass"]), 5)
     if hills:
         # Wooded foothills behind the plain, lit from the west.
-        line = top - 6 - cfg.get("hillrise", 7) * (noise((1, W), (1, 160), seed + 7)[0] * 0.8 + 0.3 * noise((1, W), (1, 40), seed + 8)[0])
+        line = top - 6 - 7 * (noise((1, W), (1, 160), seed + 7)[0] * 0.8 + 0.3 * noise((1, W), (1, 40), seed + 8)[0])
         yy = np.arange(H)[:, None]
         mask = yy >= line[None, :]
         slope = np.gradient(line)
@@ -226,7 +227,7 @@ def valley(cfg, seed, top=103, hills=False):
         pal = grass[:4] * 0.8 + HAZE_LAND * 0.2
         out[mask, :3] = pal[np.broadcast_to(tone, (H, W))[mask]]
         out[mask, 3] = 255
-        for _ in range(cfg.get("hilltrees", 140)):
+        for _ in range(140):
             x = rng.uniform(0, W)
             y = line[int(x) % W] + rng.uniform(2, top + 4 - line[int(x) % W] + 2)
             kind = str(rng.choice([k for k, _ in cfg["trees"]] + ["bush"]))
@@ -265,8 +266,6 @@ def valley(cfg, seed, top=103, hills=False):
     rgb = rgb + (HAZE_LAND - rgb) * 0.5 * depth ** 1.5
     out[ground, :3] = rgb[ground]
     out[ground, 3] = 255
-    if cfg.get("drifts"):
-        drifts(out, top, rng)
     # Lines of trees along hedges, groves and bushes; the nearer the larger, the farther the paler.
     kinds = [k for k, _ in cfg["trees"]]
     weights = np.array([w for _, w in cfg["trees"]], float)
@@ -285,28 +284,6 @@ def valley(cfg, seed, top=103, hills=False):
         stamp(out, tree(kind, max(3, int(size * tall)), int(rng.integers(1e6)), foliage(cfg, kind)), x, y + 1,
               haze=HAZE_LAND, fade=0.5 * np.clip(1 - (y - top) / 30, 0, 1) ** 1.5)
     return out
-
-
-def drifts(out, top, rng):
-    """Low dunes along the horizon of a gravel plain: a long windward slope, a short lee in shadow, a pale crest."""
-    x = np.arange(W)
-    for floor, n, rise, fade in ((top + 3, 12, (4, 9), 0.45), (top + 10, 8, (7, 15), 0.2)):
-        for peak in rng.uniform(0, W, n):
-            h, left, right = rng.uniform(*rise), rng.uniform(70, 130), rng.uniform(26, 44)
-            for shift in (-W, 0, W):
-                dx = x - peak - shift
-                u = np.where(dx < 0, -dx / left, dx / right)
-                y = floor - h * (1 - np.clip(u, 0, 1) ** 1.6) ** 1.8
-                for i in np.nonzero((u < 1) & (y < floor - 0.5))[0]:
-                    y0 = int(round(y[i]))
-                    lee = dx[i] > 0
-                    for j in range(y0, floor + 1):
-                        depth = (j - y0) / max(1, floor - y0)
-                        c = DUNE[1] if lee else DUNE[3] if depth < 0.4 else DUNE[2]
-                        out[j, i, :3] = c + (HAZE_LAND - c) * fade
-                        out[j, i, 3] = 255
-                    if not lee:
-                        out[y0, i, :3] = DUNE[4] + (HAZE_LAND - DUNE[4]) * fade
 
 
 def road(cfg, seed, top=137, bottom=157):
@@ -388,7 +365,8 @@ def grounds(only=()):
             for region, hills in (("plain", False), ("zagros", True)):
                 save(valley(cfg, seed, TOP["persia"], hills), f"valley-{name}-{region}")
         else:
-            save(valley(cfg, seed, TOP["default"], name in ("alpine", "snow", "barren")), f"valley-{name}")
+            if name == "fields":
+                save(valley(cfg, seed, TOP["default"]), f"valley-{name}")
         save(road(cfg, seed + 1), f"road-{name}")
         save(near(cfg, seed + 2), f"near-{name}")
 

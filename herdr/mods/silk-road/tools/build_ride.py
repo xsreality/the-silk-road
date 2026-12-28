@@ -243,6 +243,7 @@ if __name__ == "__main__":
     import ride_lake
     import ride_ridges
     import ride_scenery
+    import ride_valleys
     import ride_shade
     import ride_towns
     import ride_walk
@@ -258,6 +259,7 @@ if __name__ == "__main__":
     ride_scenery.grounds()
     ride_scenery.sun()
     ride_scenery.clean()
+    ride_valleys.build()
     ride_ridges.build()
     ride_coast.build()
     ride_lake.build()

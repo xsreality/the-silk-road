@@ -72,7 +72,17 @@ const lakeOf = (edge) => edge && !edge.sea ? LAKE.LAKE_ROADS[`${edge.a}>${edge.b
 export const WATERSIDE = new Set(["sea", "coast", "lagoon", "lake", "lake-ice"]);
 // The row where the far ground meets the sky, or the sea meets it, on the 180-unit picture.
 export const horizonOf = (ground) => ground === "dunes" ? 84 : ground.startsWith("persia-") ? 103
-  : ground === "coast" || ground === "lagoon" ? COAST.HORIZON : ground.startsWith("lake") ? LAKE.TOP : 107;
+  : ground === "coast" || ground === "lagoon" ? COAST.HORIZON : ground.startsWith("lake") ? LAKE.TOP
+  : ["steppe", "alpine", "snow", "dust", "barren", "sand"].includes(ground) ? 101 : 107;
+
+// Open country wears its region: the herders' grass, the golden west, and the treeless heights of Tibet and the Pamir.
+const HIGH = new Set(["tibet", "pamir"]);
+const REGIONS = {
+  steppe: (p) => ["anatolia", "syria", "rome", "mesopotamia"].includes(p.land) ? "-west"
+    : TOWNS.pastoral(p) || ["gobi", "tarim", "pamir", "tibet"].includes(p.land) ? "-grass" : "",
+  alpine: (p) => p.land === "tibet" ? "-tibet" : "",
+  snow: (p) => HIGH.has(p.land) ? "-bare" : "",
+};
 
 export function landscape(trip, season) {
   const route = routeFor(trip), d = trip.d ?? 0, km = d * route.km;
@@ -105,7 +115,7 @@ export function landscape(trip, season) {
   const lagoon = coast && within(coastOf(edge).lagoon, fraction);
   const terrain = lagoon ? "lagoon" : lake ? (frozen ? "lake-ice" : "lake") : persianGrass ? `persia-${season}` : biome;
   const valley = persianGrass ? `${terrain}-${altitude >= 650 ? "zagros" : "plain"}`
-    : lake ? `lake-${lake}${frozen ? "-ice" : lake === "qinghai" && season === "summer" ? "-summer" : ""}` : terrain;
+    : lake ? `lake-${lake}${frozen ? "-ice" : lake === "qinghai" && season === "summer" ? "-summer" : ""}` : terrain + (REGIONS[terrain]?.(place) ?? "");
   return { edge, rev: !!seg?.rev, fraction, prev, next, biome, terrain, valley, altitude, distance: (trip.start ?? 0) + km, remaining: Math.max(0, offset(next)),
     crossing: river && Math.abs(offset(river)) < 40 ? { ...river, delta: offset(river) } : null,
     site: stop && Math.abs(offset(stop)) < 55 ? { ...stop, delta: offset(stop), mark: marks.get(stop.id) } : null };
@@ -339,7 +349,8 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     return 16*Math.sin(y*.07 + h % 628/100) + 6*Math.sin(y*.23 + (h >> 10) % 628/100) + (180 - y)*.6
       + 9*tongue(band) + 12*tongue(band >> 2);
   };
-  const pt = (v) => Math.round(v*scale*2)/2;
+  // Whole points: where a point is one pixel, two pictures that meet on half of one both leave it bare.
+  const pt = (v) => Math.round(v*scale);
   const clipped = (l, r, y0, y1, draw) => {
     l = Math.max(0, l); r = Math.min(span, r);
     if (r <= l) return;
