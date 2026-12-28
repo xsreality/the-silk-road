@@ -1,19 +1,13 @@
-"""Ride Along's scenery as pixel art: the sky, the mountains beside each road from the ETOPO1 grid, and the
-valley, road and near ground of each kind of land.
+"""Ride Along's scenery as pixel art: the sky, and the valley, road and near ground of each kind of land.
 
-Run from the mod directory with python3 tools/ride_scenery.py [sky|ground|ridges] [NAME ...], where a name is a
-kind of ground such as fields or persia-spring, or a road such as merv-tus."""
-import json
-import re
+Run from the mod directory with python3 tools/ride_scenery.py [sky|ground] [NAME ...], where a name is a
+kind of ground such as fields or persia-spring."""
 import sys
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from scipy.ndimage import map_coordinates, gaussian_filter, gaussian_filter1d, distance_transform_edt
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import geo
+from scipy.ndimage import distance_transform_edt
 
 OUT = Path(__file__).resolve().parents[1] / "art" / "ride"
 W, H = 768, 180
@@ -34,19 +28,6 @@ def noise(shape, size, seed):
     return out / (np.abs(out).max() + 1e-9)
 
 
-def ridged(shape, size, seed, octaves=5):
-    """Sharp-crested noise in [0, 1]: each octave folds the smooth noise at zero into a crease."""
-    total, amp, weight, norm = np.zeros(shape), 1.0, np.ones(shape), 0.0
-    for o in range(octaves):
-        n = (1 - np.abs(noise(shape, size / 2 ** o, seed + o))) ** 2
-        n *= weight
-        weight = np.clip(n * 1.6, 0, 1)
-        total += n * amp
-        norm += amp
-        amp *= 0.5
-    return total / norm
-
-
 def ramp(stops, steps):
     """A palette of `steps` colours along the given stops."""
     stops = hexes(stops)
@@ -58,128 +39,6 @@ def ramp(stops, steps):
 def bayer(shape):
     m = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) / 16 - 0.47
     return np.tile(m, (shape[0] // 4 + 1, shape[1] // 4 + 1))[:shape[0], :shape[1]]
-
-
-# Rock from deep shadow to sunlit crest: cool violet shadows, warm sandstone light.
-ROCK = ramp("2f2a45 4a3f5c 6d5466 94696a b9826d d8a27c efc493", 7)
-SNOW = ramp("5b6488 7f8bb0 a9b3d0 d3d9ea f6f1e6", 5)
-SCRUB = ramp("2c3446 3c4a48 52604a 6e7652 948e5e b8a46c", 6)
-HAZE = hexes("a49cc0")[0]
-# Columns past a town over which its mountains sink to the plain; Ride Along overlaps neighbouring roads by as much.
-TAPER = 80
-# Columns before the shore over which the mountains come down to the coast.
-SHORE_TAPER = 60
-
-
-def coast_roads():
-    """The fractions of each road along the sea, from COAST_ROADS in ride.js: {"a>b": [[from, to], ...]}."""
-    text = (Path(__file__).resolve().parent.parent / "ride.js").read_text()
-    literal = re.search(r"const COAST_ROADS = (\{.*?\});", text, re.S).group(1)
-    roads = json.loads(re.sub(r"(?<![\d])\.(\d)", r"0.\1", re.sub(r"([{,]\s*)(\w+):", r'\1"\2":', literal)))
-    return {k: v.get("sea", [[0, 1]]) for k, v in roads.items()}
-
-
-def ridges(only=()):
-    terrain, (west, east, north, south) = geo.elevation()
-    net = json.loads((geo.GEO / "network.json").read_text())
-    coast = coast_roads()
-    for edge in net["edges"]:
-        name = f"{edge['a']}-{edge['b']}"
-        if edge["sea"] or (only and name not in only):
-            continue
-        shore = coast.get(f"{edge['a']}>{edge['b']}", [])
-        Image.fromarray(ridge(edge, terrain, (west, east, north, south), shore=shore)).save(OUT / f"ridge-{name}.png")
-
-
-def ridge(edge, terrain, box, rows=700, reach=100, shore=()):
-    """The land up to 270 km beside the road, on whichever side has the higher ground, lit from the west."""
-    west, east, north, south = box
-    pts = np.array(edge["pts"])[:, :2]
-    dist = np.r_[0, np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))]
-    width = 768 + min(1500, max(120, round(edge["km"])))
-    u = np.linspace(0, dist[-1], width - 768)
-    centre = gaussian_filter1d(np.stack([np.interp(u, dist, a) for a in pts.T]), 40, axis=1)
-    x, y = np.pad(centre, ((0, 0), (384, 384)), mode="edge")
-    axis = pts[-1] - pts[0]
-    dx, dy = axis / max(1, np.linalg.norm(axis))
-    extension = (np.arange(width) - np.clip(np.arange(width), 384, width - 385)) / 3
-    depth = np.linspace(reach, 0, rows)[:, None]
-
-    def side(s):
-        lon, lat = geo.to_geo(x + dx * extension + s * dy * depth, y + dy * extension - s * dx * depth)
-        return map_coordinates(terrain, [(lat - north) / (south - north) * (terrain.shape[0] - 1),
-                                         (lon - west) / (east - west) * (terrain.shape[1] - 1)],
-                               order=3, mode="nearest", output=float).clip(min=0)
-    z = max((side(1), side(-1)), key=lambda v: np.percentile(v - v[-1], 90))
-    # A kilometre a pixel stands peaks too close together, so the ground is eased into broad massifs.
-    z = gaussian_filter(z, (rows / reach * 1.6, 2.5))
-    base = gaussian_filter1d(z[-1], 48)
-    # Past either town the land sinks to the plain, so this road's mountains give way to the next road's.
-    beyond = np.maximum(0, np.maximum(384 - np.arange(width), np.arange(width) - (width - 385))) / TAPER
-    sink = 1 - np.clip(beyond, 0, 1) ** 2 * (3 - 2 * np.clip(beyond, 0, 1))
-    # Where the road runs along the sea the land comes down to the shore.
-    col, ashore = np.arange(width), np.ones(width)
-    for a, b in shore:
-        c0, c1 = 384 + a * (width - 768), 384 + b * (width - 768)
-        off = np.clip(np.maximum(c0 - col, col - c1) / SHORE_TAPER, 0, 1)
-        ashore = ashore * off ** 2 * (3 - 2 * off)
-    sink = sink * ashore
-    height = np.maximum(0, z - base * .86) * np.minimum(1, depth / 13) * sink
-    seed = sum(map(ord, edge["a"] + edge["b"]))
-    relief = np.clip(height / 1200, 0, 1)
-    shape = height * (0.8 + 0.4 * ridged((rows, width), 160, seed, 2))
-    # Rock ridges and gullies only shade the slopes; they would make needles of the skyline.
-    rock = shape + relief * 1100 * ridged((rows, width), 40, seed + 5, 4)
-    gx = np.gradient(rock, axis=1) / 1000
-    gy = -np.gradient(rock, axis=0) / (reach * 2700 / rows)
-    sun = np.array([-0.78, 0.36, 0.46])
-    sun /= np.linalg.norm(sun)
-    light = (-gx * sun[0] + gy * sun[1] + sun[2]) / np.sqrt(gx * gx + gy * gy + 1)
-    # Pixel art keeps the faces of a mountain apart: sunlit or in shade, little in between.
-    light = np.clip(0.5 + (light - sun[2] - 0.05) * 1.9, 0, 1)
-    # Shadows fall eastward: a ridge darkens the lower ground beyond it until the sun's slope clears it.
-    drop = 1000 * sun[2] / np.hypot(sun[0], sun[1]) * 0.8
-    crest = np.full(rows, -1e9)
-    for i in range(width):
-        crest = np.maximum(crest - drop, rock[:, i])
-        light[:, i] = np.where(crest - rock[:, i] > 60, np.minimum(light[:, i], 0.15), light[:, i])
-    steep = np.hypot(gx, gy)
-    # The ground behind the plain climbs to row 86 only where mountains stand on it. Elsewhere it is low hills, and past
-    # either town and along the sea it sinks below the picture, so no road's land ends in a step.
-    foot = np.clip(gaussian_filter1d(shape.max(0), 14, mode="nearest") / 1100, 0, 1)
-    foot = foot ** 2 * (3 - 2 * foot)
-    hills = (13 + 7 * noise((1, width), (1, 150), seed + 8)[0] + 4 * noise((1, width), (1, 46), seed + 9)[0]) * np.sqrt(sink)
-    floor = 86 + (1 - foot) * (27 - hills) + (reach - depth) * 25 / reach * (foot + (1 - foot) * hills / 27)
-    profile = np.floor(floor - 96 * np.tanh(shape / 2000)).astype(int).clip(0, 112)
-    # Which sample of the ground each pixel shows: the nearest row that reaches up to it.
-    seen = np.full((112, width), -1)
-    top = np.full(width, 112)
-    for j in range(rows - 1, -1, -1):
-        row = profile[j]
-        for c in np.nonzero(row < top)[0]:
-            seen[row[c]:top[c], c] = j
-        top = np.minimum(top, row)
-    inside = seen >= 0
-    j, c = np.where(inside, seen, 0), np.broadcast_to(np.arange(width), seen.shape)
-    lit, cliff, alt, near = light[j, c], steep[j, c], z[j, c], j / rows
-    dither = bayer(seen.shape) * 0.05
-    level = np.clip(((lit - 0.1) / 0.85 + dither) * len(ROCK), 0, len(ROCK) - 1).astype(int)
-    rgb = ROCK[level]
-    # Plains and gentle foothills wear dry grass and scrub; rock shows where the ground rises steeply.
-    grass = (cliff + shape[j, c] / 1600 + 0.12 * noise(seen.shape, 12, seed + 3)) < 0.42
-    rgb[grass] = SCRUB[np.clip(level[grass] * len(SCRUB) // len(ROCK), 0, len(SCRUB) - 1)]
-    snow = (alt > 4500 + 500 * noise(seen.shape, 20, seed + 4) - 400 * (lit < 0.3)) & (shape[j, c] > 700) & (cliff < 0.9)
-    rgb[snow] = SNOW[np.clip(((lit[snow] - 0.1) / 0.85 + dither[snow]) * len(SNOW), 0, len(SNOW) - 1).astype(int)]
-    # Air between: the far side of the view fades into the haze of the sky.
-    rgb = rgb + (HAZE - rgb) * (0.42 * (1 - near) ** 2)[..., None]
-    pixels = np.zeros((112, width, 4), np.uint8)
-    pixels[..., :3] = rgb.round().clip(0, 255)
-    pixels[..., 3] = inside * 255
-    # A one-pixel light rim along every skyline catches the sun.
-    sky = pixels[..., 3] == 0
-    rim = ~sky & np.roll(sky, 1, 0)
-    pixels[rim, :3] = np.minimum(255, pixels[rim, :3].astype(int) * 1.12 + 14).astype(np.uint8)
-    return pixels
 
 
 # Light on the ground's things comes from the upper left and a little toward the viewer: x right, y down, z out.
@@ -787,6 +646,4 @@ if __name__ == "__main__":
             for k in range(3):
                 hamlet(style, k)
         sun()
-    if what in ("ridges", "all"):
-        ridges(names)
     clean()

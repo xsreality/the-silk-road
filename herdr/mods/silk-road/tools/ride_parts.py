@@ -1031,7 +1031,7 @@ def shoot(s, out, name):
             c.collection.objects.link(lo)
             lights.append(lo)
         c.cycles.samples = 64
-        got["lamps"] = snap(out / f"{name}.exr")
+        got["lamps"] = snap(out / f"{name}.exr") if lights else np.zeros_like(got["sun"])
         c.cycles.samples = 1
         for lo in lights:
             bpy.data.objects.remove(lo)

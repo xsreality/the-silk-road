@@ -491,8 +491,9 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   scene.weather = SKY.weatherAt(scene);
   for (const m of SCENERY) m.prepare?.(scene);
   const paint = (depth) => { for (const m of SCENERY) m[depth]?.(scene); };
-  // Images keep their proportions in their box, so wide views repeat the sky and scale the ridge evenly.
-  const skies = Math.ceil(span / 768) + 1, grow = Math.max(1, span / 768);
+  // Images keep their proportions in their box, so wide views repeat the sky. They enlarge the ridges a little too, but
+  // no more than keeps the highest peak, at row 14 of 112, in the view.
+  const skies = Math.ceil(span / 768) + 1, grow = Math.min(1.1, Math.max(1, span / 768));
   for (const [light, alpha] of [["day", 1], ["dusk", glow], ["night", night]])
     for (let i = 0; i < skies; i++) tile(`ride/sky-${light}`, (span - skies*768)/2 + i*768, 0, 768, 180, alpha, null, 1);
   const sunX = span * (sky.hour < 12 ? .28 : .72);
@@ -502,9 +503,9 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   shade = night*.57;
   paint("moon");
   // Each road's mountains sink to the plain past its towns, where the next road's rise; the two overlap there,
-  // so one range gives way to the next. TAPER matches tools/ride_scenery.py.
+  // so one range gives way to the next. TAPER matches tools/ride_ridges.py.
   if (!sea) {
-    const TAPER = 80;
+    const TAPER = 150;
     route.segs.forEach((g, j) => {
       const e = EDGES[g.edge], travel = Math.min(1500, Math.max(120, Math.round(e.km))), progress = (km - g.k0) / (g.k1 - g.k0);
       const left = (span - 768*grow)/2 - progress*travel*grow, from = left + (384 - TAPER)*grow, to = left + (384 + travel + TAPER)*grow;

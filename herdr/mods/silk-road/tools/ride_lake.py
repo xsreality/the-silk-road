@@ -1,7 +1,7 @@
 """Ride Along's mountain lakes as pixel art: Issyk-Kul's turquoise water and Qinghai Lake's blue, frozen in winter,
 the mountains across them mirrored in the water, ripples, and the herders' tents, yaks and prayer flags on the shore.
 
-Run from the mod directory with python3 tools/ride_lake.py, after the ridges (ride_scenery.py ridges)."""
+Run from the mod directory with python3 tools/ride_lake.py, after the ridges (ride_ridges.py)."""
 import json
 import re
 import sys
@@ -132,16 +132,18 @@ def mirrors():
         name = f"ridge-{edge['a']}-{edge['b']}"
         src = np.asarray(Image.open(OUT / f"{name}.png").convert("RGBA")).astype(float)
         flip = src[::-1]
-        rows = np.arange(flip.shape[0])[:, None]
+        fine = flip.shape[0] // 112
+        rows = np.arange(flip.shape[0])[:, None] // fine
         # Strong near the far shore, weaker toward the viewer; every fourth row a little brighter, as the wavelets catch
         # the sky.
         strength = np.clip(0.97 - 0.01 * (rows - 26), 0.6, 0.97)
         for f in range(MIRROR_FRAMES):
             out = flip.copy()
             for y in range(out.shape[0]):
-                out[y] = np.roll(out[y], int(round(1.4 * np.sin(y * 1.9 + f * np.pi))), axis=0)
+                out[y] = np.roll(out[y], int(round(1.4 * fine * np.sin(y // fine * 1.9 + f * np.pi))), axis=0)
             out[..., :3] *= 0.86
-            out[3::4, :, :3] = out[3::4, :, :3] * 0.8 + 255 * 0.2
+            bright = rows[:, 0] % 4 == 3
+            out[bright, :, :3] = out[bright, :, :3] * 0.8 + 255 * 0.2
             out[..., 3] *= strength
             save(out, f"{name}-mirror-{f}")
 
