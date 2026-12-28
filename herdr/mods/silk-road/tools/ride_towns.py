@@ -1,10 +1,11 @@
-"""Ride Along's towns and landmarks: modelled and rendered in Blender (tools/ride_towns_blender.py, ride_sites_blender.py) and
-shaded here into pixel art, each picture by day, in snow and what shines at night.
+"""Ride Along's towns, landmarks and farms: modelled and rendered in Blender (tools/ride_towns_blender.py,
+ride_sites_blender.py, ride_farms_blender.py) and shaded here into pixel art, each picture by day, in snow and what shines
+at night.
 
-Run from the mod directory with python3 tools/ride_towns.py [--passes DIR] [NAME ...], a name being a town's look, one of its
-pictures or a landmark, such as samarkand, samarkand-gate or site-samarkand; then run tools/ride_shade.py. With --passes,
+Run from the mod directory with python3 tools/ride_towns.py [--passes DIR] [NAME ...], a name being a town's look or any
+picture, such as samarkand, samarkand-gate, site-samarkand or hamlet-persia-0; then run tools/ride_shade.py. With --passes,
 renders already in DIR are reused. It borrows the palettes and people of tools/ride_cities_art.py and writes
-art/ride/town-*, art/ride/site-* and ride-sites.js."""
+art/ride/town-*, site-*, hamlet-*, village-* and ride-sites.js."""
 import json
 import math
 import re
@@ -36,7 +37,10 @@ SITES = [
     "tamralipti", "tashrabat", "taxila", "thanesar", "tingri", "trebizond", "turpan", "varanasi"]
 # Landmarks that stand alone by the road, so they are never seen up close behind a town.
 ROADSIDE = {"bisotun", "ctesiphon", "jianmen", "jiayuguan", "khyber", "loulan", "persepolis"}
-PICTURES = [f"{look}-{part}" for look in LOOKS for part in PARTS] + [f"site-{key}" for key in SITES]
+FARMS = ["adobe", "persia", "tarim", "stone", "terracotta", "tibet", "india", "tile", "rivers", "yurts"]
+PICTURES = ([f"{look}-{part}" for look in LOOKS for part in PARTS] + [f"site-{key}" for key in SITES]
+            + [f"hamlet-{style}-{k}" for style in FARMS for k in range(3)] + [f"village-{style}" for style in FARMS])
+SMALL = ("site-", "hamlet-", "village-")
 # Cool shadow, warm light, as on the walkers of ride_walk.py.
 TINT = np.array([[0.84, 0.80, 1.12], [0.90, 0.87, 1.08], [0.97, 0.95, 1.02], [1, 1, 1], [1.02, 1.0, 0.94], [1.03, 1.0, 0.93]])
 LAMP = np.array([255, 190, 104.0])
@@ -220,7 +224,7 @@ def shade(d, spec, haze):
     return out[0], out[1], glow
 
 
-HAZES = {"skyline-back": (.28, .46, 90, 190), "skyline-front": (.06, .26, 30, 140), "site": (.04, .16, 60, 220)}
+HAZES = {"skyline-back": (.28, .46, 90, 190), "skyline-front": (.06, .26, 30, 140), "site": (.04, .16, 60, 220), "hamlet": (.03, .10, 20, 90), "village": (.03, .22, 20, 140)}
 # Who stands in the street: (x, foot, height, which of the town's LOCALS, facing left).
 PEOPLE = {"street-a": [(196, 1, 70, 0, False), (208, 0, 66, 1, True), (398, 0, 68, 2, True)], "street-b": [(118, 1, 70, 1, False), (200, 0, 68, 2, True), (290, 1, 70, 0, False)]}
 
@@ -255,7 +259,7 @@ def index():
 
 
 def render(where, names):
-    kind = "sites" if names[0].startswith("site-") else "towns"
+    kind = "sites" if names[0].startswith("site-") else "farms" if names[0].startswith(("hamlet-", "village-")) else "towns"
     run = subprocess.run([blender(), "-b", "--factory-startup", "-t", "3", "--python-exit-code", "1", "-P",
                           str(Path(__file__).with_name(f"ride_{kind}_blender.py")), "--", str(where), *names],
                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
@@ -267,7 +271,7 @@ def paint(passes, picture):
     spec = json.loads((passes / f"{picture}.json").read_text())
     for d in [p for p in (passes / f"{picture}{end}.npz" for end in ("", "-back", "-front")) if p.exists()]:
         look, part = re.fullmatch(r"(site|[a-z]+)-(.+)", d.stem).groups()
-        day, cold, glow = shade(d, spec, HAZES.get("site" if look == "site" else part))
+        day, cold, glow = shade(d, spec, HAZES.get(look if look in ("site", "hamlet", "village") else part))
         for x, foot, h, who, flip in PEOPLE.get(part, []):
             sprite = T.folk(T.LOCALS[look][who % len(T.LOCALS[look])], "still", h, flip)
             top, left = day.shape[0] - foot - h, x - sprite.shape[1] // 2
@@ -278,6 +282,8 @@ def paint(passes, picture):
         for a, suffix in ((day, ""), (cold, "-snow"), (glow, "-lit")):
             if look == "site":
                 site(a, part, suffix)
+            elif look in ("hamlet", "village"):
+                write(a, f"{d.stem}{suffix}")
             else:
                 write(a, f"town-{look}-{NAMES.get(part, part)}{suffix}")
 
@@ -287,9 +293,10 @@ def build(names=None, passes=None):
     with tempfile.TemporaryDirectory() as scratch:
         where = Path(passes or scratch)
         missing = [n for n in names if not (where / f"{n}.json").exists()]
-        # Four at a time: the landmarks are small, so several share a run.
-        sites = [n for n in missing if n.startswith("site-")]
-        jobs = [[n] for n in missing if n not in sites] + [sites[i::4] for i in range(4) if sites[i::4]]
+        # Four at a time: the landmarks and farms are small, so several share a run.
+        jobs = [[n] for n in missing if not n.startswith(SMALL)]
+        for small in ([n for n in missing if n.startswith("site-")], [n for n in missing if n.startswith(SMALL[1:])]):
+            jobs += [small[i::4] for i in range(4) if small[i::4]]
         with ThreadPoolExecutor(4) as pool:
             list(pool.map(lambda job: render(where, job), jobs))
         with ProcessPoolExecutor(8) as pool:

@@ -256,8 +256,6 @@ if __name__ == "__main__":
     for name in ride_scenery.SKIES:
         ride_scenery.sky(name)
     ride_scenery.grounds()
-    for style in ride_scenery.VILLAGES:
-        ride_scenery.village(style)
     ride_scenery.sun()
     ride_scenery.clean()
     ride_ridges.build()

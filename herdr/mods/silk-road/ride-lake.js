@@ -4,6 +4,7 @@ import { div } from "gpui-kit";
 import { hash } from "./encounters.js";
 import { WALK } from "./ride-walk.js";
 import { LIFE } from "./ride-life-art.js";
+import { farm } from "./ride-cities.js";
 
 // Roads along a lake, over the fractions of them (from a to b) in `at`.
 export const LAKE_ROADS = { "bedel>karakol": { lake: "issyk", at: [[.3, .92]] }, "riyue>gyaring": { lake: "qinghai", at: [[.1, .29]] },
@@ -119,7 +120,7 @@ function shore(scene) {
     if (here.lake === "issyk") {
       if ((roll >>> 10) % 2) {
         const s = (.8 + (roll >>> 12) % 3 * .1) * unit, base = SHORE.issyk + 2;
-        scene.tile(`ride/hamlet-yurts-${(roll >>> 14) % 3}`, x - 50*s, base - 40*s, 100*s, 44*s);
+        farm(scene, "yurts", (roll >>> 14) % 3, d, x, base + 4*s, s);
       } else {
         const L = LIFE["life-drink-horse"], s = .5 * unit;
         for (let i = 0; i < 2 + roll % 3; i++)

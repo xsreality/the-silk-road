@@ -176,8 +176,19 @@ function lighthouse(scene, town, lit) {
 
 // Farms, orchards, irrigation and garden walls thicken toward the town, outside its walls.
 const STEP = 3, COUNTRY = ["orchard", "canal", "garden", "orchard", "farm"];
+// How each land builds its farms and hamlets; the herders of the grasslands, the Gobi and the Pamir live in yurts.
 const HOUSES = { china: "tile", tibet: "tibet", india: "india", syria: "stone", anatolia: "terracotta", rome: "terracotta",
-  gobi: "yurts", pamir: "yurts" };
+  persia: "persia", tarim: "tarim", mesopotamia: "rivers", gobi: "yurts", pamir: "yurts" };
+const GRASSLAND = new Set(["suyab", "karakol", "naryn", "xining"]);
+export const pastoral = (place) => GRASSLAND.has(place.id);
+export const housing = (land) => pastoral(land.next) || pastoral(land.prev) ? "yurts" : HOUSES[land.next.land] ?? "adobe";
+// Draws a farm in the manner of its land, standing at x, foot; its roofs are white where the ground is, and its windows
+// shine after dark.
+export function farm(scene, style, k, d, x, foot, size, wide = 120, high = 60, kind = "hamlet") {
+  const file = `ride/${kind}-${style}${kind === "hamlet" ? `-${k}` : ""}`, box = [x - wide/2*size, foot - high*size, wide*size, high*size];
+  scene.tile(/^snow$|-winter$/.test(scene.groundAt(d)) ? `${file}-snow` : file, ...box);
+  scene.light(`${file}-lit`, ...box, scene.night);
+}
 const SIZES = { orchard: [120, 36], canal: [140, 20], garden: [110, 30] };
 function country(scene, town) {
   const { tile, span, season } = scene, { delta, km } = fields(scene, town);
@@ -193,8 +204,7 @@ function country(scene, town) {
     const clear = (70*size + 60) / scene.unitsPerKm;
     if (!dry(scene, x - 70*size, x + 70*size) || [d - clear, d, d + clear].some((at) => WATERSIDE.has(scene.groundAt(at)))) continue;
     if (kind === "farm") {
-      const land = scene.landAt(d), style = HOUSES[land.next.land] ?? "adobe";
-      tile(`ride/hamlet-${style}-${(roll >>> 22) % 3}`, x - 50*size, foot - 44*size, 100*size, 44*size);
+      farm(scene, housing(scene.landAt(d)), (roll >>> 22) % 3, d, x, foot, size*1.2);
       continue;
     }
     const [w, h] = SIZES[kind];

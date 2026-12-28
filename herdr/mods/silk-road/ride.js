@@ -57,10 +57,6 @@ const dusky = (hex, share) => share <= .01 ? hex : "#" + [1, 3, 5].map((i) => {
 const nearest = (items, distance) => items.reduce((best, item) =>
   !best || distance(item) < distance(best) ? item : best, null);
 // Their land label follows who lived there, for the talk heard on the road. The ground is grass or mountain valley.
-const GRASSLAND = new Set(["suyab", "karakol", "naryn", "xining"]);
-// How each land builds its farms and hamlets; the herders of the grasslands, the Gobi and the Pamir live in yurts.
-const HOUSES = { china: "tile", tibet: "tibet", india: "india", syria: "stone", anatolia: "terracotta", rome: "terracotta",
-  gobi: "yurts", pamir: "yurts" };
 // Roads with the sea in sight, over the fractions of them (from a to b) in `sea`, or all the way; the Delta road
 // passes lagoons over those in `lagoon`.
 const COAST_ROADS = { "gaza>pelusium": {}, "tyre>acre": {}, "acre>gaza": { sea: [[0, .11], [.7, 1]] },
@@ -77,7 +73,6 @@ export const WATERSIDE = new Set(["sea", "coast", "lagoon", "lake", "lake-ice"])
 // The row where the far ground meets the sky, or the sea meets it, on the 180-unit picture.
 export const horizonOf = (ground) => ground === "dunes" ? 84 : ground.startsWith("persia-") ? 103
   : ground === "coast" || ground === "lagoon" ? COAST.HORIZON : ground.startsWith("lake") ? LAKE.TOP : 107;
-const housing = (l) => GRASSLAND.has(l.next.id) || GRASSLAND.has(l.prev.id) ? "yurts" : HOUSES[l.next.land] ?? "adobe";
 
 export function landscape(trip, season) {
   const route = routeFor(trip), d = trip.d ?? 0, km = d * route.km;
@@ -100,7 +95,7 @@ export function landscape(trip, season) {
   const frozen = lake === "qinghai" && season === "winter";
   const biome = edge?.sea ? "sea" : coast ? "coast" : lake ? "lake" : snow ? "snow" : altitude > 2650 ? "alpine"
     : green > red * 1.03 || place.land === "india" ? "fields"
-    : ["gobi", "tarim"].includes(place.land) && !GRASSLAND.has(place.id)
+    : ["gobi", "tarim"].includes(place.land) && !TOWNS.pastoral(place)
       || red > 185 && red > green*1.17 && place.land !== "anatolia" ? "dunes" : "steppe";
   // Include the approach from the Mesopotamian plain before Kermanshah
   // becomes the nearest stop. Keep the same landscape on the return journey.
@@ -551,12 +546,12 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       if (roll % 10 < 4 || site && Math.abs(delta - site.delta) < 30 || crossing && Math.abs(delta - crossing.delta) < 8 || scene.overRiver(delta)) continue;
       const land = landAt(delta);
       if (["dunes", "sand"].includes(groundAt(delta)) || WATERSIDE.has(groundAt(delta))) continue;
-      const far = (roll >>> 8) % 3, size = [.7, .85, 1][far], foot = [110, 113, 116][far];
-      tile(`ride/hamlet-${housing(land)}-${(roll >>> 12) % 3}`, groundX(delta) - 50*size, foot - 44*size, 100*size, 44*size);
+      const far = (roll >>> 8) % 3, size = [.85, 1, 1.2][far], foot = [110, 113, 116][far];
+      TOWNS.farm(scene, TOWNS.housing(land), (roll >>> 12) % 3, delta, groundX(delta), foot, size);
     }
   }
   if (site && !landmark && !sea && !scene.hide.has("village") && ["city", "town", "port"].includes(site.kind) && !WATERSIDE.has(groundAt(site.delta))) {
-    tile(site.land === "china" ? "ride/village-tile" : "ride/village-adobe", groundX(site.delta)-90, 56, 180, 60);
+    TOWNS.farm(scene, TOWNS.housing({ prev: site, next: site }), 0, site.delta, groundX(site.delta), 116, 1, 200, 75, "village");
   }
   paint("field");
   plane("road", travel, [112, 180]);
@@ -568,7 +563,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     const every = 360/roadPerKm, SIDE = { canal: [280, 40], orchard: [240, 72], garden: [220, 60] };
     for (let k = Math.floor((distance - 700/roadPerKm) / every); k*every < distance + 700/roadPerKm; k++) {
       const roll = hash(`side:${k}`), ahead = k*every + (roll >>> 6) % 100/400*every - distance, ground = groundAt(ahead), persian = ground.startsWith("persia-");
-      if (roll % 10 < 3 || !persian && !["fields", "steppe"].includes(ground) || housing(landAt(ahead)) === "yurts") continue;
+      if (roll % 10 < 3 || !persian && !["fields", "steppe"].includes(ground) || TOWNS.housing(landAt(ahead)) === "yurts") continue;
       const x = roadX(ahead + partyAt), kinds = ["canal", "canal", "orchard", ...persian ? ["garden"] : []], kind = kinds[(roll >>> 14) % kinds.length];
       if (scene.towns.some((t) => Math.abs(t.g + ahead) < t.wall + 250/roadPerKm) || crossing && Math.abs(roadX(crossing.delta) - x) < 320
         || scene.river && x > scene.river.l - 150 && x < scene.river.r + 150) continue;
