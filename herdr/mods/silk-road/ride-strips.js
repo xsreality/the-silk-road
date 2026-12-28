@@ -3,6 +3,12 @@
 export const PAD = 2;
 export const STRIPS = {
   "coast-surf": [8, 770, 182, 0],
+  "dust-hoof-gold": [16, 80, 24, 0],
+  "dust-hoof-grey": [16, 80, 24, 0],
+  "dust-hoof-pale": [16, 80, 24, 0],
+  "dust-wheel-gold": [16, 160, 44, 0],
+  "dust-wheel-grey": [16, 160, 44, 0],
+  "dust-wheel-pale": [16, 160, 44, 0],
   "famous-alexander": [12, 112, 178, 1],
   "famous-alexander-farewell": [2, 112, 178, 0],
   "famous-alexander-farewell-l": [2, 112, 178, 0],

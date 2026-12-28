@@ -224,21 +224,6 @@ def details():
             a = x+rng.randrange(-w,w)
             p.line((a,y,a+rng.randrange(1,8),y), rng.choice(["#326975","#e9ce8d","#75aba7"]))
     im.save(OUT/"river.png")
-    # Dust kicked up behind a walker: soft puffs of one sandy colour, kept clear of the picture's edges.
-    yy, xx = np.mgrid[0:16, 0:52].astype(float)
-    cloud = np.zeros((16, 52))
-    for _ in range(40):
-        x = rng.randrange(6, 46)
-        y = 3 + x*.17 + rng.randrange(-2, 3)
-        r = rng.randrange(2, 4)
-        cloud += np.exp(-((xx - x)**2 + (yy - y)**2) / (2*r*r)) * rng.randrange(30, 90) / 100
-    edge = np.minimum.reduce([xx, 51 - xx, yy, 15 - yy])
-    alpha = np.clip(cloud, 0, 1) * np.clip(edge / 3, 0, 1) * 130
-    dust = np.zeros((16, 52, 4), np.uint8)
-    dust[..., :3] = (255, 196, 115)
-    dust[..., 3] = alpha.round()
-    im = Image.fromarray(dust)
-    im.save(OUT/"dust.png")
     im = Image.new("RGBA", (32, 12))
     ImageDraw.Draw(im).arc((-2,-16,33,10),0,180,"#583425",2)
     im.save(OUT/"rein.png")

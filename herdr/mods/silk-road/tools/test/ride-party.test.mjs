@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { walk, hasArt } from "./scene.mjs";
+import { walk, hasArt, lefts } from "./scene.mjs";
 import { rideAlong, landscape, riderOf, wareOf, errands, ERRAND } from "../../ride.js";
 import { EDGES } from "../../scene.js";
+import { weatherAt } from "../../ride-sky.js";
+import { routeFor } from "../../journey.js";
 import { WALK } from "../../ride-walk.js";
 import { KEEPSAKES } from "../../encounters.js";
 
@@ -166,4 +168,36 @@ test("the light of a night's camp is warm, and no drawing is left in the colour 
     assert.ok(glows.length && glows.every((el) => el.style.text_color === "#ffcf7a"), stage);
     for (const el of drawn) assert.ok(el.style.text_color, `${el.src} at ${stage}`);
   }
+});
+
+test("dust stays over the road where a wheel raised it, and none rises in rain or snow or at a halt", () => {
+  const trip = { path: ["hami", "turpan"], d: .5 }, route = routeFor(trip), scale = 390/180;
+  const puffs = (tree) => [...walk(tree)].filter((el) => /\/dust-wheel-/.test(el.src ?? ""));
+  const road = (tree) => lefts(tree, /\/road-/)[0];
+  const dry = NOW + [...Array(400).keys()].find((h) => {
+    const here = landscape(trip, "summer");
+    return weatherAt({ trip, route, season: "summer", here, sky: DAY, now: NOW + h*3600000, km: trip.d*route.km, distance: here.distance, sea: false }).kind === "clear";
+  })*3600000;
+  const seen = [];
+  for (let i = 0; i < 40; i++) {
+    const tree = draw({ trip: { ...trip, d: .5 + i*.00002 }, now: dry }), [puff, more] = puffs(tree);
+    assert.ok(puff && !more, "one trail, from the back wheel");
+    assert.ok(hasArt(puff.src.replace(/^.*silk-road\//, "")), puff.src);
+    seen.push({ at: puff.style.left - Number(puff.src.match(/-(\d+)\.png/)[1])*3*scale, road: road(tree) });
+  }
+  for (const [i, s] of seen.slice(1).entries()) {
+    const slip = (s.at - seen[i].at - (s.road - seen[i].road)) / scale;
+    assert.ok(Math.abs(slip - 48*Math.round(slip/48)) < 1.6, `${i}: ${slip}`);
+  }
+  assert.equal(puffs(draw({ trip, now: dry, stage: "halt", members: crew(2, "resting") })).length, 0);
+  const place = { path: ["tus", "nishapur"], d: .5 }, there = routeFor(place), here = landscape(place, "winter"), found = { wet: 0, clear: 0 };
+  for (let h = 0; h < 1200; h++) {
+    const now = NOW + h*3600000;
+    const w = weatherAt({ trip: place, route: there, season: "winter", here, sky: DAY, now, km: .5*there.km, distance: here.distance, sea: false });
+    const kind = w.kind === "clear" ? "clear" : ["rain", "storm", "snow"].includes(w.kind) && w.amount > .1 ? "wet" : null;
+    if (!kind || found[kind] > 5) continue;
+    found[kind]++;
+    assert.equal(has(draw({ trip: place, season: "winter", now }), /\/dust-(wheel|hoof)-/), kind === "clear", `${w.kind} ${w.amount}`);
+  }
+  assert.ok(found.wet && found.clear, JSON.stringify(found));
 });

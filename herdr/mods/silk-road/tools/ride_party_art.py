@@ -1,21 +1,18 @@
 #!/usr/bin/env python3
-"""The party's own details in Ride Along: banners in each space's colour, flying either way in the wind; golden dust;
+"""The party's own details in Ride Along: banners in each space's colour, flying either way in the wind; dust;
 tracks in sand and snow; breath, torches, cargo, talk and letters; ripples at fords; and foreground branches.
 Run from the mod directory: tools/.venv/bin/python tools/ride_party_art.py. Writes art/ride/party-*, and
-strip/pennant-*."""
+strip/pennant-* and strip/dust-*."""
 import numpy as np
 from PIL import Image
 from scipy.interpolate import PchipInterpolator
+from scipy.ndimage import label
 
-from ride_scenery import OUT, TREES, TRUNK, bayer, hexes, noise, save
+from ride_scenery import OUT, TREES, TRUNK, bayer, hexes, noise, ramp, save
 from ride_strips import pack
 
 # The banner colours of main.js BANNERS, one to each space.
 BANNERS = ["c8452e", "2f6fb5", "3f8f4f", "d9a336", "8a4fb0", "d9712b", "2f9c98", "c04f86"]
-
-
-def load(name):
-    return np.asarray(Image.open(OUT / f"{name}.png").convert("RGBA")).astype(float)
 
 
 def mirrored(px):
@@ -106,12 +103,63 @@ def staff(px):
             put(FLAG_X + x, y, "f0be58" if x < 0 else "9c6428")
 
 
+# Dust in the colours of the roads it is raised from, shaded side to sunlit crest.
+DUST = {"pale": "9a7f60 c4a880 e4ceaa f8ecd0", "gold": "b07838 d69c50 f6cc88 fff0c6", "grey": "807674 a69a94 cac0b6 ece6dc"}
+# Dust frames: how many, and the road between one and the next, in units. DUST in ride.js follows them.
+PHASES, STRIDE, PIXEL = 16, 3, 0.6
+
+
+def plume(kind, w, h, puffs):
+    """Dust along the road behind what raised it, which stands 8 units in from the right. Each puff stays over the spot
+    it was raised from: it swells up from the ground, and tears and settles as it falls behind. A puff is (born, life,
+    height): where along the PHASES * STRIDE units of road it is raised, for how much road it lasts, and how high it
+    comes to stand, in units."""
+    span, right, ground = PHASES * STRIDE, w - 8 / PIXEL, h - 3
+    yy, xx = np.mgrid[0:h, 0:w].astype(float)
+    turn = round(span / PIXEL)
+    rough = np.tile(noise((h * 2, turn), 7, 5) * 0.6 + noise((h * 2, turn), 3, 6) * 0.4, (1, w // turn + 3))
+    for phase in range(PHASES):
+        cloud = np.zeros((h, w))
+        for k, (born, life, height) in enumerate(puffs):
+            back = (phase * STRIDE - born) % span
+            while back < life:
+                age = back / life
+                top = height * (0.22 + 0.78 * age ** 0.55) / PIXEL
+                x, wide = right - back / PIXEL, top * (0.75 + 0.35 * age)
+                fade = min(1, back / 3 + 0.45) * (1 - age) ** 0.9
+                for lobe, (dx, up, size) in enumerate(((0, 0.12, 0.62), (0.55, 0.05, 0.5), (-0.5, 0.42, 0.44), (0.18, 0.62, 0.4))):
+                    side = 1 if k % 2 else -1
+                    q = size * top
+                    lx, ly = x + dx * side * wide, ground - up * top
+                    cloud += fade * np.clip(1 - ((xx - lx) / 1.5) ** 2 / q ** 2 - (yy - ly) ** 2 / q ** 2, 0, 1) * (1 if up < 0.3 else 0.8)
+                back += span
+        # The dust is torn along a grain that lies over the road with it and rises slowly through it.
+        moved = round(phase * STRIDE / PIXEL)
+        grain = rough[phase % h:phase % h + h, moved:moved + w]
+        age = np.clip((right - xx) * PIXEL / 80, 0, 1)
+        cloud = cloud * (1 + grain * (0.25 + 0.9 * age)) - 0.16 * age
+        cloud[yy > ground + 1] = 0
+        level = np.digitize(cloud, (0.1, 0.34, 0.68, 1.15))
+        # A crest catches the light from above; what lies under other dust is in its shade.
+        above = np.zeros_like(cloud)
+        for d in (1, 2, 3):
+            above[d:] += np.clip(cloud[:-d], 0, 2) / 3
+        tone = np.clip(np.digitize(np.clip(cloud, 0, 2) - above, (-0.1, 0.07, 0.34 + 0.3 * age.min())), 0, 3)
+        tone = np.where(level <= 2, np.clip(tone, 1, 2), tone)
+        for v in range(1, 5):
+            spots, n = label(level >= v)
+            for i in np.flatnonzero(np.bincount(spots.ravel(), minlength=n + 1)[1:] < 9) + 1:
+                level[spots == i] = v - 1
+        for name, colours in DUST.items():
+            px = np.zeros((h, w, 4))
+            px[..., :3] = ramp(colours, 4)[tone]
+            px[..., 3] = np.array([0, 52, 104, 150, 188])[level]
+            save(px, f"dust-{kind}-{name}-{phase}")
+
+
 def dust():
-    px = load("dust")
-    gold = hexes("f2b45a")[0]
-    px[..., :3] = px[..., :3] * 0.35 + gold * 0.65
-    px[..., 3] = np.clip(px[..., 3] * 1.25, 0, 255)
-    save(px, "dust-gold")
+    plume("wheel", 160, 44, [(0, 86, 15), (6, 64, 9), (13, 92, 18), (20, 60, 10), (27, 80, 16), (34, 66, 10), (41, 88, 14)])
+    plume("hoof", 80, 24, [(2, 40, 7.5), (13, 30, 5), (25, 42, 8), (37, 32, 6)])
 
 
 def tracks():

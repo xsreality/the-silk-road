@@ -29,6 +29,9 @@ const NIGHT = "#0a1039";
 // svg() paints a drawing in one colour and is not one of the 128 pictures Herdr keeps; image() keeps all its colours.
 const PLAIN = { "glow.svg": "#ffcf7a", "firefly.svg": "#eaff8a", "bird-a.svg": "#2a2630", "bird-b.svg": "#2a2630" };
 const drawing = (src) => PLAIN[src] ? svg(`${ART}/${src}`).text_color(PLAIN[src]) : image(`${ART}/${src}`);
+// Dust behind a wheel and a hoof, as tools/ride_party_art.py paints it: the size of a picture, the road each one covers
+// and the road after which they begin again, all in units.
+const DUST = { wheel: [96, 26.4], hoof: [48, 14.4], every: 3, span: 48 }, DRIEST = new Set(["dunes", "sand", "dust", "barren"]);
 // The banner, as tools/ride_party_art.py paints it: how many pictures one ripple takes, their size, and where the pole
 // stands in one that streams east, in units.
 const FLAG = { waves: 8, w: 62.4, h: 55.2, pole: 3.6 };
@@ -636,7 +639,8 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
         .absolute().left(left*scale).top(top*scale).w(w*scale).h(h*scale));
   };
   const wind = scene.weather.wind, lamps = [];
-  const dusty = working && biome !== "snow" && biome !== "fields" && here.terrain !== "lagoon" && !scene.overRiver(partyAt);
+  const damp = ["rain", "storm", "snow"].includes(scene.weather.kind) && scene.weather.amount > .1;
+  const dusty = working && !damp && biome !== "snow" && biome !== "fields" && here.terrain !== "lagoon" && !scene.overRiver(partyAt);
   const cold = season === "winter" || biome === "snow" || biome === "alpine" || night > .5 && altitude > 1500;
   // The banner, in the space's colour, streams away from the wind and ripples faster in a strong one; in still air it
   // trails behind. The rate goes in steps, as a rate that follows the wind jumps the ripple. (px, py) is the hand or
@@ -644,6 +648,12 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   const flag = (px, py, k) => {
     const east = wind > .4, wave = still ? 0 : Math.floor(clock * (Math.abs(wind) > .5 ? 7 : 4.5)) % FLAG.waves;
     tile(`ride/pennant-b${banner ?? 0}-${wave}${east ? "" : "-l"}`, px - (east ? FLAG.pole : FLAG.w - FLAG.pole)*k, py - (FLAG.h - .8)*k, FLAG.w*k, FLAG.h*k);
+  };
+  // Dust raised at x, on the road's row y. It stays over the road where it was raised, as they go on without it.
+  const dust = (what, x, y, u) => {
+    const [w, h] = DUST[what], colour = here.terrain === "dunes" || glow > .3 ? "gold" : biome === "alpine" ? "grey" : "pale";
+    const gone = travel / u % DUST.span, f = Math.floor(gone / DUST.every);
+    tile(`ride/dust-${what}-${colour}-${f}`, x - (w - 8 + gone - f*DUST.every)*u, y - (h - 1.8)*u, w*u, h*u, DRIEST.has(here.terrain) ? 1 : .8);
   };
   // In the cold, breath shows at the mouth now and then.
   const breath = (x, y, i, k = unit) => {
@@ -916,14 +926,14 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     packTrain(wagonX + 90*u, 139, (j, look) => frame(6 + j, look), back);
     const shafts = wagonX + (W.head[0] - W.ox)*u;
     const animal = beast(draft, shafts - (D.tail[0] - D.ox)*u - 4*u, 149, frame(1, draft));
+    if (dusty) dust("hoof", animal.tail[0] + 4*u, 150, u), dust("hoof", wagonX + 18*u, 152, u);
     const wagon = beast("wagon", wagonX, 152, frame(2, "wagon"));
+    if (dusty) dust("wheel", wagonX - 17*u, 153, u);
     const [bx, by] = [wagonX - W.ox*u, 152 - W.oy*u];
     lashed(bx + 2*u, by + 33*u, u);
     charms(bx + 24*u, by + 34*u, u);
     breath(animal.head[0], animal.head[1], 3);
     if (night > .35) lamps.push({ x: wagon.head[0] - 8*u, y: wagon.top[1] + 6*u, r: 45*u });
-    if (dusty) for (const b of [animal, wagon])
-      tile(glow > .3 ? "ride/dust-gold" : "ride/dust", b.tail[0] - 36*u - Math.floor(step)%2*4, 135, 44*u, 14*u);
     const resting = members.filter((m) => m.role === "resting"), mine = resting.find((m) => m.address === agent.address);
     if (resting.length) label(mine ?? resting[0], wagon.top[0], wagon.top[1] - 4,
       mine ? `${mine.name}${resting.length > 1 ? ` and ${resting.length - 1} resting` : " resting"}` : `${resting.length} resting`);
@@ -1116,8 +1126,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     rope(train[0].head, train[1].tail, horse);
     rope(train[1].head, head.tail, horse);
     errand(lead + 30*unit);
-    if (dusty) for (const b of [...train, head])
-      tile(glow > .3 ? "ride/dust-gold" : "ride/dust", b.tail[0] - 36*unit - Math.floor(step)%2*4, 135, 44*unit, 14*unit);
+    if (dusty) for (const b of [...train, head]) dust("hoof", b.tail[0] + 4*unit, 150, unit);
     if (kind !== "monk") {
       const guide = beast("guide", head.head[0] + 26*unit, 151, frame(3, "guide"));
       rope(head.head, guide.head, horse);

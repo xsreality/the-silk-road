@@ -20,7 +20,7 @@ from ride_shade import BARE, silhouette
 MOD = Path(__file__).resolve().parents[1]
 RIDE = MOD / "art" / "ride"
 STRIP = RIDE / "strip"
-POSE = re.compile(r"^((?:walk|folk|famous|life|pennant)-.+|coast-surf|watch-(?:fire|alarm|smoke-.+))-(\d+|still)(-l)?$")
+POSE = re.compile(r"^((?:walk|folk|famous|life|dust|pennant)-.+|coast-surf|watch-(?:fire|alarm|smoke-.+))-(\d+|still)(-l)?$")
 # Clear pixels round each pose, so that smoothing never picks up its neighbour.
 PAD = 2
 
