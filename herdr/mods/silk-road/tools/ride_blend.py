@@ -2,8 +2,8 @@
 road's verge, and the verge turning into the dark bank in front. ride.js draws it in thin rows, each a little faster than
 the one above, so it holds only low streaks: anything tall would be torn.
 
-Run from the mod directory with python3 tools/ride_blend.py after ride_scenery.py, ride_valleys.py, build_ride.py,
-ride_coast.py or ride_lake.py, then ride_hem.py."""
+Run from the mod directory with python3 tools/ride_blend.py after ride_scenery.py, ride_valleys.py, build_ride.py
+or ride_coast.py, then ride_hem.py."""
 import numpy as np
 from PIL import Image
 
@@ -15,14 +15,12 @@ MEET, BANK, ROUND = (115, 127), (158, 170), 3
 # The road's first rows have gaps, so the first change goes on this far under them.
 UNDER = 2
 # Lands whose fields end in water, so only the bank is drawn.
-SHORED = {"coast", "lagoon", "lake-issyk"}
+SHORED = {"coast", "lagoon"}
 
 
 def road_of(valley):
     if valley.startswith("persia-"):
         return valley.rsplit("-", 1)[0]
-    if valley.startswith("lake-"):
-        return "lake-ice" if valley.endswith("-ice") else "lake"
     return valley.split("-")[0]
 
 
@@ -68,8 +66,7 @@ def blend(valley):
     fields, road, near = load(f"valley-{valley}"), load(f"road-{road_of(valley)}"), load(f"near-{road_of(valley)}")
     out, seed = np.zeros((H, W, 4)), sum(map(ord, valley))
     if valley not in SHORED:
-        first = 117 if valley.startswith("lake-") else MEET[0]
-        change(out, (first, MEET[1]), lambda y: fields[y], lambda y: road[130 + y % 5], seed)
+        change(out, MEET, lambda y: fields[y], lambda y: road[130 + y % 5], seed)
         out[MEET[1]:MEET[1] + UNDER] = out[MEET[1] - 1]
     change(out, BANK, lambda y: road[y], lambda y: near[176 + y % 3], seed + 9)
     return np.tile(out[MEET[0]:BANK[1]], (1, ROUND, 1))

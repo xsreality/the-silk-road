@@ -1,7 +1,8 @@
 """Ride Along's mountain lakes as pixel art: Issyk-Kul's turquoise water and Qinghai Lake's blue, frozen in winter,
-the mountains across them mirrored in the water, ripples, and the herders' tents, yaks and prayer flags on the shore.
+their shores, the hills and mountains across them mirrored in the water, ripples, and the herders' tents, yaks and
+prayer flags.
 
-Run from the mod directory with python3 tools/ride_lake.py, after the ridges (ride_ridges.py)."""
+Run from the mod directory with python3 tools/ride_lake.py, after the ridges (ride_ridges.py) and valleys (ride_valleys.py)."""
 import json
 import re
 import sys
@@ -12,22 +13,26 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import geo
-from ride_coast import streaks, sprite, clean
-from ride_scenery import OUT, W, H, hexes, noise, ramp, bayer, tuft, road, near, save, GROUNDS
+from ride_coast import sprite, clean
+from ride_scenery import OUT, hexes, noise, ramp, bayer, save
 
-# Each lake's near shore, the row where the ground begins: Qinghai Lake keeps a strip of meadow between its shingle
-# and the road. The water itself is a texture the game stretches from the mountains' foot down to the shore.
-LAKES = {
-    "issyk": dict(water=ramp("6ab4c4 4aaabe 3eb2bc 48bcc0 5cc6c2", 5), streak=hexes("8edad4 b4ece4"), shore=125),
-    "qinghai": dict(water=ramp("4a78b0 2f64a6 2c6aaa 3478b4 4486bc", 5), streak=hexes("7aa8d8 a8c8ec"), shore=117),
+# The lake lies in the valley's picture, two pixels to a unit and WIDE across: water from row TOP to row NEAR of the
+# 180-unit picture, and the near shore down to row END. TOP, NEAR and END in ride-lake.js are the same.
+K, WIDE, TOP, NEAR, END = 2, 1536, 98, 123, 129
+ROWS = (NEAR - TOP) * K
+# Clear of the picture's edges, as the valleys have.
+PAD = 2
+# Each shore: the valley it lies in, as LAND in ride-lake.js, its beach from the water up, and what grows on it.
+SHORES = {
+    "issyk": dict(valley="alpine", beach="5a6660 8e8c7c b0aa94 7e8a5c", land="4a6a3c 5e7e44 76924e 8ea65a"),
+    "qinghai": dict(valley="alpine-tibet", beach="5e6258 958c74 bcb08e a09a5c", land="7c8246 948f4c aca058 c0b068"),
+    "qinghai-summer": dict(valley="alpine-tibet", beach="5e6258 958c74 bcb08e a8a04c", land="c09a24 dab832 eed048 f8e272"),
+    "qinghai-ice": dict(valley="snow-bare", beach="7c9cbc dfe9f4 f8fbff c4d0e2", land="b4c0d6 c4cfe0 d4dcea e4eaf3"),
 }
-DEEP = 48
-ICE = ramp("bccfe0 cddcea dce8f2 e6eef6 eef4fa", 5)
-PEBBLE = hexes("8a8270 a89e86 c4bca6 6e685a")
-# The shore meadow, short turf and stones round a mountain lake.
-MEADOW = dict(grass="263a26 3e5a2e 5e7e38 8aa048 c0c46e", soil="5e5440 766a4e 8e8060 a69672 bcae8a",
-              road="6a5a46 86725a a28c70 bca688 d4c0a0 eadabc", trees=[("bush", 1)], density=0.04, rocks=0.6, tufts=1.1)
-RAPESEED = ramp("b89a2a d0b430 e2c63a eed64a f6e46a", 5)
+WATER = {
+    "issyk": dict(water="8ccfd0 5cbcc4 3caebb 32a2b4 2c94aa", streak="a6e4de d2f4ee"),
+    "qinghai": dict(water="86aed4 5488c0 3a70b0 2e62a4 285896", streak="86b4e0 bcd8f2"),
+}
 # Mirror frames: the water's surface breaks the image into rows that sway, in two phases.
 MIRROR_FRAMES = 2
 
@@ -40,89 +45,133 @@ def lake_roads():
     return {k: v["lake"] for k, v in roads.items()}
 
 
-def gradient(palette, seed):
-    """DEEP rows of a palette from the far shore down, dithered, in a texture W wide."""
-    yy = np.arange(DEEP)[:, None] + np.zeros((1, W))
-    t = yy / (DEEP - 1) * (len(palette) - 1) + 0.35 * noise((DEEP, W), (2, 90), seed)
-    m = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) / 16 - 0.47
-    t += np.tile(m, (DEEP // 4 + 1, W // 4))[:DEEP, :W]
-    out = np.zeros((DEEP, W, 4))
-    out[..., :3] = palette[np.clip(np.floor(t + 0.5), 0, len(palette) - 1).astype(int)]
-    out[..., 3] = 255
-    return out
+def store(px, name):
+    """Saves a picture that repeats, with its own far side beyond each edge."""
+    px = np.pad(px, ((0, 0), (PAD, PAD), (0, 0)), "wrap")
+    save(np.pad(px, ((PAD, PAD), (0, 0), (0, 0)), "edge"), name)
+
+
+def valley(name):
+    """The rows of a valley's picture, without its edges."""
+    return np.asarray(Image.open(OUT / f"valley-{name}.png").convert("RGBA")).astype(float)[PAD:-PAD, PAD:-PAD]
+
+
+def strokes(out, rng, n, colours, alpha=None):
+    """Level strokes of light on the water, longer and farther apart toward the viewer."""
+    rows = len(out)
+    for _ in range(n):
+        depth = rng.beta(1.5, 1.0)
+        y, x, length = int(depth * (rows - 1)), rng.integers(WIDE), int(3 + depth * rng.uniform(4, 26))
+        xs = np.arange(x, x + length) % WIDE
+        out[y, xs, :3] = colours[rng.integers(len(colours))]
+        if alpha:
+            out[y, xs, 3] = alpha
 
 
 def water(lake, seed):
-    """Open water from the mountains' foot to the near shore, with its wavelets."""
-    out = gradient(LAKES[lake]["water"], seed)
-    streaks(out, 0, DEEP, np.random.default_rng(seed), DEEP * 14, LAKES[lake]["streak"][:1], 0.5)
+    """Open water: pale where it lies flat to the eye far off, deep near by."""
+    pal = ramp(WATER[lake]["water"], 9)
+    t = np.linspace(0, 1, ROWS)[:, None] ** 0.8 * (len(pal) - 1) + 1.1 * noise((ROWS, WIDE), (3, 150), seed)
+    out = np.full((ROWS, WIDE, 4), 255.0)
+    out[..., :3] = pal[np.clip(np.floor(t + bayer((ROWS, WIDE)) * 0.8 + 0.5), 0, len(pal) - 1).astype(int)]
+    strokes(out, np.random.default_rng(seed), 420, pal[-3:])
+    strokes(out, np.random.default_rng(seed + 1), 260, hexes(WATER[lake]["streak"])[:1])
     return out
 
 
 def ice(seed):
-    """The lake frozen: wind-polished ice, cracks, and streaks of drifted snow."""
+    """The lake frozen: clear blue ice, the white cracks across it, snow blown into long drifts, and a ridge where the
+    floes have pushed together."""
     rng = np.random.default_rng(seed)
-    out = gradient(ICE, seed)
-    crack = hexes("9ab4cc b0c6da")
-    for _ in range(90):
-        x, y = rng.uniform(0, W), rng.uniform(2, DEEP - 2)
-        for _ in range(int(rng.integers(3, 8))):
-            nx, ny = x + rng.uniform(3, 12) * rng.choice([-1, 1]), np.clip(y + rng.uniform(-1.2, 1.2), 1, DEEP - 1)
-            for t in np.linspace(0, 1, 14):
-                out[int(y + (ny - y) * t), int(x + (nx - x) * t) % W, :3] = crack[int(rng.random() < .4)]
-            x, y = nx, ny
-    streaks(out, 0, DEEP, rng, 300, hexes("f8fbff"), 0.9)
+    y, x = np.mgrid[0:ROWS, 0:WIDE].astype(float)
+    # Distances along the ice shrink toward the far shore.
+    away = (np.exp(1.5 * y / ROWS) - 1) * 34
+    pal = ramp("bcd2e2 9cbfd8 7fabcc 6a9ac2 5c8cb8", 9)
+    t = (1.2 + 5.4 * (y / ROWS) ** 0.8) + 2.6 * noise((ROWS, WIDE), (7, 170), seed)
+    out = np.full((ROWS, WIDE, 4), 255.0)
+    out[..., :3] = pal[np.clip(np.floor(t + bayer((ROWS, WIDE)) * 0.7 + 0.5), 0, len(pal) - 1).astype(int)]
+    for cells, wide, width, colour, share in ((64, 0.34, 1.5, "a9cbe2", 0.15), (22, 0.3, 2.4, "eef6fc", -0.12)):
+        px, py = rng.uniform(0, WIDE, cells), rng.uniform(-10, away.max() + 10, cells)
+        dx = np.abs(x[..., None] + 22 * noise((ROWS, WIDE), (5, 60), seed + cells)[..., None] - px)
+        far = np.sort(np.hypot(np.minimum(dx, WIDE - dx) * wide, (away[..., None] - py) * 1.25), -1)
+        crack = (far[..., 1] - far[..., 0] < width * wide * 2) & (noise((ROWS, WIDE), (6, 80), seed + cells + 1) > share - 0.1)
+        out[crack, :3] = hexes(colour)[0]
+        if width > 2:
+            under = np.roll(crack, 1, 0) & ~crack
+            under[0] = False
+            out[under, :3] = out[under, :3] * 0.8 + hexes("3f6d9c")[0] * 0.2
+    drift = noise((ROWS, WIDE), (2.6, 120), seed + 5) + 0.35 * noise((ROWS, WIDE), (1.5, 26), seed + 6) + bayer((ROWS, WIDE)) * 0.1
+    level = drift + 0.16 * np.abs(y / ROWS - 0.45) * 2
+    out[level > 0.34, :3] = hexes("d6e4f0")[0]
+    out[level > 0.46, :3] = hexes("f4f8fd")[0]
+    turn = x[0] / WIDE * 2 * np.pi
+    line = ROWS * (0.36 + 0.10 * np.sin(turn + 1) + 0.06 * np.sin(3 * turn) + 0.03 * noise((1, WIDE), (1, 9), seed + 7)[0])
+    tall = np.clip(1.4 + 3.2 * noise((1, WIDE), (1, 7), seed + 8)[0], 0, 4)
+    for q in range(WIDE):
+        if tall[q] > 0.6:
+            base, up = int(line[q]), int(round(tall[q]))
+            out[base - up:base + 1, q, :3] = hexes("cfe2f0")[0]
+            out[base - up, q, :3] = 255
+            out[base + 1, q, :3] = hexes("4f7faf")[0]
     return out
 
 
-def shore(out, seed, bottom, pebbles=PEBBLE):
-    """Shingle along the water's edge, wet where the lake laps it."""
-    rng = np.random.default_rng(seed)
-    edge = (bottom + 1.2 * noise((1, W), (1, 30), seed)[0]).astype(int)
-    for x in range(W):
-        out[bottom - 1:edge[x] + 4, x, :3] = pebbles[0]
-        out[bottom - 1:edge[x] + 4, x, 3] = 255
-        out[bottom - 1, x, :3] = pebbles[3]
-    for _ in range(700):
-        x, y = rng.integers(W), rng.integers(bottom, bottom + 5)
-        out[y, x, :3] = pebbles[rng.integers(1, 3)]
+def shore(name, seed):
+    """What lies over the water at its edges: spits of the far bank, and the beach and grass of the near one, thinning out
+    over the ground it meets."""
+    look, rng = SHORES[name], np.random.default_rng(seed)
+    out = np.zeros(((END - TOP) * K, WIDE, 4))
+    y = np.arange(len(out))[:, None] + np.zeros((1, WIDE))
+    beach, land = hexes(look["beach"]), hexes(look["land"])
+    far = 1.6 + 5 * noise((1, WIDE), (1, 80), seed)[0] + 1.8 * noise((1, WIDE), (1, 22), seed + 1)[0]
+    bank = valley(look["valley"])[(TOP - 3) * K:TOP * K]
+    for x in np.flatnonzero(far >= 0.5):
+        n = int(round(far[x]))
+        out[:n, x] = bank[-1 - np.arange(n) % 4, x]
+        out[n, x] = [*beach[0 if name.endswith("ice") else 2], 255]
+    edge = (NEAR - TOP) * K - 5 + 3.4 * noise((1, WIDE), (1, 110), seed + 2)[0] + 1.6 * noise((1, WIDE), (1, 16), seed + 3)[0]
+    deep = y - np.round(edge)
+    grain = noise((len(out), WIDE), (1.2, 5), seed + 4) + bayer(out.shape[:2]) * 0.8
+    out[deep == 0] = [*beach[0], 255]
+    sand = (deep > 0) & (deep <= 3 + 2 * grain)
+    out[sand, :3], out[sand, 3] = beach[1 + (grain[sand] > 0.1)], 255
+    grass = (deep > 0) & ~sand
+    tone = 1.5 + 1.9 * noise((len(out), WIDE), (1.6, 18), seed + 5) + bayer(out.shape[:2]) * 0.9
+    out[grass, :3], out[grass, 3] = land[np.clip(np.round(tone), 0, 3).astype(int)][grass], 255
+    # The last rows thin out over the ground.
+    gone = (y - (len(out) - 7)) / 7 > 0.5 + bayer(out.shape[:2]) + 0.35 * noise((len(out), WIDE), (1.4, 14), seed + 6)
+    out[grass & gone] = 0
+    for _ in range(70):
+        x, r = rng.integers(WIDE), int(rng.integers(1, 6))
+        q = int(edge[x]) + r
+        if q + 1 < len(out):
+            out[q:q + 2, np.arange(x, x + 2 + r // 2) % WIDE] = [*(beach[1] * 0.72), 255]
+            out[q, np.arange(x, x + 1 + r // 2) % WIDE] = [*beach[2], 255]
+    return out
 
 
-def valley(lake, seed, rapeseed=False, frozen=False):
-    """The near shore: shingle, then meadow, rapeseed or snow down to the road. The water is drawn above it."""
-    out, bottom = np.zeros((H, W, 4)), LAKES[lake]["shore"]
-    shore(out, seed + 1, bottom, hexes("c8d2de dde4ee f2f6fa a8b4c4") if frozen else PEBBLE)
-    # Between the shingle and the road's verge: rapeseed in flower, snow, or meadow.
-    yy = np.arange(H)[:, None] + np.zeros((1, W))
-    band = (yy >= bottom + 3) & (yy < 132)
-    tone = 1.5 + 1.4 * noise((H, W), (2, 16), seed + 2) + bayer((H, W)) * 0.8
-    palette = RAPESEED if rapeseed else ramp("c8d2de d6dee8 e2e8f0 eef2f6 f8fafc", 5) if frozen else ramp(MEADOW["grass"], 5)
-    out[band, :3] = palette[np.clip(tone, 0, 4.99).astype(int)][band]
-    out[band, 3] = 255
-    rng = np.random.default_rng(seed + 3)
-    for _ in range(0 if frozen else 60):
-        tuft(out, rng.uniform(0, W), rng.uniform(bottom + 5, 131), rng.uniform(2, 5),
-             (RAPESEED if rapeseed else ramp(MEADOW["grass"], 5))[1:], rng)
+def hills(name):
+    """The hills on the far bank upside down in the water, or as a dull gloss on ice."""
+    look, frozen = SHORES[name], name.endswith("ice")
+    out = valley(look["valley"])[TOP * K - ROWS:TOP * K][::-1].copy()
+    y = np.arange(ROWS)[:, None]
+    for r in range(ROWS):
+        out[r] = np.roll(out[r], int(round(1.6 * np.sin(r * 1.7) * (0.4 + r / ROWS))), axis=0)
+    out[..., :3] *= 0.8
+    out[..., 3] *= np.clip((0.4 if frozen else 0.62) - 0.012 * y, 0, 1)
     return out
 
 
 def ripples(lake, frames=2):
-    """Wavelets catching the light, and the lap of the water on the shingle along the bottom, in two phases."""
+    """Wavelets catching the light, in two phases."""
     for f in range(frames):
-        rng = np.random.default_rng(970 + f)
-        out = np.zeros((DEEP, W, 4))
-        streaks(out, 1, DEEP - 2, rng, DEEP * 5, LAKES[lake]["streak"], 1.0)
-        out[..., 3] = (out[..., :3].sum(-1) > 0) * 255
-        lap = (DEEP - 3 + f * .8 + .8 * np.sin(np.arange(W) / 17 + f * 2.1)).astype(int)
-        for x in range(W):
-            if (x // 4 + f) % 5:
-                out[lap[x], x] = (*hexes("eaf8f6")[0], 255)
-        save(out, f"lake-ripples-{lake}-{f}")
+        out = np.zeros((ROWS, WIDE, 4))
+        strokes(out, np.random.default_rng(970 + f), 330, hexes(WATER[lake]["streak"]), 235)
+        store(out, f"lake-ripples-{lake}-{f}")
 
 
 def mirrors():
-    """Each ridge seen across a lake, upside down as the water mirrors it, its rows swaying in two phases. A ridge's
-    flat ground meets the sky at its row 86, so the game lays the water from there and mirrors the ridge about it."""
+    """Each ridge seen across a lake, upside down as the water mirrors it, its rows swaying in two phases."""
     roads = lake_roads()
     net = json.loads((geo.GEO / "network.json").read_text())
     towns = {t for k in roads for t in k.split(">")}
@@ -185,26 +234,18 @@ def flags():
 
 
 def build():
-    for lake in LAKES:
-        save(water(lake, 980 + len(lake)), f"lake-water-{lake}")
-    save(ice(989), "lake-ice")
-    save(valley("issyk", 981), "valley-lake-issyk")
-    save(valley("qinghai", 982), "valley-lake-qinghai")
-    save(valley("qinghai", 983, rapeseed=True), "valley-lake-qinghai-summer")
-    save(valley("qinghai", 984, frozen=True), "valley-lake-qinghai-ice")
-    save(road(MEADOW, 985), "road-lake")
-    save(near(MEADOW, 986), "near-lake")
-    save(road(GROUNDS["snow"], 987), "road-lake-ice")
-    save(near(GROUNDS["snow"], 988), "near-lake-ice")
-    for lake in LAKES:
+    for n, lake in enumerate(WATER):
+        store(water(lake, 985 + n), f"lake-water-{lake}")
         ripples(lake)
+    store(ice(989), "lake-ice")
+    for n, name in enumerate(SHORES):
+        store(shore(name, 990 + n * 10), f"lake-shore-{name}")
+        store(hills(name), f"lake-hills-{name}")
     mirrors()
     tent()
     yak()
     flags()
-    clean([p.stem for p in OUT.glob("lake-*.png")] + [p.stem for p in OUT.glob("ridge-*-mirror-*.png")]
-          + [f"{layer}-lake{v}" for layer in ("valley",) for v in ("-issyk", "-qinghai", "-qinghai-summer", "-qinghai-ice")]
-          + [f"{layer}-{g}" for layer in ("road", "near") for g in ("lake", "lake-ice")])
+    clean([p.stem for p in OUT.glob("lake-*.png")] + [p.stem for p in OUT.glob("ridge-*-mirror-*.png")])
 
 
 if __name__ == "__main__":

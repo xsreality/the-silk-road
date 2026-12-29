@@ -72,8 +72,8 @@ const lakeOf = (edge) => edge && !edge.sea ? LAKE.LAKE_ROADS[`${edge.a}>${edge.b
 export const WATERSIDE = new Set(["sea", "coast", "lagoon", "lake", "lake-ice"]);
 // The row where the far ground meets the sky, or the sea meets it, on the 180-unit picture.
 export const horizonOf = (ground) => ground === "dunes" ? 84 : ground.startsWith("persia-") ? 103
-  : ground === "coast" || ground === "lagoon" ? COAST.HORIZON : ground.startsWith("lake") ? LAKE.TOP
-  : ["steppe", "alpine", "snow", "dust", "barren", "sand"].includes(ground) ? 101 : 107;
+  : ground === "coast" || ground === "lagoon" ? COAST.HORIZON
+  : ground.startsWith("lake") || ["steppe", "alpine", "snow", "dust", "barren", "sand"].includes(ground) ? 101 : 107;
 
 // Open country wears its region: the herders' grass, the golden west, and the treeless heights of Tibet and the Pamir.
 const HIGH = new Set(["tibet", "pamir"]);
@@ -113,10 +113,11 @@ export function landscape(trip, season) {
     && [edge.a, edge.b].includes("baghdad"));
   const persianGrass = persian && (biome === "steppe" || biome === "fields");
   const lagoon = coast && within(coastOf(edge).lagoon, fraction);
+  const shore = lake && `${lake}${frozen ? "-ice" : lake === "qinghai" && season === "summer" ? "-summer" : ""}`;
   const terrain = lagoon ? "lagoon" : lake ? (frozen ? "lake-ice" : "lake") : persianGrass ? `persia-${season}` : biome;
   const valley = persianGrass ? `${terrain}-${altitude >= 650 ? "zagros" : "plain"}`
-    : lake ? `lake-${lake}${frozen ? "-ice" : lake === "qinghai" && season === "summer" ? "-summer" : ""}` : terrain + (REGIONS[terrain]?.(place) ?? "");
-  return { edge, rev: !!seg?.rev, fraction, prev, next, biome, terrain, valley, altitude, distance: (trip.start ?? 0) + km, remaining: Math.max(0, offset(next)),
+    : lake ? LAKE.LAND[shore].valley : terrain + (REGIONS[terrain]?.(place) ?? "");
+  return { edge, rev: !!seg?.rev, fraction, prev, next, biome, terrain, valley, lake: shore, altitude, distance: (trip.start ?? 0) + km, remaining: Math.max(0, offset(next)),
     crossing: river && Math.abs(offset(river)) < 40 ? { ...river, delta: offset(river) } : null,
     site: stop && Math.abs(offset(stop)) < 55 ? { ...stop, delta: offset(stop), mark: marks.get(stop.id) } : null };
 }
@@ -287,8 +288,7 @@ const MEET = { rows: [115, 127], steps: 6, under: 2 }, BANK = { rows: [158, 170]
 // Their picture holds only those rows, and is long so that one is mostly enough to cross the view.
 const BLEND = { y: MEET.rows[0], w: 2304, h: BANK.rows[1] - MEET.rows[0] };
 // The first row that has such ground: where the fields end in water, the shore is their edge, and a dune's is its crest.
-const meets = (look) => look === "sea" || look === "dunes" ? Infinity : ["coast", "lagoon", "lake-issyk"].includes(look) ? BANK.rows[0]
-  : look.startsWith("lake-") ? 117 : MEET.rows[0];
+const meets = (look) => look === "sea" || look === "dunes" ? Infinity : ["coast", "lagoon"].includes(look) ? BANK.rows[0] : MEET.rows[0];
 // Where the dunes meet other land each plane is cut straight, `cut` units past the border, and the last of the sand
 // covers the cut (dune_ends in tools/build_ride.py): the rows of its picture, whose column 320 stands on the cut.
 const LAST = { w: 640, at: 320, valley: { rows: [50, 128], cut: 45 }, road: { rows: [116, 172], cut: 20 }, near: { rows: [146, 180], cut: 10 } };
@@ -440,7 +440,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   };
   // gap, from one x to another, is left clear.
   const plane = (layer, offset, rows, gap, edge = edgeOf(layer)) => {
-    const look = (p) => p.step ?? (layer === "valley" || layer === "blend" ? p.land.valley : p.land.terrain), runs = [];
+    const look = (p) => p.step ?? (layer === "valley" || layer === "blend" ? p.land.valley : p.land.lake ? LAKE.LAND[p.land.lake].road : p.land.terrain), runs = [];
     for (const p of pieces) {
       if (runs.length && look(runs.at(-1)) === look(p)) runs.at(-1).to = p.to;
       else runs.push({ ...p });

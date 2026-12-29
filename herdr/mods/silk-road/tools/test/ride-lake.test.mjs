@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { walk, hasArt } from "./scene.mjs";
 import { rideAlong, landscape, WATERSIDE } from "../../ride.js";
-import { LAKE_ROADS } from "../../ride-lake.js";
+import { LAKE_ROADS, LAND } from "../../ride-lake.js";
 import { EDGES } from "../../scene.js";
 
 const NOON = { hour: 12, dawn: 0, dusk: 0, night: 0 };
@@ -17,15 +17,16 @@ test("Issyk-Kul lies beside the road from Bedel to Karakol in every season, and 
     const l = at(["bedel", "karakol"], .6, season);
     assert.equal(l.biome, "lake");
     assert.equal(l.terrain, "lake");
-    assert.equal(l.valley, "lake-issyk");
+    assert.equal(l.lake, "issyk");
   }
-  assert.equal(at(["karakol", "bedel"], .4, "summer").valley, "lake-issyk");
+  assert.equal(at(["karakol", "bedel"], .4, "summer").lake, "issyk");
   assert.notEqual(at(["bedel", "karakol"], .1, "summer").biome, "lake");
-  assert.equal(at(["riyue", "gyaring"], .2, "summer").valley, "lake-qinghai-summer");
-  assert.equal(at(["riyue", "gyaring"], .2, "autumn").valley, "lake-qinghai");
+  assert.equal(at(["riyue", "gyaring"], .2, "summer").lake, "qinghai-summer");
+  assert.equal(at(["riyue", "gyaring"], .2, "autumn").lake, "qinghai");
   const ice = at(["riyue", "gyaring"], .2, "winter");
   assert.equal(ice.terrain, "lake-ice");
-  assert.equal(ice.valley, "lake-qinghai-ice");
+  assert.equal(ice.lake, "qinghai-ice");
+  assert.equal(ice.valley, at(["riyue", "gyaring"], .6, "winter").valley, "it lies in the land around it");
   assert.equal(at(["qinghai", "dulan"], .12, "summer").biome, "lake");
   assert.notEqual(at(["riyue", "gyaring"], .6, "summer").biome, "lake");
   assert.ok(WATERSIDE.has("lake") && WATERSIDE.has("lake-ice"));
@@ -53,9 +54,20 @@ test("every lake picture is on disk, with a mirror for each ridge that can stand
   const files = [...ridges.flatMap((r) => [0, 1].map((f) => `${r}-mirror-${f}`)),
     "lake-water-issyk", "lake-water-qinghai", "lake-ice", "lake-tent", "lake-flags", "lake-yak-0", "lake-yak-1-l",
     ...["issyk", "qinghai"].flatMap((l) => [0, 1].map((f) => `lake-ripples-${l}-${f}`)),
-    ...["lake-issyk", "lake-qinghai", "lake-qinghai-summer", "lake-qinghai-ice"].map((v) => `valley-${v}`),
-    ...["road", "near"].flatMap((p) => [`${p}-lake`, `${p}-lake-ice`])];
+    ...Object.entries(LAND).flatMap(([l, { valley, road }]) => [`lake-shore-${l}`, `lake-hills-${l}`, `valley-${valley}`, `blend-${valley}`, `road-${road}`, `near-${road}`])];
   for (const f of files) assert.ok(hasArt(`art/ride/${f}.png`), f);
+});
+
+test("a lake stays below the hills across it in a view of any width, and its shores close at its ends", () => {
+  for (const width of [900, 1728, 3440]) for (const d of [.80, .84, .87]) {
+    const height = 296, tree = rideAlong({ trip: { path: ["dulan", "qinghai"], d }, agent: { address: "a", status: "working" }, name: "a",
+      kind: "camel", season: "winter", sky: NOON, width, height, elapsed: 2600, now: NOW });
+    const rows = tree.kids.filter((k) => [...walk(k)].some((el) => /\/lake-ice/.test(el.src ?? ""))).map((k) => k.style);
+    assert.ok(rows.length, `${width} ${d}`);
+    assert.ok(rows.every((r) => r.top >= 97*height/180), "no ice above the far shore");
+    const ends = rows.filter((r) => r.h <= 3);
+    if (width === 3440 && d === .84) assert.ok(new Set(ends.map((r) => r.left)).size > 12, "the end is a curve, not a step");
+  }
 });
 
 test("only the roads by Issyk-Kul and Qinghai Lake have a lake", () => {
