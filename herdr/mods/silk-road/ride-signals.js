@@ -12,15 +12,15 @@ const LINES = [{ depth: "far", every: 34, share: .3, size: .36 }, { depth: "fiel
 const CATCH = 350;
 
 export function prepare(scene) {
-  const { signals, span, km, unitsPerKm, route, here, season } = scene, out = scene.watch = { far: [], field: [] };
+  const { signals, span, km, unitsPerKm, mapPerKm, fieldKm, route, here, season } = scene, out = scene.watch = { far: [], field: [] };
   if (!signals?.towers || scene.sea) return;
-  for (const { depth, every, share, size } of LINES) {
-    const reach = span*.6 / (unitsPerKm*share);
+  for (const { depth, every: gap, share, size } of LINES) {
+    const every = depth === "far" ? gap : fieldKm(gap), reach = span*.6 / (depth === "far" ? mapPerKm*share : unitsPerKm);
     for (let k = Math.floor((km - reach) / every); k*every < km + reach; k++) {
-      const roll = hash(`watch:${route.key}:${every}:${k}`), delta = (k + (roll % 100)/400)*every - km, ground = scene.groundAt(delta);
+      const roll = hash(`watch:${route.key}:${gap}:${k}`), delta = (k + (roll % 100)/400)*every - km, ground = scene.groundAt(delta);
       const x = depth === "far" ? scene.farX(delta, share) : scene.groundX(delta), w = TOWER.w*size, h = TOWER.h*size;
       if (x < -w || x > span + w || km + delta < 0 || km + delta > route.km || WATERSIDE.has(ground) || scene.overRiver(delta)) continue;
-      if (depth === "field" && [here.site, here.crossing].some((s) => s && Math.abs(s.delta - delta) < 7)) continue;
+      if (depth === "field" && [here.site, here.crossing].some((s) => s && Math.abs(s.delta - delta) < fieldKm(7))) continue;
       const foot = depth === "far" ? horizonOf(ground) + 3 : 113 + (roll >>> 7) % 5;
       out[depth].push({ x: x - w/2, y: foot - h, w, h, size, roll, snowy: season === "winter" && scene.landAt(delta).biome === "snow" });
     }

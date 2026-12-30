@@ -59,7 +59,7 @@ const placed = (toX, perKm) => (scene, town) => {
 };
 const ground = placed("roadX", "roadPerKm"), fields = placed("groundX", "unitsPerKm");
 // People keep their spacing in the picture, however much road a km takes there.
-const spacing = (scene, km) => km * scene.unitsPerKm / scene.roadPerKm;
+const spacing = (scene, km) => km * scene.mapPerKm / scene.roadPerKm;
 // The stretches of the picture over water: the road meets the sea at lead + km*roadPerKm, give or take the
 // winding of their edge. Nothing of a town stands on them.
 const SHORE = 45;
@@ -111,7 +111,7 @@ const snowy = (scene, land, stop) => land.biome === "snow"
 
 export function prepare(scene) {
   scene.townWaters = shores(scene);
-  scene.towns = scene.sea ? [] : arrivals(scene.route, scene.km, REACH + 30);
+  scene.towns = scene.sea ? [] : arrivals(scene.route, scene.km, REACH + Math.max(30, scene.fieldKm(30)));
   scene.town = scene.towns[0] && Math.abs(scene.towns[0].g) < REACH ? scene.towns[0] : null;
   scene.fete = scene.sea ? null : festivalNear(scene.route, scene.km, scene.now);
   scene.river = tigris(scene);
@@ -199,15 +199,15 @@ export function farm(scene, style, k, d, x, foot, size, wide = 120, high = 60, k
   scene.light(`${file}-lit`, ...box, scene.night);
 }
 function country(scene, town) {
-  const { span } = scene, { delta, km } = fields(scene, town);
-  for (let k = Math.floor(km(-160) / STEP); k * STEP < km(span + 160); k++) {
-    const c = k*STEP, out = Math.abs(c) - town.wall - 1;
+  const { span } = scene, { delta, km } = fields(scene, town), step = scene.fieldKm(STEP);
+  for (let k = Math.floor(km(-160) / step); k * step < km(span + 160); k++) {
+    const c = k*step, out = Math.abs(c) - town.wall - 1;
     if (out < 0 || Math.abs(c) > REACH || riverAt(scene, town, c) || !owns(scene, town, c)) continue;
     const roll = hash(`town:${town.stop.id}:${k}`);
     if (roll % 100 >= 95 - 70*out/(REACH - town.wall)) continue;
-    const d = delta(c + (roll >>> 7) % 10 / 10*STEP*.6);
+    const d = delta(c + (roll >>> 7) % 10 / 10*step*.6);
     const kind = COUNTRY[(roll >>> 12) % COUNTRY.length], depth = (roll >>> 16) % 3, size = [.7, .85, 1][depth];
-    const foot = [110, 114, 119][depth], x = scene.groundX(d);
+    const foot = [110, 113, 116][depth], x = scene.groundX(d);
     // The shore leans, so its water can come this much nearer than where the land changes.
     const clear = (70*size + 60) / scene.unitsPerKm;
     if (!dry(scene, x - 70*size, x + 70*size) || [d - clear, d, d + clear].some((at) => WATERSIDE.has(scene.groundAt(at)))) continue;
@@ -244,7 +244,7 @@ function traffic(scene, town) {
     if (roll % 100 >= Math.max(80*(1 - out/36), aboard ? 35 : 0)) continue;
     let [look, load, size = .7] = ROAD[(roll >>> 7) % ROAD.length];
     if (town.look === "dunhuang" && (roll >>> 3) % 3 === 0) [look, load] = ["monk", null];
-    const east = !!((roll >>> 11) & 1), far = (roll >>> 12) & 1 && !aboard, scale = size * (far ? .82 : 1), foot = far ? 129 : 137;
+    const east = !!((roll >>> 11) & 1), far = (roll >>> 12) & 1 && !aboard, scale = size * (far ? .82 : 1), foot = far ? 133 : 138;
     const phase = (roll >>> 14) % LOOP, t = (clock + phase) % LOOP;
     const speed = WALK[look].stride * scale * scene.unit / cycleOf(look) / roadPerKm;
     const x = at(c0 + (east ? 1 : -1) * speed * (t - LOOP/2));
@@ -305,11 +305,11 @@ function gates(scene, town, part) {
 // before the town's wall. Its picture is 70% water where the road crosses it.
 const JADE = { from: 3, to: 13 };
 const riverAt = (scene, town, c) => town.stop.id === scene.river?.town.stop.id ? scene.river.from < scene.partyAt - town.g + c && scene.partyAt - town.g + c < scene.river.to
-  : town.look === "khotan" && c > -town.wall - JADE.to - 4 && c < -town.wall - JADE.from + 4;
+  : town.look === "khotan" && c > -town.wall - scene.fieldKm(JADE.to + 4) && c < -town.wall - scene.fieldKm(JADE.from - 4);
 function river(scene, town) {
   if (town.look !== "khotan") return;
   const { tile, clock, still, span } = scene, wall = ground(scene, town).at(-town.wall);
-  const l = wall - JADE.to*scene.unitsPerKm, r = wall - JADE.from*scene.unitsPerKm, mid = (l + r)/2, w = (r - l)/.7;
+  const l = wall - JADE.to*scene.mapPerKm, r = wall - JADE.from*scene.mapPerKm, mid = (l + r)/2, w = (r - l)/.7;
   if (mid + w/2 < 0 || mid - w/2 > span || !dry(scene, l, r)) return;
   tile("ride/town-jade", mid - w/2, 96, w, 84);
   for (const [dx, y, n] of [[-.3, 126, 0], [.02, 116, 1], [.24, 168, 2]]) {
@@ -326,11 +326,11 @@ function tigris(scene) {
   if (scene.sea) return null;
   const towns = arrivals(scene.route, scene.km, Infinity), town = towns.find((t) => t.look === "baghdad");
   if (!town || Math.abs(town.g) > BROADEST + 90) return null;
-  const { unitsPerKm, roadPerKm } = scene, { at, delta } = ground(scene, town), gap = 3*unitsPerKm/roadPerKm;
+  const { mapPerKm, roadPerKm } = scene, { at, delta } = ground(scene, town), gap = 3*mapPerKm/roadPerKm;
   const last = towns.filter((t) => t.g > town.g).sort((a, b) => a.g - b.g)[0];
   const room = last ? last.g - town.g - last.wall - town.wall - 2*gap : 0, c = -town.wall - gap;
   if (!last) return null;
-  const wide = Math.max(NARROW*unitsPerKm/roadPerKm, Math.min(BROAD/roadPerKm, BROADEST, room));
+  const wide = Math.max(NARROW*mapPerKm/roadPerKm, Math.min(BROAD/roadPerKm, BROADEST, room));
   const l = at(c - wide), r = at(c);
   return dry(scene, l, r) ? { town, l, r, from: delta(c - wide), to: delta(c) } : null;
 }

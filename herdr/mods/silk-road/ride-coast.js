@@ -56,9 +56,9 @@ function glitter(scene, run) {
 
 // Ships far out, each on a lane of its own: sails crossing, and near a port ships riding at anchor.
 function ships(scene) {
-  const { km, route, partyAt: party, farX, unitsPerKm, span, clock, still, towns } = scene, EVERY = 24;
+  const { km, route, partyAt: party, farX, mapPerKm, span, clock, still, towns } = scene, EVERY = 24;
   const port = towns?.some((t) => Math.abs(t.g) < 60);
-  const lo = km - span / unitsPerKm / PARALLAX, hi = km + span / unitsPerKm / PARALLAX;
+  const lo = km - span / mapPerKm / PARALLAX, hi = km + span / mapPerKm / PARALLAX;
   for (let k = Math.floor(lo / EVERY); k * EVERY < hi; k++) {
     const roll = hash(`sail:${route.key}:${k}`);
     if (roll % 100 >= 60) continue;
@@ -77,12 +77,12 @@ function ships(scene) {
 
 // Dolphins out in the bay, leaping now and then, farther ones smaller.
 function dolphins(scene) {
-  const { km, route, unit, clock, groundX, span, unitsPerKm } = scene, L = LIFE["life-dolphin"], S = LIFE["life-splash"], EVERY = 26;
+  const { km, route, unit, clock, groundX, span, unitsPerKm } = scene, L = LIFE["life-dolphin"], S = LIFE["life-splash"], EVERY = scene.fieldKm(26);
   const lo = km - (scene.lead + 200) / unitsPerKm, hi = km + (span + 200) / unitsPerKm;
   for (let k = Math.floor(lo / EVERY); k * EVERY < hi; k++) {
     const roll = hash(`dolphins:${route.key}:${k}`);
     if (roll % 100 >= 45) continue;
-    const d = k*EVERY + (roll >>> 8) % EVERY - km, west = !!((roll >>> 3) & 1);
+    const d = k*EVERY + (roll >>> 8) % 26 / 26 * EVERY - km, west = !!((roll >>> 3) & 1);
     for (let i = 0; i < 2 + roll % 3; i++) {
       const water = 104 + (roll >>> (12 + i)) % 3 * 4, size = .45 + (water - 104) / 30, s = size*unit;
       const x = groundX(d) + i*26*s, period = 5 + i*1.3, leap = 1.8, t = (clock + (roll >>> (i*4)) % 16 * .4) % period;
@@ -99,12 +99,12 @@ function dolphins(scene) {
 
 // Flamingos wading in the lagoon, now and then dipping their heads to feed.
 function flamingos(scene) {
-  const { km, route, unit, clock, groundX, span, unitsPerKm } = scene, EVERY = 9;
+  const { km, route, unit, clock, groundX, span, unitsPerKm } = scene, EVERY = scene.fieldKm(9);
   const lo = km - (scene.lead + 100) / unitsPerKm, hi = km + (span + 100) / unitsPerKm;
   for (let k = Math.floor(lo / EVERY); k * EVERY < hi; k++) {
     const roll = hash(`flamingos:${route.key}:${k}`);
     if (roll % 100 >= 55) continue;
-    const d = k*EVERY + (roll >>> 8) % EVERY - km, foot = 106 + (roll >>> 13) % 11, s = (.5 + (foot - 106) / 22) * unit;
+    const d = k*EVERY + (roll >>> 8) % 9 / 9 * EVERY - km, foot = 106 + (roll >>> 13) % 11, s = (.5 + (foot - 106) / 22) * unit;
     for (let i = 0; i < 3 + roll % 4; i++) {
       const j = hash(`${roll}:${i}`), x = groundX(d) + i*7*s + j % 5, y = foot + (j >>> 4) % 3;
       if (waterAt(scene, x) !== "lagoon") continue;

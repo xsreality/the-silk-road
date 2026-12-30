@@ -92,7 +92,7 @@ test("only roads along the Mediterranean, the Sea of Marmara and the Black Sea a
 });
 
 test("on a road partly along the shore, the mountains stand over the land and the sea shows where the road meets it", () => {
-  const inland = sources(ride({ path: ["damascus", "tyre"], d: .5 }));
+  const inland = sources(ride({ path: ["damascus", "tyre"], d: .3 }));
   assert.ok(inland.includes("ride/ridge-damascus-tyre.png") && !inland.some((s) => s.startsWith("ride/coast-surf-")));
   const shore = sources(ride({ path: ["damascus", "tyre"], d: .96 }));
   assert.ok(shore.some((s) => s.startsWith("ride/coast-surf-")), "a short stretch of shore keeps its sea");

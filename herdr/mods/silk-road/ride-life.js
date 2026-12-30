@@ -90,9 +90,9 @@ export function prepare(scene) {
   if (scene.hide.has("life")) return;
   const { span, unit, lead, unitsPerKm, km, route, groundX, roadX, partyAt: party, groundAt, landAt, season, sky, clock, sea, working, here } = scene;
   const g0 = groundX(0), way = route.key, day = sky.night < .5;
-  const lo = km + (-100 - g0) / unitsPerKm, hi = km + (span + 100 - g0) / unitsPerKm;
-  const site = here.site, crossing = here.crossing;
-  const clear = (d, room = 30) => !(site && Math.abs(d - site.delta) < room) && !(crossing && Math.abs(d - crossing.delta) < 12);
+  const from = km + (-100 - g0) / unitsPerKm, to = km + (span + 100 - g0) / unitsPerKm;
+  const site = here.site, crossing = here.crossing, { fieldKm, mapPerKm } = scene;
+  const clear = (d, room = scene.room) => !(site && Math.abs(d - site.delta) < room) && !(crossing && Math.abs(d - crossing.delta) < fieldKm(12));
   // A piece of art at x, standing on foot, size times its own size, facing left if west.
   const put = (depth, name, frame, x, foot, size = 1, west = false, opacity = 1) => {
     const L = LIFE[name], w = L.w*unit*size, h = L.h*unit*size, file = `ride/${name}${L.n > 1 ? `-${frame % L.n}` : ""}${west ? "-l" : ""}`;
@@ -109,7 +109,7 @@ export function prepare(scene) {
   // Farther is smaller: the far edge of the plain at 106, the verge at 127. What stands in the fields keeps above
   // MEET in ride.js, where the ground takes up the road's pace.
   const depth = (foot) => .72 + (foot - 106) / 40;
-  const slots = (name, every, draw) => {
+  const slots = (name, every, draw, lo = from, hi = to) => {
     for (let k = Math.floor(lo / every); k * every <= hi; k++) {
       const roll = hash(`${name}:${way}:${k}`), at = k*every + (roll >>> 8) % 1000 / 1000 * every;
       if (at >= lo && at <= hi && !(name !== "skein" && scene.overRiver(at - km))) draw(at - km, roll);
@@ -150,7 +150,7 @@ export function prepare(scene) {
       put("field", "life-shepherd", Math.floor(clock/2.6), x, foot, s);
     } else put("field", "life-wheel", Math.floor(clock), x, foot + 2, s*.85);
   };
-  slots("land", 17, (d, roll) => {
+  slots("land", fieldKm(17), (d, roll) => {
     if (roll % 100 >= 55 || !clear(d)) return;
     const l = landAt(d), t = groundAt(d), people = day && !scene.hide.has("hamlets");
     const kinds = ["gazelle", "horses", "ibex", ...people ? ["farmers", "shepherd"] : [], ...people && roll % 3 === 0 ? ["wheel"] : []]
@@ -163,10 +163,10 @@ export function prepare(scene) {
     if (roll % 100 >= 40 || !FITS.cranes(landAt(d), groundAt(d), season)) return;
     const west = (roll >>> 4) & 1, x = scene.farX(d - party, .5);
     put("far", "life-cranes-fly", Math.floor(clock*1.5), x, 46 + (roll >>> 9) % 24, 1.15, !!west);
-  });
+  }, km - 2*span/mapPerKm, km + 2*span/mapPerKm);
   // At a crossing, animals come down to drink; a noria turns where the land is watered, cranes wade in spring and
   // autumn, and a halted party's own animal goes to the water.
-  if (crossing && !scene.river && Math.abs(crossing.delta) < 60) {
+  if (crossing && !scene.river) {
     const cx = groundX(crossing.delta), roll = hash(`drink:${way}:${Math.round(crossing.km)}`), l = landAt(crossing.delta), t = groundAt(crossing.delta);
     if (FITS.wheel(l, t)) put("field", "life-wheel", Math.floor(clock), cx + 18, 116, .85);
     if (FITS.cranes(l, t, season) && day) put("field", "life-cranes", Math.floor(clock/2), cx - 40, 115, 1);
@@ -191,10 +191,10 @@ export function prepare(scene) {
   });
   // Children come out of a hamlet to wave at the party, or run along beside it for a while.
   if (day && !scene.hide.has("hamlets")) {
-    const EVERY = 18, path = (scene.trip.path ?? []).join(">");
-    for (let k = Math.floor((km - 30) / EVERY); k * EVERY < km + 30; k++) {
-      const roll = hash(`hamlet:${path}:${k}`), d = k*EVERY + (roll >>> 4) % 10 - km, kid = hash(`child:${way}:${k}`);
-      if (roll % 10 < 4 || kid % 100 >= 28 || !clear(d, 30) || ["dunes", "sand"].includes(groundAt(d)) || WATERSIDE.has(groundAt(d)) || scene.overRiver(d)) continue;
+    const EVERY = fieldKm(18), path = (scene.trip.path ?? []).join(">");
+    for (let k = Math.floor((km - fieldKm(30)) / EVERY); k * EVERY < km + fieldKm(30); k++) {
+      const roll = hash(`hamlet:${path}:${k}`), d = k*EVERY + fieldKm((roll >>> 4) % 10) - km, kid = hash(`child:${way}:${k}`);
+      if (roll % 10 < 4 || kid % 100 >= 28 || !clear(d) || ["dunes", "sand"].includes(groundAt(d)) || WATERSIDE.has(groundAt(d)) || scene.overRiver(d)) continue;
       const x0 = roadX(d) + 24*unit, run = past(x0, 50), runs = (kid >>> 8) & 1, R = 300*unit;
       if (!runs || run <= 0) {
         const close = Math.abs(x0 - lead) < 260*unit;

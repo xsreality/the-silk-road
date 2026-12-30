@@ -84,7 +84,8 @@ const REGIONS = {
   snow: (p) => HIGH.has(p.land) ? "-bare" : "",
 };
 
-export function landscape(trip, season) {
+// A crossing or a stop counts as near up to `wide` times its usual distance.
+export function landscape(trip, season, wide = 1) {
   const route = routeFor(trip), d = trip.d ?? 0, km = d * route.km;
   const seg = route.segs.find((s) => km < s.k1) ?? route.segs.at(-1);
   const edge = seg && EDGES[seg.edge];
@@ -118,15 +119,15 @@ export function landscape(trip, season) {
   const valley = persianGrass ? `${terrain}-${altitude >= 650 ? "zagros" : "plain"}`
     : lake ? LAKE.LAND[shore].valley : terrain + (REGIONS[terrain]?.(place) ?? "");
   return { edge, rev: !!seg?.rev, fraction, prev, next, biome, terrain, valley, lake: shore, altitude, distance: (trip.start ?? 0) + km, remaining: Math.max(0, offset(next)),
-    crossing: river && Math.abs(offset(river)) < 40 ? { ...river, delta: offset(river) } : null,
-    site: stop && Math.abs(offset(stop)) < 55 ? { ...stop, delta: offset(stop), mark: marks.get(stop.id) } : null };
+    crossing: river && Math.abs(offset(river)) < 40*wide ? { ...river, delta: offset(river) } : null,
+    site: stop && Math.abs(offset(stop)) < 55*wide ? { ...stop, delta: offset(stop), mark: marks.get(stop.id) } : null };
 }
 
 // Each kind of land holds a stretch of the road. Stretches are found on a fixed km grid with their ends refined by
 // halving, so they hold still as the trip moves, CHUNK km at a time and kept, so each piece of road is worked out
 // once. lands() gives those within REACH km either side, from and to in km from the traveller. REACH is wide enough
 // that a short strip's far end, which sizes the drying steps, is found before they come into view.
-const REACH = 75, GRID = 3, CHUNK = 60, ROADS = new Map();
+const REACH = 90, GRID = 3, CHUNK = 60, ROADS = new Map();
 const kindOf = (l) => `${l.edge?.a}>${l.edge?.b}|${l.biome}|${l.terrain}|${l.valley}`;
 // A stretch of ground shorter than SHORT km, such as a few km of dunes in the steppe, is too brief to read as a land of
 // its own, so it takes the look of the last long stretch before it, or of the road's first. Water and shore keep their
@@ -280,15 +281,16 @@ export const FRAME = 136, CAMP_FRAME = 200;
 // How long each pose of a walk lasts, which also sets how fast the road passes: a camel takes 2.8 s for a stride.
 export const POSE_MS = 200;
 // The foreground passes this much faster than the road.
-const NEARER = 1.25;
+const NEARER = 1.55;
+// The fields pass at no less and no more than these shares of the road's pace, whatever the trip's own.
+const FIELDS = [.14, .45];
 // The rows where the fields turn into the road's verge, and the verge into the bank in front, each drawn in thin
-// steps that go from the pace of the one to that of the other. tools/ride_blend.py paints them. The last step goes on
-// `under` more rows, beneath the plane in front.
-const MEET = { rows: [115, 127], steps: 6, under: 2 }, BANK = { rows: [158, 170], steps: 3, under: 0 };
+// steps that go from the pace of the one to that of the other. tools/ride_blend.py paints them.
+const MEET = { rows: [115, 134], steps: 10 }, BANK = { rows: [158, 170], steps: 5 };
 // Their picture holds only those rows, and is long so that one is mostly enough to cross the view.
 const BLEND = { y: MEET.rows[0], w: 2304, h: BANK.rows[1] - MEET.rows[0] };
-// The first row that has such ground: where the fields end in water, the shore is their edge, and a dune's is its crest.
-const meets = (look) => look === "sea" || look === "dunes" ? Infinity : ["coast", "lagoon"].includes(look) ? BANK.rows[0] : MEET.rows[0];
+// The first row that has such ground: by the sea it begins under the last of the surf, and a dune's edge is its crest.
+const meets = (look) => look === "sea" || look === "dunes" ? Infinity : ["coast", "lagoon"].includes(look) ? COAST.SHORE + 7 : MEET.rows[0];
 // Where the dunes meet other land each plane is cut straight, `cut` units past the border, and the last of the sand
 // covers the cut (dune_ends in tools/build_ride.py): the rows of its picture, whose column 320 stands on the cut.
 const LAST = { w: 640, at: 320, valley: { rows: [50, 128], cut: 45 }, road: { rows: [116, 172], cut: 20 }, near: { rows: [146, 180], cut: 10 } };
@@ -313,32 +315,34 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   now = 0, still = false, company = [], said = new Map(), talks = [], visits = [], party = null, banner = null,
   goods = { cargo: [], keepsakes: [] }, companion = null, helpers = [], signals = {} }) {
   const mix = lands(trip, season);
-  const here = landscape(trip, season);
+  const leadLook = kind === "monk" ? "monk" : WALK[`${kind}-lead`] ? `${kind}-lead` : "camel-lead", ticks = framesOf(leadLook);
+  const scale = height / 180, span = width / scale, layers = [];
+  const unit = Math.min(1, span/445), clock = still ? 0 : now / 1000;
+  // The road, and all that stands on it, passes at the party's walking pace, or faster where the trip outruns it. The
+  // fields behind pass at unitsPerKm, and what is far off at a share of mapPerKm. They meet where the
+  // party is, so a gate or a ford is reached on time.
+  const leader = WALK[leadLook], stride = leader.stride * unit, rate = (trip.rate ?? SPEED) * 1000;
+  const mapPerKm = span*.017 + 2, roadPerKm = Math.max(mapPerKm, stride / (ticks*TICK) / rate);
+  const unitsPerKm = Math.min(Math.max(mapPerKm, FIELDS[0]*roadPerKm), FIELDS[1]*roadPerKm);
+  const rest = span*.46, partyAt = -span*.22 / Math.max(mapPerKm, unitsPerKm);
+  // Things in the fields keep their distance from each other in the picture, however much of it a km takes there.
+  const fieldKm = (km) => km * mapPerKm / unitsPerKm;
+  const here = landscape(trip, season, Math.max(1, fieldKm(1)));
   const { edge, fraction, prev, next, biome, altitude, distance, remaining, crossing, site } = here;
   const sea = biome === "sea";
   const working = party ? party.working > 0 : agent.status === "working", blocked = !party && agent.status === "blocked";
   const phase = working ? elapsed / 1000 : 0;
-  const leadLook = kind === "monk" ? "monk" : WALK[`${kind}-lead`] ? `${kind}-lead` : "camel-lead", ticks = framesOf(leadLook);
   const gait = (look, t) => Math.round(t * framesOf(look) / ticks) % framesOf(look);
-  const scale = height / 180, span = width / scale, layers = [];
-  const unit = Math.min(1, span/445), clock = still ? 0 : now / 1000;
   const camped = !working && !blocked && !sea;
-  // Trees, crossings and buildings share one ground coordinate. A landmark's
-  // offset from its grove is constant through the approach, stop and departure.
-  const unitsPerKm = span*.017 + 2, rest = span*.46, partyAt = (rest - span*.68) / unitsPerKm;
-  // The road, and all that stands on it, passes at the party's walking pace, or faster where the trip outruns it. The
-  // fields behind pass at unitsPerKm. The two meet where the party is, so a gate or a ford is reached on time.
-  const leader = WALK[leadLook], stride = leader.stride * unit, rate = (trip.rate ?? SPEED) * 1000;
-  const roadPerKm = Math.max(unitsPerKm, stride / (ticks*TICK) / rate);
   // The step comes from the road ridden, so planted feet stay put. Only the sprite needs a discrete pose.
   const step = working && !still ? distance*roadPerKm / stride * ticks : 0;
   const drift = DRIFT * Math.sin(distance*roadPerKm / DRIFT_WAY * 2*Math.PI), sway = drift * unitsPerKm/roadPerKm;
   const lead = rest + drift, mid = rest + sway, snap = (x) => Math.round(x * scale) / scale;
   const scroll = snap(distance*unitsPerKm - sway), travel = snap(distance*roadPerKm - drift);
-  const groundX = delta => span*.68 + (distance + delta)*unitsPerKm - scroll;
+  const groundX = (delta) => rest + (distance + delta - partyAt)*unitsPerKm - scroll;
   const roadX = (delta) => rest + (distance + delta - partyAt)*roadPerKm - travel;
-  // Something far off, km ahead of the party, passing at a share k of the fields' pace.
-  const farX = (km, k) => rest + (sway + km*unitsPerKm)*k;
+  // Something far off, km ahead of the party, passing at a share k of the map's own pace.
+  const farX = (km, k) => rest + (drift*mapPerKm/roadPerKm + km*mapPerKm)*k;
   // Where one land meets the next, the next comes in from ahead and moves with the ground, as on a real road.
   // The meeting edge winds across the rows in small steps, the same at every redraw, and leans so that the
   // near ground changes first and the far ground after it.
@@ -440,9 +444,10 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   };
   // gap, from one x to another, is left clear.
   const plane = (layer, offset, rows, gap, edge = edgeOf(layer)) => {
+    const valleyOf = (p) => p.step ?? p.land.valley;
     const look = (p) => p.step ?? (layer === "valley" || layer === "blend" ? p.land.valley : p.land.lake ? LAKE.LAND[p.land.lake].road : p.land.terrain), runs = [];
     for (const p of pieces) {
-      if (runs.length && look(runs.at(-1)) === look(p)) runs.at(-1).to = p.to;
+      if (runs.length && look(runs.at(-1)) === look(p) && meets(valleyOf(runs.at(-1))) === meets(valleyOf(p))) runs.at(-1).to = p.to;
       else runs.push({ ...p });
     }
     const sides = gap ? [[false, { x: gap[0], id: "bank-l" }], [{ x: gap[1], id: "bank-r" }, false]] : [[false, false]];
@@ -453,7 +458,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
       if (start && end && start.x >= end.x) continue;
       const src = `ride/${layer}-${look(run)}`;
       if (layer === "blend") paved(start, end, rows, src, offset, BLEND.y, BLEND.h, 1, BLEND.w, true);
-      else paved(start, end, rows, src, offset);
+      else paved(start, end, layer === "road" && meets(valleyOf(run)) < MEET.rows[1] ? [MEET.rows[1], rows[1]] : rows, src, offset);
     }
   };
   // The ground at row y passes at paceAt(y) units per km.
@@ -461,11 +466,11 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     const share = ([top, bottom]) => clamp((y - top) / (bottom - top));
     return (unitsPerKm + (roadPerKm - unitsPerKm)*share(MEET.rows)) * (1 + (NEARER - 1)*share(BANK.rows));
   };
-  const blend = ({ rows: [top, bottom], steps, under }, gap) => {
+  const blend = ({ rows: [top, bottom], steps }, gap) => {
     const tall = (bottom - top) / steps;
     for (let y = top; y < bottom; y += tall) {
       const pace = paceAt(y + tall/2), swing = drift * pace/roadPerKm;
-      plane("blend", snap(distance*pace - swing), [y, y + tall + (y + tall < bottom ? 0 : under)], gap, top === MEET.rows[0] ? (km) => edgeAt(km, rest + swing + km*pace) : roadEdge);
+      plane("blend", snap(distance*pace - swing), [y, y + tall], gap, top === MEET.rows[0] ? (km) => edgeAt(km, rest + swing + km*pace) : roadEdge);
     }
   };
   const landAt = (km) => (mix.find((m) => km < m.to) ?? mix.at(-1)).land;
@@ -475,6 +480,8 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   };
   const glow = Math.max(sky.dawn, sky.dusk), night = sky.night * (1 - glow*.76);
   const route = routeFor(trip), km = clamp(trip.d ?? 0) * route.km;
+  // Hamlets and herds keep this many km from a site: a town has its own farms.
+  const room = site && ["city", "town", "port"].includes(site.kind) ? Math.max(30, fieldKm(30)) : fieldKm(30);
   // What the scenery modules see and draw with. Each module paints at named depths, back to front: sky; moon,
   // behind the ridges; far, over them; field, over the valley; verge, on the road behind the party; front, before it;
   // near, over the foreground; air, the weather; night, over everything. prepare runs first and may hide parts. From
@@ -482,7 +489,8 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   // in the fields is placed by groundX, unitsPerKm and mid, and what stands on the road by roadX, roadPerKm and lead.
   const scene = { width, height, span, scale, unit, lead, mid, unitsPerKm, distance, km, route, trip, here, mix, pieces, season,
     sky, glow, night, now, clock, still, working, blocked, camped, sea, party, agent, kind, layers, tile, light, dim, clipped, veil,
-    groundX, roadX, roadPerKm, farX, partyAt, groundAt, landAt, edgeAt, stretch, paved, scroll, travel, hide: new Set(), ridges: [],
+    groundX, roadX, roadPerKm, farX, mapPerKm, fieldKm, room, partyAt, groundAt, landAt, edgeAt, stretch, paved, scroll, travel,
+    hide: new Set(), ridges: [],
     // The broad river the road crosses on a bridge, if one is near (ride-cities.js), and whether a point is over it.
     river: null, overRiver: (delta) => !!scene.river && delta > scene.river.from && delta < scene.river.to };
   // Each smoke's plate, kept within the view and clear of the others'. `at` is the smoke's place, in points.
@@ -531,7 +539,8 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
     const w = cliff ? 230 : 128, h = cliff ? 80 : 64;
     const ground = landAt(site.delta), shown = groundAt(site.delta);
     const base = horizonOf(shown);
-    const x = groundX(site.delta) - w/2;
+    // It stands on the horizon, so it never passes faster than the map's pace.
+    const pace = Math.min(mapPerKm, unitsPerKm), x = span*.68 + (site.delta + drift/roadPerKm)*pace - w/2;
     tile(ground.biome === "snow" ? file+"-snow" : file, x, base-h, w, h);
     if (LIT_SITES.has(landmark.key)) light(file+"-lit", x, base-h, w, h, night);
   }
@@ -540,21 +549,21 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   blend(MEET);
   // The river lies on the ground, so each part of it passes at the pace of its row.
   if (crossing && !scene.river && !WATERSIDE.has(groundAt(crossing.delta))) {
-    const back = groundX(crossing.delta) - 130, front = roadX(crossing.delta) - 130, bends = [98];
+    const back = groundX(crossing.delta) - 145, front = roadX(crossing.delta) - 145, bends = [98];
     for (let y = MEET.rows[0]; y <= MEET.rows[1]; y++) bends.push(y);
-    bends.push(132);
+    bends.push(136);
     for (let i = 1; i < bends.length; i++) {
       const [y0, y1] = [bends[i-1], bends[i]], share = roadPerKm > unitsPerKm ? (paceAt((y0 + y1)/2) - unitsPerKm) / (roadPerKm - unitsPerKm) : 0;
       const x = back + (front - back)*share;
-      clipped(x, x + 260, y0, y1, (box) => tile("ride/river", x, 98, 260, 34, 1, box));
+      clipped(x, x + 290.6, y0, y1, (box) => tile("ride/river", x, 98, 290.6, 38, 1, box));
     }
   }
   // Away from the towns a farm or hamlet stands back from the road every so often, a little farther or nearer.
   if (!sea && !scene.hide.has("hamlets")) {
-    const EVERY = 18, way = (trip.path ?? []).join(">");
-    for (let k = Math.floor((km - 30) / EVERY); k * EVERY < km + 30; k++) {
-      const roll = hash(`hamlet:${way}:${k}`), delta = k*EVERY + (roll >>> 4) % 10 - km;
-      if (roll % 10 < 4 || site && Math.abs(delta - site.delta) < 30 || crossing && Math.abs(delta - crossing.delta) < 8 || scene.overRiver(delta)) continue;
+    const EVERY = fieldKm(18), way = (trip.path ?? []).join(">");
+    for (let k = Math.floor((km - fieldKm(30)) / EVERY); k * EVERY < km + fieldKm(30); k++) {
+      const roll = hash(`hamlet:${way}:${k}`), delta = k*EVERY + fieldKm((roll >>> 4) % 10) - km;
+      if (roll % 10 < 4 || site && Math.abs(delta - site.delta) < room || crossing && Math.abs(delta - crossing.delta) < fieldKm(8) || scene.overRiver(delta)) continue;
       const land = landAt(delta);
       if (["dunes", "sand"].includes(groundAt(delta)) || WATERSIDE.has(groundAt(delta))) continue;
       const far = (roll >>> 8) % 3, size = [.85, 1, 1.2][far], foot = [110, 113, 116][far];
@@ -714,7 +723,7 @@ export function rideAlong({ trip, agent, name, kind, season, sky, width, height,
   // Now and then a branch of a roadside tree reaches over the top of the picture, passing faster than the road.
   const branches = () => {
     if (sea || inTown || !(["fields", "steppe", "alpine"].includes(biome) || here.terrain.startsWith("persia-"))) return;
-    const near = 1.6, EVERY = 6*unitsPerKm/roadPerKm;
+    const near = NEARER + .35, EVERY = 6*mapPerKm/roadPerKm;
     for (let k = Math.floor((distance - 30) / EVERY); k*EVERY < distance + 30; k++) {
       const roll = hash(`branch:${k}`);
       if (roll % 8) continue;

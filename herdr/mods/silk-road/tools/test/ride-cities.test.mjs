@@ -155,7 +155,7 @@ const drawn = (trip, { sky = NOON, now = SUMMER, season = "winter", still = fals
     n++;
     if (box) box.children.push(src);
   };
-  const scene = { span, scale: 390/180, unit: 1, lead: span*.46, unitsPerKm, distance: km, km, route, trip, mix, pieces, season, sky,
+  const scene = { span, scale: 390/180, unit: 1, lead: span*.46, unitsPerKm, mapPerKm: unitsPerKm, fieldKm: (d) => d, room: 30, distance: km, km, route, trip, mix, pieces, season, sky,
     here: landscape(trip, season), glow: 0, night: sky.night, now, clock: still ? 0 : now/1000, still, sea: false, working: true,
     weather: { kind: "clear", amount: 0, wind: 0 }, hide: new Set(), tile, light: tile, dim: (c) => c, veil: () => {},
     groundX: (d) => span*.68 + d*unitsPerKm, roadX: (d) => span*.68 + d*unitsPerKm, roadPerKm: unitsPerKm, mid: span*.46,
@@ -247,13 +247,13 @@ test("every picture that can stand before a light has its silhouette", () => {
 test("the busiest streets at night ask for fewer pictures than the 128 Herdr keeps", () => {
   const crew = ["camel", "horse", "camel", "monk", "horse", "camel", "horse", "camel"].map((kind, i) =>
     ({ address: `t${i}`, name: `t${i}`, kind, role: i < 6 ? "scout" : "resting", status: i < 6 ? "working" : "idle" }));
-  const party = { name: "atlas", stage: "moving", working: 6, members: crew }, rate = KM_PER_HOUR / 4 / 3600000;
-  for (const path of [["erzurum", "trebizond"], ["nishapur", "rayy"], ["tarsus", "ayas"]]) {
-    const all = new Set(), length = routeFor({ path }).km;
+  const party = { name: "atlas", stage: "moving", working: 6, members: crew };
+  for (const [hours, most] of [[4, 118], [40, 104], [160, 80]]) for (const path of [["erzurum", "trebizond"], ["nishapur", "rayy"], ["tarsus", "ayas"]]) {
+    const all = new Set(), length = routeFor({ path }).km, rate = KM_PER_HOUR / hours / 3600000;
     const gather = (el) => { if (typeof el === "object" && el) { if (el.kind === "image") all.add(el.src); el.kids.forEach(gather); } };
     for (let ms = 0; ms < 10000; ms += 200)
       gather(rideAlong({ trip: { path, d: Math.min(1, (length - 14 + ms*rate) / length), rate }, agent: { address: "t0", status: "working" }, kind: "camel",
         season: "winter", sky: NIGHT, width: 1728, height: 420, elapsed: ms, now: Date.UTC(2026, 11, 22, 20) + ms, party }));
-    assert.ok(all.size <= 112, `${path.join(" to ")}: ${all.size} pictures`);
+    assert.ok(all.size <= most, `${path.join(" to ")} in ${hours} hours: ${all.size} pictures`);
   }
 });

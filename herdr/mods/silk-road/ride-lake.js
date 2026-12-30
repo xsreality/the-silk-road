@@ -103,11 +103,12 @@ function surface(scene, run, box) {
 }
 
 // Slots along the road, each holding one thing with the given odds; d is its km from the party.
-function slots(scene, key, every, odds, reach, each) {
+function slots(scene, key, gap, odds, reach, each) {
+  const every = scene.fieldKm(gap);
   const { km, route, lead, span, unitsPerKm } = scene, lo = km - (lead + reach) / unitsPerKm, hi = km + (span + reach) / unitsPerKm;
   for (let k = Math.floor(lo / every); k * every < hi; k++) {
     const roll = hash(`${key}:${route.key}:${k}`);
-    if (roll % 100 < odds) each(k*every + (roll >>> 8) % every - km, roll);
+    if (roll % 100 < odds) each(k*every + (roll >>> 8) % gap / gap * every - km, roll);
   }
 }
 

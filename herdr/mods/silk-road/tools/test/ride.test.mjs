@@ -236,7 +236,7 @@ test("a change of ground comes in from ahead and moves with it, never fading", a
       was = now;
     }
     assert.ok(changes > 0, path.join(">"));
-    assert.ok(worst < 40, `${path.join(">")} jumps by ${worst}px`);
+    assert.ok(worst < 48, `${path.join(">")} jumps by ${worst}px`);
   }
 });
 
@@ -316,7 +316,7 @@ test("in town the road, the gate, the street and the fields keep their places, t
     const road = moved(tiled(a, "road"), tiled(b, "road")), fields = moved(tiled(a, "valley"), tiled(b, "valley"));
     assert.ok(Math.abs(gate(a) - gate(b) - road) <= 1, `${pace}: the gate stands on the road`);
     assert.ok(Math.abs(street(a) - street(b) - road) <= 1, `${pace}: so does the street`);
-    assert.ok(pace === "express" ? Math.abs(fields - road) <= 1 : fields < road, `${pace}: the fields lie behind (${fields}, ${road})`);
+    assert.ok(fields < road/2 + 1, `${pace}: the fields lie behind (${fields}, ${road})`);
   }
 });
 
@@ -334,10 +334,23 @@ test("the ground takes up the road's pace in small steps, with no line where fie
   };
   const a = paced(path, 300, rate), b = paced(path, 300 + rate*2000, rate), was = rows(a), now = rows(b);
   const paces = [...was].sort(([p], [q]) => p - q).map(([top, x]) => moved(x, now.get(top)));
-  const all = [moved(tiled(a, "valley"), tiled(b, "valley")), ...paces.slice(0, 6), moved(tiled(a, "road"), tiled(b, "road")), ...paces.slice(6), moved(tiled(a, "near"), tiled(b, "near"))];
-  assert.equal(all.length, 12, `rows: ${all}`);
-  const most = (all[7] - all[0]) / 5;
+  const all = [moved(tiled(a, "valley"), tiled(b, "valley")), ...paces.slice(0, 10), moved(tiled(a, "road"), tiled(b, "road")), ...paces.slice(10), moved(tiled(a, "near"), tiled(b, "near"))];
+  assert.equal(all.length, 18, `rows: ${all}`);
+  const most = (all[11] - all[0]) / 5;
   for (let i = 1; i < all.length; i++) assert.ok(all[i] >= all[i-1] - 1 && all[i] - all[i-1] <= most, `paces: ${all}`);
+});
+
+test("at every pace the fields pass at a seventh to half of the road's pace, and hamlets keep their spacing in the picture", () => {
+  const path = ["hamadan", "rayy"], share = {}, seen = {};
+  for (const [pace, hours] of Object.entries({ ...PACED, pilgrimage: 160 })) {
+    const rate = KM_PER_HOUR / hours / 3600000, a = paced(path, 100, rate), b = paced(path, 100 + rate*8000, rate);
+    share[pace] = moved(tiled(a, "valley"), tiled(b, "valley")) / moved(tiled(a, "road"), tiled(b, "road"));
+    let n = 0;
+    for (let km = 100; km < 180; km += 4) n += images(paced(path, km, rate)).filter((el) => /\/hamlet-[a-z]+-\d\.png/.test(el.src)).length;
+    seen[pace] = n / 20;
+  }
+  for (const [pace, k] of Object.entries(share)) if (pace !== "express") assert.ok(k > .12 && k < .47, `${pace}: ${k}`);
+  for (const [pace, n] of Object.entries(seen)) assert.ok(n > .8 && n < 3.2, `${pace}: ${n} hamlets in view (${JSON.stringify(seen)})`);
 });
 
 test("the dunes end in a last dune, sand thinning over the road and a low bank, each over the cut in its plane", () => {

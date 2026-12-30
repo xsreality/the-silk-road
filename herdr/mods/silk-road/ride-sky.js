@@ -108,7 +108,7 @@ function look(scene) {
   const wet = ["rain", "storm", "snow"].includes(kind) ? amount : 0;
   const cover = kind === "cloud" ? amount : wet ? clamp(amount*1.6) : kind === "mist" ? amount*.5 : 0;
   const ground = scene.groundAt(0), morning = smooth((hour - rise + 1.5) / 1) * smooth((rise + 3.5 - hour) / 1.5);
-  const river = scene.here.crossing ? 1 - Math.abs(scene.here.crossing.delta) / 40 : 0;
+  const river = scene.here.crossing ? Math.max(0, 1 - Math.abs(scene.here.crossing.delta) / 40) : 0;
   const mist = scene.sea ? 0 : Math.max(kind === "mist" ? amount : 0, morning * (1 - wet) * (.25*river + (ground === "fields" ? .2 : 0)));
   const heat = ["dunes", "sand", "barren"].includes(ground) && season === "summer" && !wet
     ? (1 - night) * (1 - cover) * smooth((hour - 10.5) / 1.5) * smooth((16.5 - hour) / 1.5) : 0;
@@ -217,12 +217,12 @@ export function night(scene) {
 
 // At night, herders' fires far off in open country.
 function campfires(scene, v) {
-  const { clock, here, km, trip, lead, unit, groundX, groundAt, sea } = scene;
+  const { clock, here, km, trip, lead, unit, groundX, groundAt, sea, fieldKm } = scene;
   const dim = clamp((scene.night - .3) / .4) * (1 - clamp(v.wet*2.5));
   if (sea || dim < .02) return;
-  const EVERY = 7, way = (trip.path ?? []).join(">"), site = here.site;
-  for (let k = Math.floor((km - 45) / EVERY); k*EVERY < km + 45; k++) {
-    const r = mix(`campfire:${way}:${k}`), delta = k*EVERY + (r >>> 4) % EVERY - km;
+  const EVERY = fieldKm(7), way = (trip.path ?? []).join(">"), site = here.site;
+  for (let k = Math.floor((km - fieldKm(45)) / EVERY); k*EVERY < km + fieldKm(45); k++) {
+    const r = mix(`campfire:${way}:${k}`), delta = k*EVERY + (r >>> 4) % 7 / 7 * EVERY - km;
     if (r % 10 >= 4 || site && ["city", "town", "port"].includes(site.kind) && Math.abs(delta - site.delta) < 25) continue;
     const ground = groundAt(delta);
     if (["fields", "snow"].includes(ground) || WATERSIDE.has(ground)) continue;
